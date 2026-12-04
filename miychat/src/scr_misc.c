@@ -1,7 +1,118 @@
-/* Quick replies, add friend, settings (filled in next). */
+/* Quick replies, add friend (with requests), settings. */
 #include "app.h"
-static void draw_stub(SDL_Surface *s) { ui_background(s); ui_title(s, "Coming next", ""); ui_hints(s, "B|Back"); }
-static void key_stub(int b) { if (b == B_B) app_pop(); }
-const Screen scr_quick = { "quick", NULL, draw_stub, key_stub, NULL };
-const Screen scr_addfriend = { "addfriend", NULL, draw_stub, key_stub, NULL };
-const Screen scr_settings = { "settings", NULL, draw_stub, key_stub, NULL };
+#include "cfg.h"
+#include "ipc.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+/* ---------- quick replies ---------- */
+#define MAXQ 12
+static char g_q[MAXQ][64]; static int g_nq = 0, g_qsel = 0; static char g_qto[20];
+static const char *DEFAULT_Q[] = { "brb", "gg!", "on my way", "can't talk, playing", "lol", "call me later", "ok", "thanks!" };
+
+static void q_load(void) {
+    char p[300], line[200]; snprintf(p, sizeof p, "%s/quick.txt", cfg_dir()); g_nq = 0;
+    FILE *f = fopen(p, "r");
+    while (f && g_nq < MAXQ && fgets(line, sizeof line, f)) { line[strcspn(line, "\r\n")] = 0; if (line[0]) snprintf(g_q[g_nq++], 64, "%s", line); }
+    if (f) fclose(f);
+    if (!g_nq) for (unsigned i = 0; i < sizeof DEFAULT_Q / sizeof *DEFAULT_Q; i++) snprintf(g_q[g_nq++], 64, "%s", DEFAULT_Q[i]);
+}
+static void q_enter(void *arg) { if (arg) snprintf(g_qto, sizeof g_qto, "%s", (const char *)arg); q_load(); if (g_qsel >= g_nq) g_qsel = 0; }
+static void q_key(int b) {
+    switch (b) {
+    case B_UP: if (g_qsel > 0) g_qsel--; break;
+    case B_DOWN: if (g_qsel < g_nq - 1) g_qsel++; break;
+    case B_A: model_send_text(g_qto, g_q[g_qsel]); app_pop(); break;
+    case B_B: app_pop(); break;
+    case B_MENU: app_quit(); break;
+    }
+}
+static void q_draw(SDL_Surface *s) {
+    ui_background(s); ui_title(s, "Quick replies", g_qto);
+    int rowh = 40, y = TITLE_H + 12, vis = (SCR_H - HINTS_H - y - 10) / rowh, top = g_qsel >= vis ? g_qsel - vis + 1 : 0;
+    for (int i = top; i < g_nq && i < top + vis; i++, y += rowh) {
+        int sel = i == g_qsel; gfx_box(s, 12, y, SCR_W - 24, rowh - 6, 3, C_INK, sel ? C_GREEN : C_WHITE, 3);
+        char fit[80]; ui_fit(F.s20b, g_q[i], SCR_W - 70, fit, sizeof fit); text_draw(s, F.s20b, 28, y + 5, fit, C_INK);
+    }
+    ui_hints(s, "A|Send;B|Back");
+}
+const Screen scr_quick = { "quick", q_enter, q_draw, q_key, NULL };
+
+/* ---------- add friend + requests ---------- */
+static int g_asel = 0; static char g_amsg[100]; static long long g_aerr = 0;
+static int a_rows(void) { return 1 + M.ni; }                      /* row 0 = "Add by username", then incoming requests */
+static void a_enter(void *arg) { (void)arg; g_asel = 0; g_amsg[0] = 0; g_aerr = M.err_seq; }
+static void a_got(const char *t, int ok, void *ud) {
+    (void)ud; if (!ok || !t[0]) return; char e[80], line[160]; j_escape(e, sizeof e, t);
+    snprintf(line, sizeof line, "{\"t\":\"friend_req\",\"user\":\"%s\"}", e); ipc_send(line);
+    snprintf(g_amsg, sizeof g_amsg, "Request sent to %s", t);
+}
+static void a_key(int b) {
+    switch (b) {
+    case B_UP: if (g_asel > 0) g_asel--; break;
+    case B_DOWN: if (g_asel < a_rows() - 1) g_asel++; break;
+    case B_A:
+        if (g_asel == 0) { KbdArg a = { "Friend's username", "Send", "", 16, 0, a_got, NULL }; kbd_open(&a); }
+        else { char line[100]; snprintf(line, sizeof line, "{\"t\":\"friend_ok\",\"user\":\"%s\"}", M.incoming[g_asel - 1]); ipc_send(line); }
+        break;
+    case B_X: if (g_asel > 0) { char line[100]; snprintf(line, sizeof line, "{\"t\":\"friend_rm\",\"user\":\"%s\"}", M.incoming[g_asel - 1]); ipc_send(line); } break;
+    case B_B: app_pop(); break;
+    case B_MENU: app_quit(); break;
+    }
+    if (g_asel >= a_rows()) g_asel = a_rows() - 1;
+}
+static void a_draw(SDL_Surface *s) {
+    ui_background(s); ui_title(s, "Add friend", "");
+    int y = TITLE_H + 12;
+    gfx_box(s, 12, y, SCR_W - 24, 44, 3, C_INK, g_asel == 0 ? C_GREEN : C_WHITE, 3); text_draw(s, F.s20b, 28, y + 8, "Add by username...", C_INK); y += 56;
+    if (M.ni) { text_draw(s, F.s16b, 14, y, "Friend requests", C_INK); y += 24; }
+    for (int i = 0; i < M.ni && y < SCR_H - HINTS_H - 80; i++, y += 46) {
+        int sel = g_asel == i + 1; gfx_box(s, 12, y, SCR_W - 24, 40, 3, C_INK, sel ? C_GREEN : C_WHITE, 3);
+        text_draw(s, F.s20b, 28, y + 6, M.incoming[i], C_INK); text_draw(s, F.s16, SCR_W - 220, y + 10, sel ? "A Accept  X Decline" : "wants to be friends", C_INK);
+    }
+    if (M.no) { char t[120] = "Waiting for:"; for (int i = 0; i < M.no; i++) { strncat(t, " ", sizeof t - strlen(t) - 1); strncat(t, M.outgoing[i], sizeof t - strlen(t) - 1); } text_draw(s, F.s16, 14, SCR_H - HINTS_H - 56, t, C_INK); }
+    if (g_aerr != M.err_seq && M.err_msg[0]) text_draw(s, F.s16b, 14, SCR_H - HINTS_H - 32, M.err_msg, C_RED);
+    else if (g_amsg[0]) text_draw(s, F.s16b, 14, SCR_H - HINTS_H - 32, g_amsg, C_INK);
+    ui_hints(s, g_asel ? "A|Accept;X|Decline;B|Back" : "A|Add;B|Back");
+}
+const Screen scr_addfriend = { "addfriend", a_enter, a_draw, a_key, NULL };
+
+/* ---------- settings ---------- */
+typedef struct { const char *label, *key; int def; } Tog;
+static const Tog TOGS[] = { { "Receive messages", "receive", 1 }, { "Pop-ups over games", "popups", 1 }, { "Vibration", "vibe", 1 }, { "Do not disturb", "dnd", 0 } };
+#define NT ((int)(sizeof TOGS / sizeof *TOGS))
+static int g_ssel = 0;
+static void s_toggle(int i) {
+    int v = !cfg_get_int(TOGS[i].key, TOGS[i].def); cfg_set_val(TOGS[i].key, v ? "1" : "0");
+    if (i == 0) { if (!v) ipc_send("{\"t\":\"quit\"}"); else { const char *sh = getenv("MC_START_MSGD"); if (sh) { if (system(sh)) {} } } }
+}
+static void s_logout(const char *t, int ok, void *ud) { (void)t; (void)ud; if (ok) { ipc_send("{\"t\":\"logout\"}"); } }
+static void s_key(int b) {
+    switch (b) {
+    case B_UP: if (g_ssel > 0) g_ssel--; break;
+    case B_DOWN: if (g_ssel < NT) g_ssel++; break;
+    case B_A: case B_LEFT: case B_RIGHT:
+        if (g_ssel < NT) s_toggle(g_ssel);
+        else if (b == B_A) { KbdArg a = { "Log out? Press Start", "Log out", "", 0, 0, s_logout, NULL }; kbd_open(&a); }
+        break;
+    case B_B: app_pop(); break;
+    case B_MENU: app_quit(); break;
+    }
+}
+static void s_draw(SDL_Surface *s) {
+    ui_background(s); ui_title(s, "Settings", M.user);
+    int y = TITLE_H + 12, rowh = 46;
+    ui_list_frame(s, 12, y, SCR_W - 24, (NT + 1) * rowh + 6);
+    for (int i = 0; i <= NT; i++) {
+        int ry = y + 3 + i * rowh, sel = i == g_ssel;
+        if (sel) { gfx_rect(s, 15, ry, SCR_W - 30, rowh, C_GREEN); gfx_rect(s, 15, ry, SCR_W - 30, 3, C_INK); gfx_rect(s, 15, ry + rowh - 3, SCR_W - 30, 3, C_INK); }
+        if (i < NT) {
+            text_draw(s, F.s20b, 30, ry + 9, TOGS[i].label, C_INK); int on = cfg_get_int(TOGS[i].key, TOGS[i].def);
+            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, on ? "ON" : "OFF"), ry + 9, on ? "ON" : "OFF", on ? 0x1f8a2c : C_SUB);
+        } else text_draw(s, F.s20b, 30, ry + 9, "Log out", C_RED);
+    }
+    ui_hints(s, "A|Change;B|Back");
+}
+const Screen scr_settings = { "settings", NULL, s_draw, s_key, NULL };
