@@ -33,7 +33,7 @@ void app_route(void);                               /* choose login vs friends f
 const char *fmt_clock(long long ts, char out[16]);  /* "9:41 PM" */
 const char *fmt_ago(long long ts, char out[32]);    /* "last seen 2h ago" */
 
-extern const Screen scr_login, scr_friends, scr_chat, scr_kbd, scr_quick, scr_addfriend, scr_settings, scr_nohelper;
+extern const Screen scr_login, scr_signup, scr_friends, scr_chat, scr_kbd, scr_quick, scr_addfriend, scr_settings, scr_nohelper;
 
 /* on-screen keyboard (modal). cb(text, ok, ud) runs when it closes. */
 typedef struct { const char *title; const char *ok_label; char text[256]; int maxlen; int password; void (*cb)(const char *text, int ok, void *ud); void *ud; } KbdArg;

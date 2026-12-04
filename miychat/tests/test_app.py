@@ -62,6 +62,27 @@ class AppBase(unittest.IsolatedAsyncioTestCase):
             if m["t"] == t: return m
 
 
+SIGNUP = """
+expect screen login
+key up
+key right
+expect screen signup
+shot signup_empty
+key start
+shot signup_error
+key a
+text Crumbo
+key start
+key a
+text secret123
+key start
+key a
+text secret123
+key start
+shot signup_filled
+key a
+expect screen friends
+"""
 LOGIN = """
 expect screen login
 shot login_start
@@ -79,7 +100,7 @@ shot friends_empty
 
 class TestApp(AppBase):
     async def test_signup_through_the_ui(self):
-        script = LOGIN.replace("shot login_start\n", "shot login_start\nkey up\nkey right\nkey down\n", 1)    # switch to the Sign up tab first
+        script = SIGNUP    # switch to the Sign up tab first
         rc, out, err = await self.run_app(script)
         self.assertEqual(rc, 0, err)
         self.assertEqual(self.srv.db.execute("select name from users").fetchall(), [("crumbo",)])
