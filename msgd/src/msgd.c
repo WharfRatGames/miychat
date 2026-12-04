@@ -1,0 +1,544 @@
+/* msgd: Miychat background helper for the Miyoo Mini.
+ * Holds a wss:// connection to the Miychat server, stores messages in an inbox file, shows a RetroArch
+ * pop-up (SHOW_MSG over UDP) and buzzes the motor. Usage:
+ *   msgd                      run the daemon
+ *   msgd login USER PASS      log in, save the token (also: signup)
+ *   msgd vibetest | popuptest TEXT
+ */
+#define _GNU_SOURCE
+#include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <time.h>
+#include <unistd.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <arpa/inet.h>
+
+#include "mbedtls/ctr_drbg.h"
+#include "mbedtls/entropy.h"
+#include "mbedtls/error.h"
+#include "mbedtls/sha1.h"
+#include "mbedtls/base64.h"
+#include "mbedtls/ssl.h"
+#include "mbedtls/x509_crt.h"
+#include "psa/crypto.h"
+#include "certs.h"
+
+#define MAX_FRAME 65536
+#define MBEDTLS_ERR_NET_SEND_FAILED  -0x004E
+#define MBEDTLS_ERR_NET_RECV_FAILED  -0x004C
+#define MBEDTLS_ERR_NET_CONN_RESET   -0x0050
+#define MAX_TEXT 512
+
+/* ---------- logging & config ---------- */
+static char g_dir[256] = "/mnt/SDCARD/.miychat";
+static volatile sig_atomic_t g_stop = 0;
+
+static void logf_(const char *fmt, ...) {
+    char ts[32]; time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm);
+    strftime(ts, sizeof ts, "%m-%d %H:%M:%S", &tm);
+    va_list ap; va_start(ap, fmt);
+    fprintf(stderr, "%s ", ts); vfprintf(stderr, fmt, ap); fputc('\n', stderr);
+    va_end(ap);
+}
+
+typedef struct {
+    char user[64], token[128], host[128], path[64];
+    int port, tls, popups, vibe, dnd, quiet_start, quiet_end;   /* minutes since midnight, -1 = off */
+    int vibe_gpio, vibe_active_low, ra_port, force_ra;
+    char ra_host[64];
+} Cfg;
+
+static void cfg_path(char *out, size_t n, const char *name) { snprintf(out, n, "%s/%s", g_dir, name); }
+
+static int parse_hhmm(const char *v) {
+    int h, m; if (sscanf(v, "%d:%d", &h, &m) != 2 || h < 0 || h > 23 || m < 0 || m > 59) return -1;
+    return h * 60 + m;
+}
+
+static void cfg_load(Cfg *c) {
+    memset(c, 0, sizeof *c);
+    strcpy(c->host, "example.invalid"); strcpy(c->path, "/miychat/ws"); strcpy(c->ra_host, "127.0.0.1");
+    c->port = 443; c->tls = 1; c->popups = 1; c->vibe = 1; c->quiet_start = c->quiet_end = -1;
+    c->vibe_gpio = 48; c->vibe_active_low = 1; c->ra_port = 55355;
+    char p[300], line[256]; cfg_path(p, sizeof p, "config");
+    FILE *f = fopen(p, "r"); if (!f) return;
+    while (fgets(line, sizeof line, f)) {
+        char *eq = strchr(line, '='); if (!eq || line[0] == '#') continue;
+        *eq = 0; char *k = line, *v = eq + 1; v[strcspn(v, "\r\n")] = 0;
+        if (!strcmp(k, "user")) snprintf(c->user, sizeof c->user, "%s", v);
+        else if (!strcmp(k, "token")) snprintf(c->token, sizeof c->token, "%s", v);
+        else if (!strcmp(k, "host")) snprintf(c->host, sizeof c->host, "%s", v);
+        else if (!strcmp(k, "path")) snprintf(c->path, sizeof c->path, "%s", v);
+        else if (!strcmp(k, "ra_host")) snprintf(c->ra_host, sizeof c->ra_host, "%s", v);
+        else if (!strcmp(k, "port")) c->port = atoi(v);
+        else if (!strcmp(k, "tls")) c->tls = atoi(v);
+        else if (!strcmp(k, "popups")) c->popups = atoi(v);
+        else if (!strcmp(k, "vibe")) c->vibe = atoi(v);
+        else if (!strcmp(k, "dnd")) c->dnd = atoi(v);
+        else if (!strcmp(k, "quiet_start")) c->quiet_start = parse_hhmm(v);
+        else if (!strcmp(k, "quiet_end")) c->quiet_end = parse_hhmm(v);
+        else if (!strcmp(k, "vibe_gpio")) c->vibe_gpio = atoi(v);
+        else if (!strcmp(k, "vibe_active_low")) c->vibe_active_low = atoi(v);
+        else if (!strcmp(k, "ra_port")) c->ra_port = atoi(v);
+        else if (!strcmp(k, "force_retroarch")) c->force_ra = atoi(v);
+    }
+    fclose(f);
+}
+
+/* rewrite one key, keep the rest */
+static void cfg_set(const char *key, const char *val) {
+    char p[300], tmp[310], line[256]; cfg_path(p, sizeof p, "config"); snprintf(tmp, sizeof tmp, "%s.tmp", p);
+    mkdir(g_dir, 0700);
+    FILE *in = fopen(p, "r"), *out = fopen(tmp, "w"); if (!out) return;
+    size_t kl = strlen(key); int done = 0;
+    while (in && fgets(line, sizeof line, in)) {
+        if (!strncmp(line, key, kl) && line[kl] == '=') { fprintf(out, "%s=%s\n", key, val); done = 1; }
+        else fputs(line, out);
+    }
+    if (!done) fprintf(out, "%s=%s\n", key, val);
+    if (in) fclose(in);
+    fclose(out); chmod(tmp, 0600); rename(tmp, p);
+}
+
+/* ---------- tiny JSON helpers (server puts "t" first; messages are flat) ---------- */
+static const char *jfind(const char *j, const char *key) {
+    char pat[64]; snprintf(pat, sizeof pat, "\"%s\":", key);
+    const char *p = strstr(j, pat); return p ? p + strlen(pat) : NULL;
+}
+
+static int hexv(int c) { return isdigit(c) ? c - '0' : (tolower(c) >= 'a' && tolower(c) <= 'f') ? tolower(c) - 'a' + 10 : -1; }
+
+static int jstr(const char *j, const char *key, char *out, size_t cap) {
+    const char *p = jfind(j, key); if (!p || *p != '"') return 0;
+    p++; size_t n = 0;
+    while (*p && *p != '"' && n + 5 < cap) {
+        if (*p == '\\') {
+            p++;
+            if (*p == 'n' || *p == 't' || *p == 'r') { out[n++] = ' '; p++; }
+            else if (*p == 'u') {
+                unsigned cp = 0; int i;
+                for (i = 1; i <= 4; i++) { int h = hexv(p[i]); if (h < 0) break; cp = cp * 16 + h; }
+                p += (i == 5) ? 5 : 1;
+                if (cp >= 0xD800 && cp < 0xDC00 && p[0] == '\\' && p[1] == 'u') {   /* surrogate pair -> 4-byte UTF-8 */
+                    unsigned lo = 0; int k;
+                    for (k = 2; k <= 5; k++) { int h = hexv(p[k]); if (h < 0) break; lo = lo * 16 + h; }
+                    if (k == 6 && lo >= 0xDC00 && lo < 0xE000) {
+                        p += 6; cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                        out[n++] = 0xF0 | (cp >> 18); out[n++] = 0x80 | ((cp >> 12) & 63);
+                        out[n++] = 0x80 | ((cp >> 6) & 63); out[n++] = 0x80 | (cp & 63);
+                    } else out[n++] = '?';
+                } else if (cp >= 0xD800 && cp < 0xE000) out[n++] = '?';
+                else if (cp < 0x80) out[n++] = (char)cp;
+                else if (cp < 0x800) { out[n++] = 0xC0 | (cp >> 6); out[n++] = 0x80 | (cp & 63); }
+                else { out[n++] = 0xE0 | (cp >> 12); out[n++] = 0x80 | ((cp >> 6) & 63); out[n++] = 0x80 | (cp & 63); }
+            } else out[n++] = *p++;
+        } else out[n++] = *p++;
+    }
+    out[n] = 0; return 1;
+}
+
+static int jint(const char *j, const char *key, long long *out) {
+    const char *p = jfind(j, key); if (!p) return 0;
+    char *e; long long v = strtoll(p, &e, 10); if (e == p) return 0; *out = v; return 1;
+}
+
+static void jescape(FILE *f, const char *s) {
+    fputc('"', f);
+    for (; *s; s++) {
+        unsigned char c = *s;
+        if (c == '"' || c == '\\') { fputc('\\', f); fputc(c, f); }
+        else if (c < 32) fprintf(f, "\\u%04x", c);
+        else fputc(c, f);
+    }
+    fputc('"', f);
+}
+
+static void jesc_buf(char *out, size_t cap, const char *s) {
+    size_t n = 0;
+    for (; *s && n + 8 < cap; s++) {
+        unsigned char c = *s;
+        if (c == '"' || c == '\\') { out[n++] = '\\'; out[n++] = c; }
+        else if (c < 32) n += snprintf(out + n, 8, "\\u%04x", c);
+        else out[n++] = c;
+    }
+    out[n] = 0;
+}
+
+/* ---------- connection: TCP (+TLS) + WebSocket ---------- */
+typedef struct {
+    int fd, tls;
+    mbedtls_ssl_context ssl; mbedtls_ssl_config conf; mbedtls_x509_crt ca;
+    mbedtls_ctr_drbg_context drbg; mbedtls_entropy_context entropy;
+} Conn;
+
+static int wait_fd(int fd, short ev, int ms) {
+    struct pollfd p = { fd, ev, 0 };
+    int r; do { r = poll(&p, 1, ms); } while (r < 0 && errno == EINTR && !g_stop);
+    return r;
+}
+
+static int bio_send(void *ctx, const unsigned char *b, size_t n) {
+    int r = send(*(int *)ctx, b, n, MSG_NOSIGNAL);
+    if (r < 0) return (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) ? MBEDTLS_ERR_SSL_WANT_WRITE : MBEDTLS_ERR_NET_SEND_FAILED;
+    return r;
+}
+static int bio_recv(void *ctx, unsigned char *b, size_t n) {
+    int r = recv(*(int *)ctx, b, n, 0);
+    if (r < 0) return (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) ? MBEDTLS_ERR_SSL_WANT_READ : MBEDTLS_ERR_NET_RECV_FAILED;
+    if (r == 0) return MBEDTLS_ERR_NET_CONN_RESET;
+    return r;
+}
+
+/* Cert dates can't be trusted until the clock is set (Miyoo boots with an old date): ignore date errors then. */
+static int verify_cb(void *ctx, mbedtls_x509_crt *crt, int depth, uint32_t *flags) {
+    (void)ctx; (void)crt; (void)depth;
+    if (time(NULL) < 1735689600) *flags &= ~(uint32_t)(MBEDTLS_X509_BADCERT_EXPIRED | MBEDTLS_X509_BADCERT_FUTURE);
+    return 0;
+}
+
+/* returns >0 bytes, 0 on timeout, -1 on error/closed */
+static int io_read(Conn *c, uint8_t *buf, size_t n, int ms) {
+    for (;;) {
+        if (g_stop) return -1;
+        if (c->tls) {
+            int r = mbedtls_ssl_read(&c->ssl, buf, n);
+            if (r > 0) return r;
+            if (r != MBEDTLS_ERR_SSL_WANT_READ && r != MBEDTLS_ERR_SSL_WANT_WRITE) return -1;
+        } else {
+            int r = recv(c->fd, buf, n, 0);
+            if (r > 0) return r;
+            if (r == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) return -1;
+        }
+        int w = wait_fd(c->fd, POLLIN, ms);
+        if (w == 0) return 0;
+        if (w < 0) return -1;
+    }
+}
+
+static int io_write(Conn *c, const uint8_t *buf, size_t n) {
+    size_t off = 0;
+    while (off < n) {
+        int r;
+        if (c->tls) {
+            r = mbedtls_ssl_write(&c->ssl, buf + off, n - off);
+            if (r == MBEDTLS_ERR_SSL_WANT_WRITE || r == MBEDTLS_ERR_SSL_WANT_READ) { if (wait_fd(c->fd, POLLOUT | POLLIN, 10000) <= 0) return -1; continue; }
+            if (r < 0) return -1;
+        } else {
+            r = send(c->fd, buf + off, n - off, MSG_NOSIGNAL);
+            if (r < 0) { if (errno == EAGAIN || errno == EINTR) { if (wait_fd(c->fd, POLLOUT, 10000) <= 0) return -1; continue; } return -1; }
+        }
+        off += r;
+    }
+    return 0;
+}
+
+static int read_exact(Conn *c, uint8_t *buf, size_t n, int first_ms) {
+    size_t got = 0;
+    while (got < n) {
+        int r = io_read(c, buf + got, n - got, got ? 10000 : first_ms);
+        if (r < 0) return -1;
+        if (r == 0) { if (got == 0) return 0; return -1; }
+        got += r;
+    }
+    return 1;
+}
+
+static void conn_close(Conn *c) {
+    if (c->tls) {
+        mbedtls_ssl_free(&c->ssl); mbedtls_ssl_config_free(&c->conf); mbedtls_x509_crt_free(&c->ca);
+        mbedtls_ctr_drbg_free(&c->drbg); mbedtls_entropy_free(&c->entropy);
+    }
+    if (c->fd >= 0) close(c->fd);
+    c->fd = -1;
+}
+
+static int conn_open(Conn *c, const Cfg *cfg) {
+    memset(c, 0, sizeof *c); c->fd = -1; c->tls = cfg->tls;
+    struct addrinfo hints = { .ai_socktype = SOCK_STREAM }, *res = NULL; char port[8];
+    snprintf(port, sizeof port, "%d", cfg->port);
+    if (getaddrinfo(cfg->host, port, &hints, &res) || !res) { logf_("dns failed for %s", cfg->host); return -1; }
+    int fd = -1;
+    for (struct addrinfo *a = res; a && fd < 0; a = a->ai_next) {
+        int s = socket(a->ai_family, SOCK_STREAM, 0); if (s < 0) continue;
+        fcntl(s, F_SETFL, O_NONBLOCK);
+        int r = connect(s, a->ai_addr, a->ai_addrlen);
+        if (r < 0 && errno == EINPROGRESS && wait_fd(s, POLLOUT, 10000) > 0) {
+            int err = 0; socklen_t l = sizeof err; getsockopt(s, SOL_SOCKET, SO_ERROR, &err, &l); r = err ? -1 : 0;
+        }
+        if (r == 0) fd = s; else close(s);
+    }
+    freeaddrinfo(res);
+    if (fd < 0) { logf_("connect failed"); return -1; }
+    int one = 1; setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+    setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &one, sizeof one);
+    c->fd = fd;
+    if (!c->tls) return 0;
+    mbedtls_ssl_init(&c->ssl); mbedtls_ssl_config_init(&c->conf); mbedtls_x509_crt_init(&c->ca);
+    mbedtls_ctr_drbg_init(&c->drbg); mbedtls_entropy_init(&c->entropy);
+    int rc;
+    if ((rc = mbedtls_ctr_drbg_seed(&c->drbg, mbedtls_entropy_func, &c->entropy, (const unsigned char *)"msgd", 4)) ||
+        (rc = mbedtls_x509_crt_parse(&c->ca, (const unsigned char *)CA_PEM, sizeof CA_PEM)) ||
+        (rc = mbedtls_ssl_config_defaults(&c->conf, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT))) {
+        logf_("tls init failed: -0x%04x", -rc); conn_close(c); return -1;
+    }
+    mbedtls_ssl_conf_min_tls_version(&c->conf, MBEDTLS_SSL_VERSION_TLS1_2);
+    mbedtls_ssl_conf_authmode(&c->conf, MBEDTLS_SSL_VERIFY_REQUIRED);
+    mbedtls_ssl_conf_ca_chain(&c->conf, &c->ca, NULL);
+    mbedtls_ssl_conf_verify(&c->conf, verify_cb, NULL);
+    mbedtls_ssl_conf_rng(&c->conf, mbedtls_ctr_drbg_random, &c->drbg);
+    if ((rc = mbedtls_ssl_setup(&c->ssl, &c->conf)) || (rc = mbedtls_ssl_set_hostname(&c->ssl, cfg->host))) {
+        logf_("tls setup failed: -0x%04x", -rc); conn_close(c); return -1;
+    }
+    mbedtls_ssl_set_bio(&c->ssl, &c->fd, bio_send, bio_recv, NULL);
+    time_t deadline = time(NULL) + 20;
+    for (;;) {
+        rc = mbedtls_ssl_handshake(&c->ssl);
+        if (rc == 0) break;
+        if ((rc == MBEDTLS_ERR_SSL_WANT_READ || rc == MBEDTLS_ERR_SSL_WANT_WRITE) && time(NULL) < deadline) {
+            wait_fd(c->fd, rc == MBEDTLS_ERR_SSL_WANT_READ ? POLLIN : POLLOUT, 5000); continue;
+        }
+        char eb[100]; mbedtls_strerror(rc, eb, sizeof eb);
+        logf_("tls handshake failed: %s", eb);
+        if (rc == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED) logf_("certificate flags 0x%x", mbedtls_ssl_get_verify_result(&c->ssl));
+        conn_close(c); return -1;
+    }
+    return 0;
+}
+
+static int ws_handshake(Conn *c, const Cfg *cfg) {
+    uint8_t rnd[16], b64[40]; size_t bl;
+    FILE *u = fopen("/dev/urandom", "r"); if (!u || fread(rnd, 1, 16, u) != 16) { if (u) fclose(u); return -1; } fclose(u);
+    mbedtls_base64_encode(b64, sizeof b64, &bl, rnd, 16); b64[bl] = 0;
+    char req[512];
+    int n = snprintf(req, sizeof req, "GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                     "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n", cfg->path, cfg->host, b64);
+    if (io_write(c, (uint8_t *)req, n) < 0) return -1;
+    char resp[1024]; size_t len = 0;
+    while (len < sizeof resp - 1) {
+        uint8_t ch; int r = io_read(c, &ch, 1, 10000); if (r <= 0) return -1;
+        resp[len++] = ch;
+        if (len >= 4 && !memcmp(resp + len - 4, "\r\n\r\n", 4)) break;
+    }
+    resp[len] = 0;
+    if (!strstr(resp, " 101 ")) { logf_("websocket upgrade refused: %.40s", resp); return -1; }
+    /* verify Sec-WebSocket-Accept */
+    uint8_t sha[20], want[40]; char in[80];
+    snprintf(in, sizeof in, "%s258EAFA5-E914-47DA-95CA-C5AB0DC85B11", b64);
+    mbedtls_sha1((uint8_t *)in, strlen(in), sha); mbedtls_base64_encode(want, sizeof want, &bl, sha, 20); want[bl] = 0;
+    return strstr(resp, (char *)want) ? 0 : -1;
+}
+
+static int ws_send(Conn *c, int op, const char *data, size_t n) {
+    uint8_t hdr[14]; size_t h = 0; uint8_t mask[4];
+    FILE *u = fopen("/dev/urandom", "r"); if (!u || fread(mask, 1, 4, u) != 4) { if (u) fclose(u); return -1; } fclose(u);
+    hdr[h++] = 0x80 | op;
+    if (n < 126) hdr[h++] = 0x80 | n;
+    else { hdr[h++] = 0x80 | 126; hdr[h++] = n >> 8; hdr[h++] = n & 255; }
+    memcpy(hdr + h, mask, 4); h += 4;
+    uint8_t *buf = malloc(h + n); if (!buf) return -1;
+    memcpy(buf, hdr, h); for (size_t i = 0; i < n; i++) buf[h + i] = data[i] ^ mask[i & 3];
+    int r = io_write(c, buf, h + n); free(buf); return r;
+}
+
+/* returns 1 frame, 0 timeout, -1 error. payload is NUL-terminated, caller frees. */
+static int ws_recv(Conn *c, int ms, int *op, char **payload, size_t *plen) {
+    uint8_t h[2]; int r = read_exact(c, h, 2, ms); if (r <= 0) return r;
+    *op = h[0] & 15; size_t n = h[1] & 127;
+    if ((h[0] & 0x70) || (h[1] & 0x80) || !(h[0] & 0x80) || *op == 0) return -1;   /* masked / fragmented / reserved */
+    if (n == 126) { uint8_t e[2]; if (read_exact(c, e, 2, 10000) <= 0) return -1; n = (e[0] << 8) | e[1]; }
+    else if (n == 127) return -1;
+    if (n > MAX_FRAME) return -1;
+    char *buf = malloc(n + 1); if (!buf) return -1;
+    if (n && read_exact(c, (uint8_t *)buf, n, 10000) <= 0) { free(buf); return -1; }
+    buf[n] = 0; *payload = buf; *plen = n; return 1;
+}
+
+/* ---------- notifications ---------- */
+static int retroarch_running(const Cfg *cfg) {
+    if (cfg->force_ra) return 1;
+    DIR *d = opendir("/proc"); if (!d) return 0;
+    struct dirent *e; int found = 0;
+    while (!found && (e = readdir(d))) {
+        if (!isdigit((unsigned char)e->d_name[0])) continue;
+        char p[64], comm[32] = ""; snprintf(p, sizeof p, "/proc/%s/comm", e->d_name);
+        FILE *f = fopen(p, "r"); if (!f) continue;
+        if (fgets(comm, sizeof comm, f)) { if (strstr(comm, "retroarch") || !strncmp(comm, "ra32", 4)) found = 1; }
+        fclose(f);
+    }
+    closedir(d); return found;
+}
+
+static int in_quiet_hours(const Cfg *cfg) {
+    if (cfg->quiet_start < 0 || cfg->quiet_end < 0 || cfg->quiet_start == cfg->quiet_end) return 0;
+    time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm);
+    int m = tm.tm_hour * 60 + tm.tm_min;
+    return cfg->quiet_start < cfg->quiet_end ? (m >= cfg->quiet_start && m < cfg->quiet_end)
+                                             : (m >= cfg->quiet_start || m < cfg->quiet_end);
+}
+
+static void gpio_write(const char *path, const char *val) {
+    int fd = open(path, O_WRONLY); if (fd < 0) return; if (write(fd, val, strlen(val)) < 0) {} close(fd);
+}
+
+static void vibrate(const Cfg *cfg) {
+    char p[160], dir[96], num[16];
+    snprintf(dir, sizeof dir, "/sys/class/gpio/gpio%d", cfg->vibe_gpio);
+    struct stat st;
+    if (stat(dir, &st)) { snprintf(num, sizeof num, "%d", cfg->vibe_gpio); gpio_write("/sys/class/gpio/export", num); usleep(50000); }
+    snprintf(p, sizeof p, "%s/direction", dir); gpio_write(p, "out");
+    snprintf(p, sizeof p, "%s/value", dir);
+    const char *on = cfg->vibe_active_low ? "0" : "1", *off = cfg->vibe_active_low ? "1" : "0";
+    gpio_write(p, on); usleep(90000); gpio_write(p, off); usleep(90000); gpio_write(p, on); usleep(90000); gpio_write(p, off);
+}
+
+static void popup_retroarch(const Cfg *cfg, const char *text) {
+    int s = socket(AF_INET, SOCK_DGRAM, 0); if (s < 0) return;
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(cfg->ra_port) };
+    inet_pton(AF_INET, cfg->ra_host, &a.sin_addr);
+    char buf[MAX_TEXT + 16]; int n = snprintf(buf, sizeof buf, "SHOW_MSG %s", text);
+    sendto(s, buf, n, 0, (struct sockaddr *)&a, sizeof a); close(s);
+}
+
+/* RetroArch's font is ASCII: map anything else to '?', drop control chars, shorten */
+static void ra_text(char *out, size_t cap, const char *from, const char *text) {
+    size_t n = 0; char tmp[MAX_TEXT];
+    snprintf(tmp, sizeof tmp, "%s: %s", from, text);
+    for (const unsigned char *p = (unsigned char *)tmp; *p && n + 4 < cap && n < 110; p++) {
+        if (*p >= 32 && *p < 127) out[n++] = *p;
+        else if (*p >= 0xC0) out[n++] = '?';            /* lead byte of a multibyte char */
+    }
+    if (n >= 110) { out[n++] = '.'; out[n++] = '.'; }
+    out[n] = 0;
+}
+
+static void notify(const Cfg *cfg, const char *from, const char *text) {
+    if (cfg->dnd || in_quiet_hours(cfg)) return;
+    if (cfg->popups && retroarch_running(cfg)) { char t[160]; ra_text(t, sizeof t, from, text); popup_retroarch(cfg, t); }
+    if (cfg->vibe) vibrate(cfg);
+}
+
+/* ---------- inbox ---------- */
+static long long inbox_last_id(void) {
+    char p[300], line[1024]; long long last = 0; cfg_path(p, sizeof p, "inbox.jsonl");
+    FILE *f = fopen(p, "r"); if (!f) return 0;
+    while (fgets(line, sizeof line, f)) { long long id; if (jint(line, "id", &id) && id > last) last = id; }
+    fclose(f); return last;
+}
+
+static void inbox_append(long long id, const char *from, const char *text, long long ts) {
+    char p[300]; cfg_path(p, sizeof p, "inbox.jsonl"); mkdir(g_dir, 0700);
+    FILE *f = fopen(p, "a"); if (!f) return;
+    fprintf(f, "{\"id\":%lld,\"from\":", id); jescape(f, from); fputs(",\"text\":", f); jescape(f, text);
+    fprintf(f, ",\"ts\":%lld}\n", ts); fflush(f); fsync(fileno(f)); fclose(f);
+}
+
+/* ---------- session ---------- */
+typedef enum { S_RETRY, S_BADAUTH, S_BANNED } SessEnd;
+
+static SessEnd session(const Cfg *cfg, long long *last_id) {
+    Conn c;
+    if (conn_open(&c, cfg) < 0) return S_RETRY;
+    if (ws_handshake(&c, cfg) < 0) { logf_("websocket handshake failed"); conn_close(&c); return S_RETRY; }
+    char eu[160], et[300], out[600];
+    jesc_buf(eu, sizeof eu, cfg->user); jesc_buf(et, sizeof et, cfg->token);
+    snprintf(out, sizeof out, "{\"t\":\"auth\",\"user\":\"%s\",\"token\":\"%s\"}", eu, et);
+    if (ws_send(&c, 1, out, strlen(out)) < 0) { conn_close(&c); return S_RETRY; }
+    int ping_out = 0; SessEnd end = S_RETRY;
+    for (;;) {
+        int op; char *pl = NULL; size_t pn = 0;
+        int r = ws_recv(&c, ping_out ? 20000 : 30000, &op, &pl, &pn);
+        if (g_stop) break;
+        if (r < 0) { logf_("connection lost"); break; }
+        if (r == 0) {
+            if (ping_out) { logf_("no reply to ping, reconnecting"); break; }
+            if (ws_send(&c, 1, "{\"t\":\"ping\"}", 12) < 0) break;
+            ping_out = 1; continue;
+        }
+        ping_out = 0;
+        if (op == 8) { free(pl); break; }
+        if (op == 9) { ws_send(&c, 10, pl, pn); free(pl); continue; }
+        if (op != 1) { free(pl); continue; }
+        char t[24] = ""; jstr(pl, "t", t, sizeof t);
+        if (!strcmp(t, "auth_ok")) logf_("authenticated as %s", cfg->user);
+        else if (!strcmp(t, "error")) {
+            char code[32] = ""; jstr(pl, "code", code, sizeof code); logf_("server error: %s", code);
+            if (!strcmp(code, "bad_token") || !strcmp(code, "bad_credentials")) { end = S_BADAUTH; free(pl); break; }
+            if (!strcmp(code, "banned")) { end = S_BANNED; free(pl); break; }
+        } else if (!strcmp(t, "msg")) {
+            long long id = 0, ts = 0; char from[40] = "", text[MAX_TEXT] = "";
+            jint(pl, "id", &id); jint(pl, "ts", &ts); jstr(pl, "from", from, sizeof from); jstr(pl, "text", text, sizeof text);
+            if (id > *last_id) {
+                inbox_append(id, from, text, ts); *last_id = id;
+                Cfg fresh; cfg_load(&fresh); notify(&fresh, from, text);
+                logf_("message %lld from %s", id, from);
+            }
+            snprintf(out, sizeof out, "{\"t\":\"ack\",\"id\":%lld}", id);
+            if (ws_send(&c, 1, out, strlen(out)) < 0) { free(pl); break; }
+        }
+        free(pl);
+    }
+    conn_close(&c);
+    return end;
+}
+
+static int cmd_auth(const char *kind, const char *user, const char *pass) {
+    Cfg cfg; cfg_load(&cfg); Conn c;
+    if (conn_open(&c, &cfg) < 0 || ws_handshake(&c, &cfg) < 0) { fprintf(stderr, "could not reach server\n"); return 1; }
+    char eu[160], ep[300], out[600]; jesc_buf(eu, sizeof eu, user); jesc_buf(ep, sizeof ep, pass);
+    snprintf(out, sizeof out, "{\"t\":\"%s\",\"user\":\"%s\",\"pass\":\"%s\"}", kind, eu, ep);
+    ws_send(&c, 1, out, strlen(out));
+    int op; char *pl = NULL; size_t pn; int rc = 1;
+    if (ws_recv(&c, 15000, &op, &pl, &pn) == 1) {
+        char t[24] = "", tok[128] = "", code[32] = "", msg[100] = "";
+        jstr(pl, "t", t, sizeof t);
+        if (!strcmp(t, "auth_ok") && jstr(pl, "token", tok, sizeof tok)) {
+            cfg_set("user", user); cfg_set("token", tok); printf("ok: saved login for %s\n", user); rc = 0;
+        } else { jstr(pl, "code", code, sizeof code); jstr(pl, "msg", msg, sizeof msg); fprintf(stderr, "failed: %s (%s)\n", code, msg); }
+        free(pl);
+    } else fprintf(stderr, "no reply\n");
+    conn_close(&c); return rc;
+}
+
+static void on_sig(int s) { (void)s; g_stop = 1; }
+
+int main(int argc, char **argv) {
+    const char *d = getenv("MIYCHAT_DIR"); if (d) snprintf(g_dir, sizeof g_dir, "%s", d);
+    signal(SIGPIPE, SIG_IGN); signal(SIGTERM, on_sig); signal(SIGINT, on_sig);
+    setvbuf(stderr, NULL, _IOLBF, 0);
+    if (psa_crypto_init() != PSA_SUCCESS) { fprintf(stderr, "psa init failed\n"); return 1; }
+    if (argc >= 4 && (!strcmp(argv[1], "login") || !strcmp(argv[1], "signup"))) return cmd_auth(argv[1], argv[2], argv[3]);
+    if (argc >= 2 && !strcmp(argv[1], "vibetest")) { Cfg c; cfg_load(&c); vibrate(&c); return 0; }
+    if (argc >= 3 && !strcmp(argv[1], "popuptest")) { Cfg c; cfg_load(&c); c.force_ra = 1; char t[160]; ra_text(t, sizeof t, "test", argv[2]); popup_retroarch(&c, t); return 0; }
+    mkdir(g_dir, 0700);
+    long long last_id = inbox_last_id(); int backoff = 2;
+    logf_("msgd started (dir %s)", g_dir);
+    while (!g_stop) {
+        Cfg cfg; cfg_load(&cfg);
+        if (!cfg.user[0] || !cfg.token[0]) { sleep(10); continue; }       /* not logged in yet: wait for the app */
+        time_t t0 = time(NULL);
+        SessEnd e = session(&cfg, &last_id);
+        if (g_stop) break;
+        if (e == S_BANNED) { logf_("account disabled; sleeping 1h"); sleep(3600); continue; }
+        if (e == S_BADAUTH) { logf_("login invalid; waiting for a new login"); sleep(60); continue; }
+        if (time(NULL) - t0 > 60) backoff = 2;                           /* it was a healthy session: retry quickly */
+        logf_("reconnecting in %ds", backoff);
+        for (int i = 0; i < backoff && !g_stop; i++) sleep(1);
+        backoff = backoff * 2 > 120 ? 120 : backoff * 2;
+    }
+    logf_("msgd stopping");
+    return 0;
+}

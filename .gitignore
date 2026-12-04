@@ -5,3 +5,10 @@ __pycache__/
 *.db-shm
 *.log
 *.log.*
+msgd/deps/dl/
+msgd/deps/src/
+msgd/deps/stage/
+msgd/deps/stage-native/
+msgd/dist/
+msgd/msgd-native
+msgd/src/certs.h
