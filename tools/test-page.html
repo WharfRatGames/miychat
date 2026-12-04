@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Miychat test page</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:15px "Nunito","Segoe UI",Trebuchet MS,sans-serif;color:#0b3a5c;min-height:100vh;
+ background:radial-gradient(circle at 15% 20%,rgba(255,255,255,.6) 0 40px,transparent 42px),radial-gradient(circle at 85% 35%,rgba(255,255,255,.4) 0 70px,transparent 72px),linear-gradient(#2ea8ee,#8fe0ff 60%,#d9f7ff)}
+header{padding:10px 16px;color:#fff;font-weight:700;font-size:18px;text-shadow:0 1px 2px rgba(0,60,100,.7);background:linear-gradient(#4fc4f5,#0f8fd8 50%,#0a73c0 51%,#2aa3e6);border-bottom:2px solid #fff;display:flex;gap:12px;align-items:center}
+header small{font-weight:400;opacity:.95}header .sp{flex:1}
+main{display:flex;gap:14px;padding:14px;max-width:1000px;margin:0 auto;flex-wrap:wrap}
+.glass{background:rgba(255,255,255,.72);border:2px solid #fff;border-radius:14px;box-shadow:0 4px 12px rgba(0,70,120,.3);padding:12px}
+#side{width:290px;flex:none}#chat{flex:1;min-width:320px;display:flex;flex-direction:column;height:calc(100vh - 100px);min-height:420px}
+h3{margin:0 0 8px;font-size:14px;text-transform:uppercase;letter-spacing:.05em;color:#4d7a99}
+input,button{font:inherit;border-radius:10px;border:2px solid #fff;padding:7px 10px}
+input{background:#fff;box-shadow:inset 0 2px 4px rgba(0,70,120,.25);color:#0b3a5c;width:100%}
+button{cursor:pointer;color:#fff;font-weight:700;text-shadow:0 1px 2px rgba(0,50,90,.6);background:linear-gradient(#7fd8ff,#1b9be0 50%,#0f7cc4 51%,#35b0ee);box-shadow:0 2px 5px rgba(0,60,110,.4)}
+button.g{background:linear-gradient(#b4f06a,#3fb83a 50%,#2a9a2f 51%,#58cf48)}
+button.r{background:linear-gradient(#ff8a7a,#e2483d 50%,#c4302a 51%,#ee5a4a)}
+button:disabled{filter:grayscale(1);opacity:.6;cursor:default}
+.row{display:flex;gap:6px;margin:6px 0;align-items:center}
+.f{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:10px;cursor:pointer}
+.f:hover{background:rgba(255,255,255,.8)}.f.sel{background:linear-gradient(#b4f06a,#3fb83a);color:#fff;text-shadow:0 1px 2px rgba(0,60,20,.6)}
+.dot{width:12px;height:12px;border-radius:50%;flex:none;background:radial-gradient(circle at 35% 30%,#fff,#aab8c2 50%,#6c7e8c)}.dot.on{background:radial-gradient(circle at 35% 30%,#eaffc4,#5fe03a 50%,#1c9a1c)}
+.f small{display:block;opacity:.8;font-size:12px}.f .b{margin-left:auto;background:#e2483d;color:#fff;border-radius:10px;padding:0 7px;font-size:12px}
+#log{flex:1;overflow:auto;padding:6px;display:flex;flex-direction:column}
+.bub{max-width:75%;padding:6px 12px;margin:4px 0;border-radius:16px;border:2px solid #fff;box-shadow:0 2px 5px rgba(0,60,110,.3);word-wrap:anywhere}
+.bub small{display:block;font-size:11px;opacity:.75}
+.them{background:linear-gradient(#fff,#d9f4ff);align-self:flex-start}.me{background:linear-gradient(#7fd8ff,#1b9be0);color:#fff;align-self:flex-end}
+.sys{align-self:center;font-size:12px;color:#4d7a99;margin:3px}
+#status{font-size:12px}.err{color:#c4302a;font-weight:700;min-height:18px;font-size:13px}
+.q button{padding:4px 10px;font-size:13px}.hide{display:none!important}
+#count{font-size:12px;color:#4d7a99;text-align:right}
+</style></head><body>
+<header>Miychat test page <small id="who"></small><span class="sp"></span><span id="status">offline</span><button id="logout" class="r hide">Log out</button></header>
+<main>
+<section id="login" class="glass" style="width:340px">
+ <h3>Log in or sign up</h3>
+ <div class="row"><input id="url" title="server"></div>
+ <div class="row"><input id="u" placeholder="username (3-16: a-z 0-9 _)" autocomplete="username"></div>
+ <div class="row"><input id="p" type="password" placeholder="password (6+)" autocomplete="current-password"></div>
+ <div class="row"><button id="bl">Log in</button><button id="bs" class="g">Sign up</button></div>
+ <div class="err" id="lerr"></div>
+</section>
+<section id="side" class="glass hide">
+ <h3>Friends</h3><div id="friends"></div>
+ <h3 style="margin-top:12px">Requests</h3><div id="reqs"><small>none</small></div>
+ <h3 style="margin-top:12px">Add friend</h3>
+ <div class="row"><input id="addu" placeholder="username"><button id="adds" class="g">Add</button></div>
+ <h3 style="margin-top:12px">My status ("playing…")</h3>
+ <div class="row"><input id="playing" placeholder="e.g. Mario Tennis"><button id="setp">Set</button></div>
+ <div class="err" id="serr"></div>
+</section>
+<section id="chat" class="glass hide">
+ <h3 id="ctitle">Pick a friend</h3>
+ <div id="log"></div>
+ <div class="q row" id="quick"></div>
+ <div class="row"><input id="msg" maxlength="200" placeholder="message (Enter to send)" disabled><button id="send" disabled>Send</button></div>
+ <div id="count">0 / 200</div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+$('url').value=localStorage.mc_url||'wss://example.invalid/miychat/ws';
+let ws=null,me=null,token=localStorage.mc_token||null,auto=false,pend=null,sel=null,roster={friends:[],incoming:[],outgoing:[]},unread={},pingT=null,backoff=1,cid=0;
+const sent={};
+const T=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e};
+function status(s){$('status').textContent=s}
+function connect(first){
+  clearTimeout(pingT); if(ws){ws.onclose=null;try{ws.close()}catch(e){}}
+  status('connecting…');
+  ws=new WebSocket($('url').value.trim());
+  ws.onopen=()=>{ if(first) ws.send(JSON.stringify(first)); else if(token&&localStorage.mc_user) ws.send(JSON.stringify({t:'auth',user:localStorage.mc_user,token})); };
+  ws.onmessage=e=>handle(JSON.parse(e.data));
+  ws.onclose=()=>{status('offline'); clearTimeout(pingT); if(auto){setTimeout(()=>connect(null),backoff*1000);backoff=Math.min(backoff*2,30)}else if(!me){$('lerr').textContent=$('lerr').textContent||'connection closed'}};
+}
+function send(o){if(ws&&ws.readyState===1)ws.send(JSON.stringify(o))}
+function ping(){send({t:'ping'});pingT=setTimeout(ping,30000)}
+function handle(m){
+  switch(m.t){
+  case 'auth_ok': me=m.user;auto=true;backoff=1; if(m.token){token=m.token;localStorage.mc_token=token} localStorage.mc_user=me; localStorage.mc_url=$('url').value.trim();
+    $('login').classList.add('hide');$('side').classList.remove('hide');$('chat').classList.remove('hide');$('logout').classList.remove('hide');
+    $('who').textContent='— '+me;status('online');ping();break;
+  case 'hello': case 'friends': roster=m;render();break;
+  case 'presence': {const f=roster.friends.find(f=>f.user===m.user); if(f){Object.assign(f,m);delete f.t; if(!m.playing)delete f.playing; render()} break}
+  case 'msg': {send({t:'ack',id:m.id}); if(sel===m.from){bub(m.from,m.text,m.ts,false,m.id);send({t:'read',with:m.from,upto:m.id})}else{unread[m.from]=(unread[m.from]||0)+1;render()} break}
+  case 'sent': {const b=sent[m.cid];if(b){b.dataset.id=m.id;b.querySelector('small').textContent=fmt(m.ts)+' ✓'} break}
+  case 'delivered': mark(m.id,' ✓✓');break;
+  case 'read': document.querySelectorAll('.bub.me').forEach(b=>{if(+b.dataset.id<=m.upto)tick(b,' ✓✓ read')});break;
+  case 'friend_req': sys(m.from+' sent you a friend request');break;
+  case 'friend_ok': sys(m.from+' accepted your friend request');break;
+  case 'history': if(m.with===sel){$('log').textContent='';m.msgs.forEach(x=>bub(x.from,x.text,x.ts,x.from===me,x.id,x.read?' ✓✓ read':x.delivered?' ✓✓':' ✓'));
+      const last=m.msgs.filter(x=>x.from===sel).pop(); if(last)send({t:'read',with:sel,upto:last.id})} break;
+  case 'error': if(!me){$('lerr').textContent=m.msg||m.code;auto=false}else{$('serr').textContent=m.msg||m.code;setTimeout(()=>$('serr').textContent='',4000);} break;
+  }
+}
+const fmt=ts=>new Date(ts*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+function tick(b,s){const sm=b.querySelector('small');sm.textContent=sm.textContent.replace(/ ✓.*$/,'')+s}
+function mark(id,s){document.querySelectorAll('.bub.me').forEach(b=>{if(+b.dataset.id===id)tick(b,s)})}
+function sys(t){const d=T('div','sys',t);$('log').appendChild(d);$('log').scrollTop=1e9}
+function bub(from,text,ts,mine,id,extra){const b=T('div','bub '+(mine||from===me?'me':'them'));b.appendChild(T('span',null,text));b.appendChild(T('small',null,fmt(ts)+(extra||'')));if(id)b.dataset.id=id;$('log').appendChild(b);$('log').scrollTop=1e9;return b}
+function render(){
+  const fr=$('friends');fr.textContent='';
+  if(!roster.friends.length)fr.appendChild(T('small',null,'no friends yet'));
+  roster.friends.forEach(f=>{const d=T('div','f'+(sel===f.user?' sel':''));d.appendChild(T('span','dot'+(f.online?' on':'')));
+    const w=T('div');w.appendChild(T('span',null,f.display||f.user));w.appendChild(T('small',null,f.online?(f.playing?'playing '+f.playing:'online'):(f.last_seen?'last seen '+new Date(f.last_seen*1000).toLocaleString():'offline')));d.appendChild(w);
+    if(unread[f.user])d.appendChild(T('span','b',unread[f.user]));d.onclick=()=>pick(f.user);fr.appendChild(d)});
+  const rq=$('reqs');rq.textContent='';
+  roster.incoming.forEach(u=>{const r=T('div','row');r.appendChild(T('span',null,u));const a=T('button','g','Accept');a.onclick=()=>send({t:'friend_ok',user:u});const x=T('button','r','Block');x.onclick=()=>send({t:'block',user:u});r.append(a,x);rq.appendChild(r)});
+  roster.outgoing.forEach(u=>rq.appendChild(T('small',null,'sent to '+u+' (pending)')));
+  if(!roster.incoming.length&&!roster.outgoing.length)rq.appendChild(T('small',null,'none'));
+}
+function pick(u){sel=u;unread[u]=0;$('ctitle').textContent='Chat with '+u;$('log').textContent='';$('msg').disabled=$('send').disabled=false;$('msg').focus();send({t:'history',with:u,limit:50});render()}
+function doSend(){const t=$('msg').value.trim();if(!t||!sel)return;const c=++cid;sent[c]=bub(me,t,Date.now()/1000,true,0,' …');send({t:'send',to:sel,text:t,cid:c});$('msg').value='';$('count').textContent='0 / 200'}
+['gg','brb','you up?','rematch?','on my way','lol','x'.repeat(200)].forEach(q=>{const b=T('button',null,q.length>20?'200 chars':q);b.onclick=()=>{$('msg').value=q;doSend()};$('quick').appendChild(b)});
+$('send').onclick=doSend;$('msg').onkeydown=e=>{if(e.key==='Enter')doSend()};$('msg').oninput=()=>$('count').textContent=$('msg').value.length+' / 200';
+$('bl').onclick=()=>{$('lerr').textContent='';localStorage.mc_user=$('u').value.trim();connect({t:'login',user:$('u').value,pass:$('p').value})};
+$('bs').onclick=()=>{$('lerr').textContent='';connect({t:'signup',user:$('u').value,pass:$('p').value})};
+$('p').onkeydown=e=>{if(e.key==='Enter')$('bl').click()};
+$('adds').onclick=()=>{send({t:'friend_req',user:$('addu').value.trim()});$('addu').value=''};
+$('setp').onclick=()=>send({t:'presence_set',playing:$('playing').value.trim()});
+$('logout').onclick=()=>{auto=false;send({t:'logout'});localStorage.removeItem('mc_token');token=null;me=null;location.reload()};
+if(token&&localStorage.mc_user){$('u').value=localStorage.mc_user;auto=true;connect(null)}
+</script></body></html>
