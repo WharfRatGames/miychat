@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Miychat — Phase 0 mockups (Frutiger Aero)</title>
+<style>
+  :root{
+    --ink:#0b3a5c; --dim:#4d7a99; --white:#fff;
+    --aqua1:#7fe3ff; --aqua2:#12a4e0; --aqua3:#0a6fb8;
+    --grn1:#b4f06a; --grn2:#3fb83a; --grn3:#1f8a2c;
+    --glass:rgba(255,255,255,.62); --glass2:rgba(255,255,255,.82); --edge:rgba(255,255,255,.95);
+    --bad:#e2483d;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#0a2236;color:#dff3ff;font-family:"Segoe UI","Trebuchet MS",Verdana,sans-serif;padding:24px}
+  h1{font-size:22px;margin-bottom:4px}
+  p.note{color:#9cc4de;font-size:13px;margin-bottom:24px}
+  .grid{display:flex;flex-wrap:wrap;gap:32px}
+  figure{width:680px}
+  figcaption{font-size:14px;color:#7fe3ff;margin:0 0 8px 4px}
+  .bezel{background:linear-gradient(#2b3a46,#0d1319);padding:20px;border-radius:22px;border:2px solid #4a5a68;width:680px}
+  .screen{width:640px;height:480px;position:relative;overflow:hidden;font-size:18px;line-height:1.2;color:var(--ink);
+    background:
+      radial-gradient(circle at 18% 22%,rgba(255,255,255,.55) 0 28px,transparent 30px),
+      radial-gradient(circle at 82% 30%,rgba(255,255,255,.35) 0 46px,transparent 48px),
+      radial-gradient(circle at 70% 70%,rgba(255,255,255,.3) 0 22px,transparent 24px),
+      radial-gradient(ellipse 120% 40% at 50% 108%,#6fd13f 0 55%,transparent 56%),
+      linear-gradient(#2ea8ee 0%,#8fe0ff 55%,#d9f7ff 100%);}
+  /* glossy title bar */
+  .title{height:40px;position:relative;display:flex;align-items:center;justify-content:space-between;padding:0 14px;color:#fff;font-weight:700;text-shadow:0 1px 2px rgba(0,60,100,.7);
+    background:linear-gradient(#4fc4f5,#0f8fd8 50%,#0a73c0 51%,#2aa3e6);border-bottom:2px solid #fff;box-shadow:0 2px 6px rgba(0,60,110,.4)}
+  .title::before{content:"";position:absolute;left:0;right:0;top:0;height:50%;background:linear-gradient(rgba(255,255,255,.65),rgba(255,255,255,.1))}
+  .title>*{position:relative}
+  .title small{font-weight:400;font-size:14px;opacity:.95}
+  /* glossy hint bar */
+  .hints{position:absolute;left:0;right:0;bottom:0;height:36px;display:flex;gap:14px;align-items:center;padding:0 12px;font-size:14px;color:#fff;text-shadow:0 1px 2px rgba(0,50,90,.7);
+    background:linear-gradient(#58d46a,#2da53b 50%,#1f8a2c 51%,#3fbf4c);border-top:2px solid #fff}
+  .hints b{display:inline-block;min-width:22px;height:22px;line-height:20px;text-align:center;margin-right:5px;font-size:12px;border-radius:50%;
+    color:#0b3a5c;text-shadow:none;background:radial-gradient(circle at 35% 25%,#fff,#d8f2ff 60%,#8fd0f0);border:1px solid #fff;box-shadow:0 1px 2px rgba(0,50,90,.5)}
+  .hints b.sq{border-radius:6px;padding:0 6px}
+  .body{position:absolute;top:40px;bottom:36px;left:0;right:0;padding:12px;overflow:hidden}
+  /* glass list */
+  .list{background:var(--glass);border:2px solid var(--edge);border-radius:14px;overflow:hidden;box-shadow:0 4px 12px rgba(0,70,120,.3), inset 0 1px 0 #fff}
+  .row{display:flex;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid rgba(255,255,255,.8)}
+  .row:last-child{border-bottom:0}
+  .row.sel{color:#fff;text-shadow:0 1px 2px rgba(0,60,20,.6);background:linear-gradient(#9be85a,#3fb83a 50%,#2a9a2f 51%,#58cf48);box-shadow:inset 0 1px 0 rgba(255,255,255,.8)}
+  .row.sel .sub{color:#eaffdc}
+  .dot{width:14px;height:14px;border-radius:50%;flex:none;background:radial-gradient(circle at 35% 30%,#fff,#aab8c2 50%,#6c7e8c);border:1px solid #fff;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+  .dot.on{background:radial-gradient(circle at 35% 30%,#eaffc4,#5fe03a 50%,#1c9a1c)}
+  .grow{flex:1;min-width:0}
+  .name{font-weight:700}
+  .sub{color:var(--dim);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .badge{color:#fff;border-radius:12px;padding:1px 9px;font-size:14px;font-weight:700;border:1px solid #fff;
+    background:linear-gradient(#ff8a7a,#e2483d 50%,#c4302a 51%,#ee5a4a);text-shadow:0 1px 1px rgba(80,0,0,.6)}
+  .lbl{color:#0b3a5c;font-size:14px;text-shadow:0 1px 0 rgba(255,255,255,.8)}
+  .field{background:var(--glass2);border:2px solid #fff;border-radius:10px;padding:8px 12px;margin:4px 0 12px;box-shadow:inset 0 2px 4px rgba(0,70,120,.3)}
+  .field.sel{border-color:#3fb83a;box-shadow:inset 0 2px 4px rgba(0,70,120,.3),0 0 0 3px rgba(120,230,80,.55)}
+  .btn{display:inline-block;padding:8px 22px;margin-right:10px;border-radius:20px;color:#fff;font-weight:700;border:2px solid #fff;text-shadow:0 1px 2px rgba(0,50,90,.6);
+    background:linear-gradient(#7fd8ff,#1b9be0 50%,#0f7cc4 51%,#35b0ee);box-shadow:0 2px 5px rgba(0,60,110,.4)}
+  .btn.sel{background:linear-gradient(#b4f06a,#3fb83a 50%,#2a9a2f 51%,#58cf48);text-shadow:0 1px 2px rgba(0,60,20,.6)}
+  .bub{max-width:70%;padding:7px 12px;margin:7px 0;border-radius:16px;font-size:16px;border:2px solid #fff;box-shadow:0 2px 5px rgba(0,60,110,.3)}
+  .bub small{display:block;font-size:11px;margin-top:2px;opacity:.8}
+  .them{background:linear-gradient(#fff,#d9f4ff);float:left;clear:both;border-bottom-left-radius:4px}
+  .me{background:linear-gradient(#7fd8ff,#1b9be0 55%,#2aa3e6);color:#fff;text-shadow:0 1px 1px rgba(0,50,90,.5);float:right;clear:both;border-bottom-right-radius:4px}
+  .center{text-align:center;color:#0b3a5c;margin-top:110px;font-size:20px;text-shadow:0 1px 0 #fff}
+  .tog{margin-left:auto;font-weight:700;color:#1f8a2c} .tog.off{color:#7d8e9a}
+  .row.sel .tog{color:#fff}
+  .quick{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .quick div{padding:13px 14px;border-radius:14px;background:var(--glass2);border:2px solid #fff;box-shadow:0 3px 8px rgba(0,70,120,.3),inset 0 1px 0 #fff;font-weight:600}
+  .quick div.sel{color:#fff;text-shadow:0 1px 2px rgba(0,60,20,.6);background:linear-gradient(#b4f06a,#3fb83a 50%,#2a9a2f 51%,#58cf48)}
+  .emotes{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;font-size:30px;text-align:center}
+  .emotes div{background:var(--glass2);border:2px solid #fff;border-radius:50%;aspect-ratio:1;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 7px rgba(0,70,120,.3),inset 0 1px 0 #fff}
+  .emotes div.sel{background:linear-gradient(#b4f06a,#3fb83a);box-shadow:0 0 0 3px rgba(120,230,80,.6)}
+  .kb{position:absolute;left:0;right:0;bottom:36px;background:linear-gradient(rgba(255,255,255,.75),rgba(200,238,255,.9));border-top:2px solid #fff;padding:8px}
+  .kb .k{display:grid;gap:5px;margin-bottom:5px}
+  .kb .k span{text-align:center;padding:6px 0;font-size:17px;font-weight:600;border-radius:8px;background:linear-gradient(#fff,#d4efff);border:1px solid #fff;box-shadow:0 1px 3px rgba(0,70,120,.4)}
+  .kb .k span.sel{color:#fff;background:linear-gradient(#b4f06a,#3fb83a 50%,#2a9a2f 51%,#58cf48);text-shadow:0 1px 1px rgba(0,60,20,.6)}
+  .game{position:absolute;inset:0;background:linear-gradient(#5c94fc 0 60%,#c84c0c 60% 66%,#00a800 66%)}
+  .game .hero{position:absolute;left:120px;bottom:130px;width:36px;height:48px;background:#e52521;border:3px solid #fff}
+  .game .brick{position:absolute;left:300px;top:150px;width:150px;height:36px;background:#b5651d;border:3px solid #000}
+  .ra{position:absolute;left:12px;bottom:14px;background:rgba(0,0,0,.8);color:#fff;padding:6px 12px;font-size:18px;font-family:monospace}
+  .banner{position:absolute;left:10px;right:10px;top:8px;height:50px;z-index:5;border-radius:25px;border:2px solid #fff;color:#fff;display:flex;align-items:center;gap:10px;padding:0 20px;font-size:17px;text-shadow:0 1px 2px rgba(0,50,90,.7);
+    background:linear-gradient(#7fd8ff,#1b9be0 50%,#0f7cc4 51%,#35b0ee);box-shadow:0 4px 10px rgba(0,50,90,.5)}
+  .banner::before{content:"";position:absolute;left:8px;right:8px;top:3px;height:45%;border-radius:20px;background:linear-gradient(rgba(255,255,255,.7),rgba(255,255,255,.05))}
+  .banner>*{position:relative}
+  .menu-icons{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;padding:80px 30px 0}
+  .menu-icons div{height:92px;border-radius:20px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:8px;font-size:14px;color:#0b3a5c;font-weight:600;
+    background:linear-gradient(var(--glass2),var(--glass));border:2px solid #fff;box-shadow:0 4px 10px rgba(0,70,120,.3)}
+</style>
+</head>
+<body>
+<h1>Miychat — Phase 0 mockups (Frutiger Aero)</h1>
+<p class="note">Each screen is 640×480 (Miyoo Mini). Static pictures only. On the device the gloss is pre-rendered gradient images, so it costs nothing at runtime.</p>
+<div class="grid">
+
+<figure><figcaption>1. First run — Log in / Sign up</figcaption><div class="bezel"><div class="screen">
+  <div class="title">Miychat <small>Sign in</small></div>
+  <div class="body">
+    <div style="margin:4px 0 14px"><span class="btn sel">Log in</span><span class="btn">Sign up</span></div>
+    <div class="lbl">Username</div><div class="field sel">finkleroy_</div>
+    <div class="lbl">Password</div><div class="field">••••••••</div>
+    <div class="lbl">Your login is saved as a token. You only type this once.</div>
+  </div>
+  <div class="hints"><span><b>A</b>Select</span><span><b>X</b>Type</span><span><b>B</b>Back</span><span><b class="sq">Menu</b>Exit</span></div>
+</div></div></figure>
+
+<figure><figcaption>2. Friends list</figcaption><div class="bezel"><div class="screen">
+  <div class="title">Friends <small>3 online</small></div>
+  <div class="body"><div class="list">
+    <div class="row sel"><span class="dot on"></span><div class="grow"><div class="name">Finkleroy</div><div class="sub">playing Mario Tennis</div></div><span class="badge">2</span></div>
+    <div class="row"><span class="dot on"></span><div class="grow"><div class="name">retro_rae</div><div class="sub">gg, rematch tmrw?</div></div></div>
+    <div class="row"><span class="dot on"></span><div class="grow"><div class="name">bigmike</div><div class="sub">you up?</div></div><span class="badge">1</span></div>
+    <div class="row"><span class="dot"></span><div class="grow"><div class="name">sleepyjo</div><div class="sub">last seen 2h ago</div></div></div>
+    <div class="row"><span class="dot"></span><div class="grow"><div class="name">pixelpat</div><div class="sub">last seen yesterday</div></div></div>
+  </div></div>
+  <div class="hints"><span><b>A</b>Open</span><span><b>X</b>Add friend</span><span><b>Y</b>Settings</span><span><b class="sq">Menu</b>Exit</span></div>
+</div></div></figure>
+
+<figure><figcaption>3. Conversation</figcaption><div class="bezel"><div class="screen">
+  <div class="title"><span>● Finkleroy</span><small>playing Mario Tennis</small></div>
+  <div class="body">
+    <div class="bub them">you up?<small>9:41 PM</small></div>
+    <div class="bub me">yep, one sec<small>9:42 PM ✓✓</small></div>
+    <div class="bub them">rematch?<small>9:42 PM</small></div>
+    <div class="bub me">playing Zelda, brb<small>9:43 PM ✓</small></div>
+    <div class="bub them">k, ping me when done :)<small>9:44 PM</small></div>
+  </div>
+  <div class="hints"><span><b>X</b>Compose</span><span><b>Y</b>Quick</span><span><b class="sq">L</b><b class="sq">R</b>Switch</span><span><b>B</b>Back</span></div>
+</div></div></figure>
+
+<figure><figcaption>4. Compose — quick replies (Y)</figcaption><div class="bezel"><div class="screen">
+  <div class="title">Quick reply → Finkleroy <small>A to send</small></div>
+  <div class="body">
+    <div class="quick">
+      <div class="sel">gg</div><div>brb</div><div>you up?</div><div>on my way</div>
+      <div>lol</div><div>nice!</div><div style="grid-column:span 2">playing Mario Tennis</div>
+    </div>
+    <div class="lbl" style="margin-top:14px">"playing …" fills in your current game.</div>
+  </div>
+  <div class="hints"><span><b>A</b>Send</span><span><b>X</b>Type own</span><span><b>Y</b>Edit list</span><span><b>B</b>Cancel</span></div>
+</div></div></figure>
+
+<figure><figcaption>5. Emotes</figcaption><div class="bezel"><div class="screen">
+  <div class="title">Emotes <small>A to insert</small></div>
+  <div class="body">
+    <div class="emotes"><div class="sel">😀</div><div>😂</div><div>😎</div><div>😭</div><div>😡</div><div>👍</div><div>👎</div><div>🎮</div><div>🔥</div><div>💀</div><div>❤️</div><div>🏆</div></div>
+  </div>
+  <div class="hints"><span><b>A</b>Insert</span><span><b>B</b>Back</span></div>
+</div></div></figure>
+
+<figure><figcaption>6. On-screen keyboard</figcaption><div class="bezel"><div class="screen">
+  <div class="title">To: Finkleroy <small>38 / 200</small></div>
+  <div class="body"><div class="field sel" style="min-height:90px">rematch after this level? almost at the boss_</div></div>
+  <div class="kb">
+    <div class="k" style="grid-template-columns:repeat(10,1fr)"><span>q</span><span>w</span><span>e</span><span class="sel">r</span><span>t</span><span>y</span><span>u</span><span>i</span><span>o</span><span>p</span></div>
+    <div class="k" style="grid-template-columns:repeat(9,1fr);padding:0 22px"><span>a</span><span>s</span><span>d</span><span>f</span><span>g</span><span>h</span><span>j</span><span>k</span><span>l</span></div>
+    <div class="k" style="grid-template-columns:1.5fr repeat(7,1fr) 1.5fr"><span>⇧</span><span>z</span><span>x</span><span>c</span><span>v</span><span>b</span><span>n</span><span>m</span><span>⌫</span></div>
+    <div class="k" style="grid-template-columns:1fr 4fr 1fr 1fr"><span>123</span><span>space</span><span>.,?</span><span>😀</span></div>
+  </div>
+  <div class="hints"><span><b>A</b>Key</span><span><b>B</b>Delete</span><span><b>X</b>Space</span><span><b>Y</b>Shift</span><span><b class="sq">Start</b>Send</span></div>
+</div></div></figure>
+
+<figure><figcaption>7. Add friend</figcaption><div class="bezel"><div class="screen">
+  <div class="title">Add friend</div>
+  <div class="body">
+    <div class="lbl">Username</div><div class="field sel">retro_rae_</div>
+    <span class="btn sel">Send request</span>
+    <div class="lbl" style="margin:18px 0 6px">Incoming requests</div>
+    <div class="list">
+      <div class="row sel"><div class="grow name">zoomer99</div><span style="font-size:14px">A accept · X block</span></div>
+      <div class="row"><div class="grow name">noobslayer</div></div>
+    </div>
+  </div>
+  <div class="hints"><span><b>A</b>Accept</span><span><b>X</b>Block</span><span><b>B</b>Back</span></div>
+</div></div></figure>
+
+<figure><figcaption>8. Settings</figcaption><div class="bezel"><div class="screen">
+  <div class="title">Settings</div>
+  <div class="body"><div class="list">
+    <div class="row sel">Pop-ups in games<span class="tog">ON</span></div>
+    <div class="row">Vibration<span class="tog">ON</span></div>
+    <div class="row">Do Not Disturb<span class="tog off">OFF</span></div>
+    <div class="row">Quiet hours<span class="tog">23:00 – 07:00</span></div>
+    <div class="row">Show "now playing" to friends<span class="tog">ON</span></div>
+    <div class="row">Menu sound<span class="tog off">OFF</span></div>
+    <div class="row" style="color:var(--bad);font-weight:700">Log out (finkleroy)</div>
+  </div></div>
+  <div class="hints"><span><b>A</b>Toggle</span><span><b>B</b>Back</span></div>
+</div></div></figure>
+
+<figure><figcaption>9. Stage A — RetroArch in-game pop-up (drawn by RetroArch itself, so its style is fixed)</figcaption><div class="bezel"><div class="screen">
+  <div class="game"><div class="brick"></div><div class="hero"></div></div>
+  <div class="ra">Finkleroy: you up?</div>
+</div></div></figure>
+
+<figure><figcaption>10. Stage B — screen banner over the menu (3–4 s)</figcaption><div class="bezel"><div class="screen">
+  <div class="banner">💬 <b>Finkleroy</b> you up? <span style="margin-left:auto;font-size:13px;opacity:.9">Miychat</span></div>
+  <div class="menu-icons"><div>Games</div><div>Apps</div><div>Recents</div><div>Settings</div></div>
+</div></div></figure>
+
+<figure><figcaption>11. Empty and offline states</figcaption><div class="bezel"><div class="screen">
+  <div class="title">Friends <small>● offline — reconnecting…</small></div>
+  <div class="body"><div class="center">No friends yet.<br><br>Press X to add one.</div></div>
+  <div class="hints"><span><b>A</b>—</span><span><b>X</b>Add friend</span><span><b>Y</b>Settings</span><span><b class="sq">Menu</b>Exit</span></div>
+</div></div></figure>
+
+</div>
+</body>
+</html>
