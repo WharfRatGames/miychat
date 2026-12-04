@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 if [ -z "${INSIDE_TC:-}" ]; then
-  python3 tools/genfonts.py deps/dl/PixelifySans-VF.ttf build/fonts.dat 16:400 16:700 20:400 20:700 24:700 >/dev/null
+  python3 tools/genfonts.py deps/dl/VT323-Regular.ttf build/fonts.dat 16:400 16:700 20:400 20:700 24:700 >/dev/null
   exec docker run --rm -e INSIDE_TC=1 -e HOSTUID="$(id -u)" -e HOSTGID="$(id -g)" \
     -v "$PWD":/work -w /work aemiii91/miyoomini-toolchain bash /work/build-miyoo.sh
 fi

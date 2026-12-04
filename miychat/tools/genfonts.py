@@ -11,8 +11,15 @@ File layout (little endian):
 import struct, sys
 from PIL import Image, ImageDraw, ImageFont
 
+# UI sizes (16/20/24) map to these pixel sizes for fonts that read small (VT323 is tall and thin)
+SCALE = {"VT323": {16: 22, 20: 26, 24: 32}}
+BOLD_SCALE = {"VT323": {16: 24, 20: 28, 24: 34}}      # no bold weight: use a slightly bigger size instead
+
 def render(ttf, size, weight):
-    font = ImageFont.truetype(ttf, size, layout_engine=ImageFont.Layout.BASIC)
+    fam = next((k for k in SCALE if k in ttf), None)
+    px = (BOLD_SCALE if weight >= 700 else SCALE)[fam].get(size, size) if fam else size
+    font = ImageFont.truetype(ttf, px, layout_engine=ImageFont.Layout.BASIC)
+    fake_bold = False
     try:
         font.set_variation_by_axes([weight])
     except Exception:
@@ -21,12 +28,13 @@ def render(ttf, size, weight):
     glyphs, pool = [], bytearray()
     for code in range(32, 127):
         ch = chr(code)
-        adv = int(round(font.getlength(ch)))
+        adv = int(round(font.getlength(ch))) + (1 if fake_bold else 0)
         W, H = adv + size, size * 3
         img = Image.new("L", (W, H), 0)
         d = ImageDraw.Draw(img); d.fontmode = "1"
         base = size * 2
         d.text((size // 2, base), ch, font=font, fill=255, anchor="ls")
+        if fake_bold: d.text((size // 2 + 1, base), ch, font=font, fill=255, anchor="ls")
         bb = img.getbbox()
         if bb is None:
             glyphs.append((0, 0, 0, 0, adv, len(pool))); continue
