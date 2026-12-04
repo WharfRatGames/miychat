@@ -12,3 +12,6 @@ msgd/deps/stage-native/
 msgd/dist/
 msgd/msgd-native
 msgd/src/certs.h
+miychat/build/
+miychat/dist/
+miychat/deps/dl/
