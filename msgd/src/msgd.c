@@ -21,6 +21,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
 #include <netinet/in.h>
@@ -117,7 +118,9 @@ static void cfg_set(const char *key, const char *val) {
 /* ---------- tiny JSON helpers (server puts "t" first; messages are flat) ---------- */
 static const char *jfind(const char *j, const char *key) {
     char pat[64]; snprintf(pat, sizeof pat, "\"%s\":", key);
-    const char *p = strstr(j, pat); return p ? p + strlen(pat) : NULL;
+    const char *p = strstr(j, pat); if (!p) return NULL;
+    p += strlen(pat); while (*p == ' ') p++;               /* tolerate "key": "value" */
+    return p;
 }
 
 static int hexv(int c) { return isdigit(c) ? c - '0' : (tolower(c) >= 'a' && tolower(c) <= 'f') ? tolower(c) - 'a' + 10 : -1; }
@@ -425,7 +428,10 @@ static void ra_text(char *out, size_t cap, const char *from, const char *text) {
     out[n] = 0;
 }
 
+/* apps_n() is defined with the IPC code below */
+static int apps_n(void);
 static void notify(const Cfg *cfg, const char *from, const char *text) {
+    if (apps_n() > 0) return;                                  /* the app is open: no pop-up or buzz */
     if (cfg->dnd || in_quiet_hours(cfg)) return;
     if (cfg->popups && retroarch_running(cfg)) { char t[160]; ra_text(t, sizeof t, from, text); popup_retroarch(cfg, t); }
     if (cfg->vibe) vibrate(cfg);
@@ -446,71 +452,229 @@ static void inbox_append(long long id, const char *from, const char *text, long 
     fprintf(f, ",\"ts\":%lld}\n", ts); fflush(f); fsync(fileno(f)); fclose(f);
 }
 
+/* ---------- local IPC for the Miychat app (unix socket, one JSON object per line) ---------- */
+#define MAX_APPS 2
+typedef struct { int fd; int len; char buf[8192]; } App;
+static App g_apps[MAX_APPS];
+static int g_listen = -1;
+static char g_sock[200] = "/tmp/msgd.sock";
+static char g_state[16] = "offline", g_user[64] = "";
+static Conn *g_conn = NULL;          /* the live server session, if any */
+static int g_authed = 0, g_end_session = 0, g_logout = 0, g_creds_changed = 0;
+
+static long long mono_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000; }
+static int apps_n(void) { int n = 0; for (int i = 0; i < MAX_APPS; i++) if (g_apps[i].fd >= 0) n++; return n; }
+static void app_close(App *a) { if (a->fd >= 0) close(a->fd); a->fd = -1; a->len = 0; }
+
+static void app_send(App *a, const char *line) {
+    if (a->fd < 0) return;
+    size_t n = strlen(line); char *b = malloc(n + 1); if (!b) return;
+    memcpy(b, line, n); b[n] = '\n';
+    ssize_t r = send(a->fd, b, n + 1, MSG_DONTWAIT | MSG_NOSIGNAL); free(b);
+    if (r != (ssize_t)(n + 1)) app_close(a);                      /* dead or too slow: drop it */
+}
+static void apps_broadcast(const char *line) { for (int i = 0; i < MAX_APPS; i++) app_send(&g_apps[i], line); }
+
+static void status_line(char *out, size_t cap) {
+    char eu[160]; jesc_buf(eu, sizeof eu, g_user);
+    snprintf(out, cap, "{\"t\":\"status\",\"state\":\"%s\",\"user\":\"%s\"}", g_state, eu);
+}
+static void set_state(const char *s) {
+    if (!strcmp(g_state, s)) return;
+    snprintf(g_state, sizeof g_state, "%s", s);
+    char l[300]; status_line(l, sizeof l); apps_broadcast(l);
+}
+
+static int ipc_open(void) {
+    const char *e = getenv("MIYCHAT_SOCK"); if (e) snprintf(g_sock, sizeof g_sock, "%s", e);
+    for (int i = 0; i < MAX_APPS; i++) g_apps[i].fd = -1;
+    struct sockaddr_un a; memset(&a, 0, sizeof a); a.sun_family = AF_UNIX; snprintf(a.sun_path, sizeof a.sun_path, "%s", g_sock);
+    int s = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (s >= 0) { int r = connect(s, (struct sockaddr *)&a, sizeof a); close(s); if (r == 0) return -1; }   /* another msgd is alive */
+    unlink(g_sock);
+    g_listen = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (g_listen < 0 || bind(g_listen, (struct sockaddr *)&a, sizeof a) < 0 || listen(g_listen, 4) < 0) { logf_("cannot open %s", g_sock); return -2; }
+    chmod(g_sock, 0666); fcntl(g_listen, F_SETFL, O_NONBLOCK);
+    return 0;
+}
+
+static void request_roster(void) { if (g_conn && g_authed) ws_send(g_conn, 1, "{\"t\":\"roster\"}", 14); }
+
+static void ipc_accept(void) {
+    int fd = accept(g_listen, NULL, NULL); if (fd < 0) return;
+    fcntl(fd, F_SETFL, O_NONBLOCK);
+    for (int i = 0; i < MAX_APPS; i++) if (g_apps[i].fd < 0) {
+        g_apps[i].fd = fd; g_apps[i].len = 0;
+        char l[300]; status_line(l, sizeof l); app_send(&g_apps[i], l);
+        request_roster();                                           /* fresh friends/presence for the new app */
+        return;
+    }
+    close(fd);
+}
+
+static int auth_exchange(const char *kind, const char *user, const char *pass, char *tok, size_t toksz, char *err, size_t errsz) {
+    Cfg cfg; cfg_load(&cfg); Conn c;
+    snprintf(err, errsz, "{\"t\":\"error\",\"code\":\"unreachable\",\"msg\":\"could not reach server\"}");
+    if (conn_open(&c, &cfg) < 0) return 1;
+    if (ws_handshake(&c, &cfg) < 0) { conn_close(&c); return 1; }
+    char eu[160], ep[300], out[600]; jesc_buf(eu, sizeof eu, user); jesc_buf(ep, sizeof ep, pass);
+    snprintf(out, sizeof out, "{\"t\":\"%s\",\"user\":\"%s\",\"pass\":\"%s\"}", kind, eu, ep);
+    ws_send(&c, 1, out, strlen(out));
+    int op; char *pl = NULL; size_t pn; int rc = 1;
+    if (ws_recv(&c, 15000, &op, &pl, &pn) == 1) {
+        char t[24] = "", code[32] = "", msg[100] = "", ec[80], em[220];
+        jstr(pl, "t", t, sizeof t);
+        if (!strcmp(t, "auth_ok") && jstr(pl, "token", tok, toksz)) rc = 0;
+        else {
+            jstr(pl, "code", code, sizeof code); jstr(pl, "msg", msg, sizeof msg);
+            jesc_buf(ec, sizeof ec, code); jesc_buf(em, sizeof em, msg);
+            snprintf(err, errsz, "{\"t\":\"error\",\"code\":\"%s\",\"msg\":\"%s\"}", ec, em);
+        }
+        free(pl);
+    } else snprintf(err, errsz, "{\"t\":\"error\",\"code\":\"no_reply\",\"msg\":\"no reply from server\"}");
+    conn_close(&c); return rc;
+}
+
+static const char *const FORWARD[] = { "send", "history", "friend_req", "friend_ok", "friend_rm", "block", "read", "presence_set", "roster", NULL };
+
+static void handle_app_line(App *a, char *line) {
+    if (line[0] != '{') return;
+    char t[24] = ""; jstr(line, "t", t, sizeof t);
+    if (!strcmp(t, "quit")) { logf_("quit requested by the app"); g_stop = 1; return; }
+    if (!strcmp(t, "status")) { char l[300]; status_line(l, sizeof l); app_send(a, l); request_roster(); return; }
+    if (!strcmp(t, "login") || !strcmp(t, "signup")) {
+        if (g_conn) { app_send(a, "{\"t\":\"error\",\"code\":\"already_logged_in\",\"msg\":\"log out first\"}"); return; }
+        char user[64] = "", pass[100] = "", tok[128] = "", err[400];
+        jstr(line, "user", user, sizeof user); jstr(line, "pass", pass, sizeof pass);
+        if (auth_exchange(t, user, pass, tok, sizeof tok, err, sizeof err) == 0) {
+            cfg_set("user", user); cfg_set("token", tok); cfg_set("receive", "1");
+            snprintf(g_user, sizeof g_user, "%s", user); g_creds_changed = 1;
+            char ok[200], eu[160]; jesc_buf(eu, sizeof eu, user);
+            snprintf(ok, sizeof ok, "{\"t\":\"auth_ok\",\"user\":\"%s\"}", eu); app_send(a, ok);
+            logf_("login saved for %s (via app)", user);
+        } else app_send(a, err);
+        memset(pass, 0, sizeof pass);
+        return;
+    }
+    if (!strcmp(t, "logout")) {
+        if (g_conn) ws_send(g_conn, 1, "{\"t\":\"logout\"}", 14);
+        cfg_set("token", ""); cfg_set("user", ""); g_user[0] = 0; g_logout = 1; g_end_session = 1; g_creds_changed = 1;
+        logf_("logged out by the app"); return;
+    }
+    for (int i = 0; FORWARD[i]; i++) if (!strcmp(t, FORWARD[i])) {
+        if (!g_conn || !g_authed) { app_send(a, "{\"t\":\"error\",\"code\":\"offline\",\"msg\":\"not connected\"}"); return; }
+        ws_send(g_conn, 1, line, strlen(line)); return;
+    }
+    app_send(a, "{\"t\":\"error\",\"code\":\"unknown_command\",\"msg\":\"unknown command\"}");
+}
+
+static void app_read(App *a) {
+    int r = recv(a->fd, a->buf + a->len, sizeof a->buf - 1 - a->len, 0);
+    if (r == 0 || (r < 0 && errno != EAGAIN && errno != EINTR)) { app_close(a); return; }
+    if (r < 0) return;
+    a->len += r;
+    char *nl;
+    while (a->fd >= 0 && (nl = memchr(a->buf, '\n', a->len))) {
+        *nl = 0; handle_app_line(a, a->buf);
+        if (a->fd < 0) return;
+        int used = (int)(nl - a->buf) + 1; memmove(a->buf, a->buf + used, a->len - used); a->len -= used;
+    }
+    if (a->len >= (int)sizeof a->buf - 1) app_close(a);               /* overlong line */
+}
+
+/* wait up to ms for the server socket (wsfd, may be -1) or any app activity */
+static void ipc_poll(int ms, int wsfd, int *ws_ready) {
+    struct pollfd p[2 + MAX_APPS]; int map[2 + MAX_APPS], n = 0;
+    if (wsfd >= 0) { p[n].fd = wsfd; p[n].events = POLLIN; p[n].revents = 0; map[n++] = -2; }
+    if (g_listen >= 0) { p[n].fd = g_listen; p[n].events = POLLIN; p[n].revents = 0; map[n++] = -1; }
+    for (int i = 0; i < MAX_APPS; i++) if (g_apps[i].fd >= 0) { p[n].fd = g_apps[i].fd; p[n].events = POLLIN; p[n].revents = 0; map[n++] = i; }
+    if (ws_ready) *ws_ready = 0;
+    if (n == 0) { usleep(ms * 1000); return; }
+    if (poll(p, n, ms) <= 0) return;
+    for (int k = 0; k < n; k++) {
+        if (!p[k].revents) continue;
+        if (map[k] == -2) { if (ws_ready) *ws_ready = 1; }
+        else if (map[k] == -1) ipc_accept();
+        else app_read(&g_apps[map[k]]);
+    }
+}
+
+/* serve the app for up to ms (no server session); returns 1 early if the login changed */
+static int ipc_idle(int ms) {
+    long long end = mono_ms() + ms; g_creds_changed = 0;
+    while (!g_stop && !g_creds_changed) {
+        long long left = end - mono_ms(); if (left <= 0) break;
+        ipc_poll(left > 500 ? (int)500 : (int)left, -1, NULL);
+    }
+    return g_creds_changed;
+}
+
 /* ---------- session ---------- */
-typedef enum { S_RETRY, S_BADAUTH, S_BANNED } SessEnd;
+typedef enum { S_RETRY, S_BADAUTH, S_BANNED, S_LOGOUT } SessEnd;
 
 static SessEnd session(const Cfg *cfg, long long *last_id) {
     Conn c;
+    set_state("connecting");
     if (conn_open(&c, cfg) < 0) return S_RETRY;
     if (ws_handshake(&c, cfg) < 0) { logf_("websocket handshake failed"); conn_close(&c); return S_RETRY; }
     char eu[160], et[300], out[600];
     jesc_buf(eu, sizeof eu, cfg->user); jesc_buf(et, sizeof et, cfg->token);
     snprintf(out, sizeof out, "{\"t\":\"auth\",\"user\":\"%s\",\"token\":\"%s\"}", eu, et);
     if (ws_send(&c, 1, out, strlen(out)) < 0) { conn_close(&c); return S_RETRY; }
-    int ping_out = 0; SessEnd end = S_RETRY;
+    g_conn = &c; g_authed = 0; g_end_session = 0; g_logout = 0;
+    long long last_rx = mono_ms(), ping_at = 0; int ping_out = 0; SessEnd end = S_RETRY;
     for (;;) {
-        int op; char *pl = NULL; size_t pn = 0;
-        int r = ws_recv(&c, ping_out ? 20000 : 30000, &op, &pl, &pn);
-        if (g_stop) break;
-        if (r < 0) { logf_("connection lost"); break; }
-        if (r == 0) {
-            if (ping_out) { logf_("no reply to ping, reconnecting"); break; }
-            if (ws_send(&c, 1, "{\"t\":\"ping\"}", 12) < 0) break;
-            ping_out = 1; continue;
-        }
-        ping_out = 0;
-        if (op == 8) { free(pl); break; }
-        if (op == 9) { ws_send(&c, 10, pl, pn); free(pl); continue; }
-        if (op != 1) { free(pl); continue; }
-        char t[24] = ""; jstr(pl, "t", t, sizeof t);
-        if (!strcmp(t, "auth_ok")) logf_("authenticated as %s", cfg->user);
-        else if (!strcmp(t, "error")) {
-            char code[32] = ""; jstr(pl, "code", code, sizeof code); logf_("server error: %s", code);
-            if (!strcmp(code, "bad_token") || !strcmp(code, "bad_credentials")) { end = S_BADAUTH; free(pl); break; }
-            if (!strcmp(code, "banned")) { end = S_BANNED; free(pl); break; }
-        } else if (!strcmp(t, "msg")) {
-            long long id = 0, ts = 0; char from[40] = "", text[MAX_TEXT] = "";
-            jint(pl, "id", &id); jint(pl, "ts", &ts); jstr(pl, "from", from, sizeof from); jstr(pl, "text", text, sizeof text);
-            if (id > *last_id) {
-                inbox_append(id, from, text, ts); *last_id = id;
-                Cfg fresh; cfg_load(&fresh); notify(&fresh, from, text);
-                logf_("message %lld from %s", id, from);
+        if (g_stop || g_end_session) break;
+        int pending = c.tls && mbedtls_ssl_get_bytes_avail(&c.ssl) > 0, ready = 0;
+        ipc_poll(pending ? 0 : 1000, c.fd, &ready);
+        if (g_stop || g_end_session) break;
+        long long now = mono_ms();
+        if (ready || pending) {
+            int op; char *pl = NULL; size_t pn = 0;
+            int r = ws_recv(&c, 2000, &op, &pl, &pn);
+            if (r < 0) { logf_("connection lost"); break; }
+            if (r == 1) {
+                last_rx = now; ping_out = 0;
+                if (op == 8) { free(pl); break; }
+                if (op == 9) { ws_send(&c, 10, pl, pn); free(pl); continue; }
+                if (op != 1) { free(pl); continue; }
+                char t[24] = ""; jstr(pl, "t", t, sizeof t);
+                if (strcmp(t, "pong") && strcmp(t, "auth_ok")) apps_broadcast(pl);   /* the app sees everything else */
+                if (!strcmp(t, "auth_ok")) { g_authed = 1; set_state("connected"); logf_("authenticated as %s", cfg->user); }
+                else if (!strcmp(t, "error")) {
+                    char code[32] = ""; jstr(pl, "code", code, sizeof code); logf_("server error: %s", code);
+                    if (!strcmp(code, "bad_token") || !strcmp(code, "bad_credentials")) { end = S_BADAUTH; free(pl); break; }
+                    if (!strcmp(code, "banned")) { end = S_BANNED; free(pl); break; }
+                } else if (!strcmp(t, "msg")) {
+                    long long id = 0, ts = 0; char from[40] = "", text[MAX_TEXT] = "";
+                    jint(pl, "id", &id); jint(pl, "ts", &ts); jstr(pl, "from", from, sizeof from); jstr(pl, "text", text, sizeof text);
+                    if (id > *last_id) {
+                        inbox_append(id, from, text, ts); *last_id = id;
+                        Cfg fresh; cfg_load(&fresh); notify(&fresh, from, text);
+                        logf_("message %lld from %s", id, from);
+                    }
+                    snprintf(out, sizeof out, "{\"t\":\"ack\",\"id\":%lld}", id);
+                    if (ws_send(&c, 1, out, strlen(out)) < 0) { free(pl); break; }
+                }
+                free(pl);
             }
-            snprintf(out, sizeof out, "{\"t\":\"ack\",\"id\":%lld}", id);
-            if (ws_send(&c, 1, out, strlen(out)) < 0) { free(pl); break; }
         }
-        free(pl);
+        if (ping_out) { if (now - ping_at > 20000) { logf_("no reply to ping, reconnecting"); break; } }
+        else if (now - last_rx >= 30000) { if (ws_send(&c, 1, "{\"t\":\"ping\"}", 12) < 0) break; ping_out = 1; ping_at = now; }
     }
+    g_conn = NULL; g_authed = 0;
     conn_close(&c);
-    return end;
+    set_state("offline");
+    return g_logout ? S_LOGOUT : end;
 }
 
 static int cmd_auth(const char *kind, const char *user, const char *pass) {
-    Cfg cfg; cfg_load(&cfg); Conn c;
-    if (conn_open(&c, &cfg) < 0 || ws_handshake(&c, &cfg) < 0) { fprintf(stderr, "could not reach server\n"); return 1; }
-    char eu[160], ep[300], out[600]; jesc_buf(eu, sizeof eu, user); jesc_buf(ep, sizeof ep, pass);
-    snprintf(out, sizeof out, "{\"t\":\"%s\",\"user\":\"%s\",\"pass\":\"%s\"}", kind, eu, ep);
-    ws_send(&c, 1, out, strlen(out));
-    int op; char *pl = NULL; size_t pn; int rc = 1;
-    if (ws_recv(&c, 15000, &op, &pl, &pn) == 1) {
-        char t[24] = "", tok[128] = "", code[32] = "", msg[100] = "";
-        jstr(pl, "t", t, sizeof t);
-        if (!strcmp(t, "auth_ok") && jstr(pl, "token", tok, sizeof tok)) {
-            cfg_set("user", user); cfg_set("token", tok); printf("ok: saved login for %s\n", user); rc = 0;
-        } else { jstr(pl, "code", code, sizeof code); jstr(pl, "msg", msg, sizeof msg); fprintf(stderr, "failed: %s (%s)\n", code, msg); }
-        free(pl);
-    } else fprintf(stderr, "no reply\n");
-    conn_close(&c); return rc;
+    char tok[128] = "", err[400];
+    if (auth_exchange(kind, user, pass, tok, sizeof tok, err, sizeof err) == 0) {
+        cfg_set("user", user); cfg_set("token", tok); printf("ok: saved login for %s\n", user); return 0;
+    }
+    char code[32] = "", msg[100] = ""; jstr(err, "code", code, sizeof code); jstr(err, "msg", msg, sizeof msg);
+    fprintf(stderr, "failed: %s (%s)\n", code, msg); return 1;
 }
 
 static void on_sig(int s) { (void)s; g_stop = 1; }
@@ -524,21 +688,26 @@ int main(int argc, char **argv) {
     if (argc >= 2 && !strcmp(argv[1], "vibetest")) { Cfg c; cfg_load(&c); vibrate(&c); return 0; }
     if (argc >= 3 && !strcmp(argv[1], "popuptest")) { Cfg c; cfg_load(&c); c.force_ra = 1; char t[160]; ra_text(t, sizeof t, "test", argv[2]); popup_retroarch(&c, t); return 0; }
     mkdir(g_dir, 0700);
+    int io = ipc_open();
+    if (io == -1) { fprintf(stderr, "msgd is already running\n"); return 0; }
+    if (io < 0) return 1;
     long long last_id = inbox_last_id(); int backoff = 2;
     logf_("msgd started (dir %s)", g_dir);
     while (!g_stop) {
-        Cfg cfg; cfg_load(&cfg);
-        if (!cfg.user[0] || !cfg.token[0]) { sleep(10); continue; }       /* not logged in yet: wait for the app */
-        time_t t0 = time(NULL);
+        Cfg cfg; cfg_load(&cfg); snprintf(g_user, sizeof g_user, "%s", cfg.user);
+        if (!cfg.user[0] || !cfg.token[0]) { set_state("not_logged_in"); ipc_idle(2000); continue; }   /* wait for the app to log in */
+        long long t0 = mono_ms();
         SessEnd e = session(&cfg, &last_id);
         if (g_stop) break;
-        if (e == S_BANNED) { logf_("account disabled; sleeping 1h"); sleep(3600); continue; }
-        if (e == S_BADAUTH) { logf_("login invalid; waiting for a new login"); sleep(60); continue; }
-        if (time(NULL) - t0 > 60) backoff = 2;                           /* it was a healthy session: retry quickly */
+        if (e == S_LOGOUT) continue;
+        if (e == S_BANNED) { logf_("account disabled"); set_state("banned"); ipc_idle(3600 * 1000); continue; }
+        if (e == S_BADAUTH) { logf_("login invalid; waiting for a new login"); cfg_set("token", ""); continue; }
+        if (mono_ms() - t0 > 60000) backoff = 2;                       /* it was a healthy session: retry quickly */
         logf_("reconnecting in %ds", backoff);
-        for (int i = 0; i < backoff && !g_stop; i++) sleep(1);
+        ipc_idle(backoff * 1000);
         backoff = backoff * 2 > 120 ? 120 : backoff * 2;
     }
+    unlink(g_sock);
     logf_("msgd stopping");
     return 0;
 }
