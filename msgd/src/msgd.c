@@ -512,13 +512,15 @@ static void ipc_accept(void) {
     close(fd);
 }
 
-static int auth_exchange(const char *kind, const char *user, const char *pass, char *tok, size_t toksz, char *err, size_t errsz) {
+static int auth_exchange(const char *kind, const char *user, const char *pass, const char *email, char *tok, size_t toksz, char *err, size_t errsz) {
     Cfg cfg; cfg_load(&cfg); Conn c;
     snprintf(err, errsz, "{\"t\":\"error\",\"code\":\"unreachable\",\"msg\":\"could not reach server\"}");
     if (conn_open(&c, &cfg) < 0) return 1;
     if (ws_handshake(&c, &cfg) < 0) { conn_close(&c); return 1; }
     char eu[160], ep[300], out[600]; jesc_buf(eu, sizeof eu, user); jesc_buf(ep, sizeof ep, pass);
-    snprintf(out, sizeof out, "{\"t\":\"%s\",\"user\":\"%s\",\"pass\":\"%s\"}", kind, eu, ep);
+    snprintf(out, sizeof out, "{\"t\":\"%s\",\"user\":\"%s\",\"pass\":\"%s\"", kind, eu, ep);
+    if (email && email[0]) { char ee[200]; jesc_buf(ee, sizeof ee, email); size_t n = strlen(out); snprintf(out + n, sizeof out - n, ",\"email\":\"%s\"", ee); }
+    { size_t n = strlen(out); snprintf(out + n, sizeof out - n, "}"); }
     ws_send(&c, 1, out, strlen(out));
     int op; char *pl = NULL; size_t pn; int rc = 1;
     if (ws_recv(&c, 15000, &op, &pl, &pn) == 1) {
@@ -535,18 +537,32 @@ static int auth_exchange(const char *kind, const char *user, const char *pass, c
     conn_close(&c); return rc;
 }
 
-static const char *const FORWARD[] = { "send", "history", "friend_req", "friend_ok", "friend_rm", "block", "read", "presence_set", "roster", NULL };
+/* one-shot, not-logged-in exchange (password recovery): send the app's line, hand the server's answer back unchanged */
+static void anon_exchange(App *a, const char *line) {
+    Cfg cfg; cfg_load(&cfg); Conn c;
+    const char *fail = "{\"t\":\"error\",\"code\":\"unreachable\",\"msg\":\"could not reach server\"}";
+    if (conn_open(&c, &cfg) < 0) { app_send(a, fail); return; }
+    if (ws_handshake(&c, &cfg) < 0) { conn_close(&c); app_send(a, fail); return; }
+    ws_send(&c, 1, line, strlen(line));
+    int op; char *pl = NULL; size_t pn;
+    if (ws_recv(&c, 20000, &op, &pl, &pn) == 1 && pl && pl[0] == '{' && pn < 600) app_send(a, pl);
+    else app_send(a, "{\"t\":\"error\",\"code\":\"no_reply\",\"msg\":\"no reply from server\"}");
+    free(pl); conn_close(&c);
+}
+
+static const char *const FORWARD[] = { "set_email", "send", "history", "friend_req", "friend_ok", "friend_rm", "block", "read", "presence_set", "roster", NULL };
 
 static void handle_app_line(App *a, char *line) {
     if (line[0] != '{') return;
     char t[24] = ""; jstr(line, "t", t, sizeof t);
     if (!strcmp(t, "quit")) { logf_("quit requested by the app"); g_stop = 1; return; }
     if (!strcmp(t, "status")) { char l[300]; status_line(l, sizeof l); app_send(a, l); request_roster(); return; }
+    if (!strcmp(t, "reset_request") || !strcmp(t, "reset_confirm")) { anon_exchange(a, line); return; }
     if (!strcmp(t, "login") || !strcmp(t, "signup")) {
         if (g_conn) { app_send(a, "{\"t\":\"error\",\"code\":\"already_logged_in\",\"msg\":\"log out first\"}"); return; }
-        char user[64] = "", pass[100] = "", tok[128] = "", err[400];
-        jstr(line, "user", user, sizeof user); jstr(line, "pass", pass, sizeof pass);
-        if (auth_exchange(t, user, pass, tok, sizeof tok, err, sizeof err) == 0) {
+        char user[64] = "", pass[100] = "", email[160] = "", tok[128] = "", err[400];
+        jstr(line, "user", user, sizeof user); jstr(line, "pass", pass, sizeof pass); jstr(line, "email", email, sizeof email);
+        if (auth_exchange(t, user, pass, email, tok, sizeof tok, err, sizeof err) == 0) {
             cfg_set("user", user); cfg_set("token", tok); cfg_set("receive", "1");
             snprintf(g_user, sizeof g_user, "%s", user); g_creds_changed = 1;
             char ok[200], eu[160]; jesc_buf(eu, sizeof eu, user);
@@ -670,7 +686,7 @@ static SessEnd session(const Cfg *cfg, long long *last_id) {
 
 static int cmd_auth(const char *kind, const char *user, const char *pass) {
     char tok[128] = "", err[400];
-    if (auth_exchange(kind, user, pass, tok, sizeof tok, err, sizeof err) == 0) {
+    if (auth_exchange(kind, user, pass, NULL, tok, sizeof tok, err, sizeof err) == 0) {
         cfg_set("user", user); cfg_set("token", tok); printf("ok: saved login for %s\n", user); return 0;
     }
     char code[32] = "", msg[100] = ""; jstr(err, "code", code, sizeof code); jstr(err, "msg", msg, sizeof msg);

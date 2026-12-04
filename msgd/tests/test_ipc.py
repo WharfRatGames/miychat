@@ -241,5 +241,47 @@ class TestIPC(Base):
         await a.until("status")
 
 
+class FakeMailer:
+    def __init__(self):
+        self.sent = []
+
+    def send(self, to, subject, body):
+        self.sent.append((to, body))
+
+
+class TestRecoveryViaMsgd(Base):
+    async def test_forgot_password_through_the_helper(self):
+        self.srv.mailer = mail = FakeMailer()
+        c = await WSClient.connect(self.url)
+        self.clients.append(c)
+        await c.send({"t": "signup", "user": "dev", "pass": "oldpass1", "email": "dev@example.com"})
+        await self.until(c, "auth_ok")
+        await self.start_msgd()
+        a = await self.app()
+        await a.until_state("not_logged_in")
+        await a.send({"t": "reset_request", "user": "dev"})
+        self.assertEqual((await a.until("reset_sent"))["minutes"], 15)
+        code = mail.sent[-1][1].split("code is ")[1][:6]
+        await a.send({"t": "reset_confirm", "user": "dev", "code": "123456", "pass": "newpass1"})
+        self.assertEqual((await a.until("error"))["code"], "bad_code")
+        await a.send({"t": "reset_confirm", "user": "dev", "code": code, "pass": "newpass1"})
+        await a.until("reset_ok")
+        await a.send({"t": "login", "user": "dev", "pass": "newpass1"})
+        self.assertEqual((await a.until("auth_ok"))["user"], "dev")
+
+    async def test_signup_with_email_and_set_email(self):
+        self.srv.mailer = FakeMailer()
+        await self.start_msgd()
+        a = await self.app()
+        await a.until_state("not_logged_in")
+        await a.send({"t": "signup", "user": "dev", "pass": "secret123", "email": "dev@example.com"})
+        await a.until("auth_ok")
+        self.assertEqual(self.srv.db.execute("select email from users").fetchone()[0], "dev@example.com")
+        hello = await a.until("hello")
+        self.assertTrue(hello["has_email"])
+        await a.send({"t": "set_email", "email": ""})
+        self.assertFalse((await a.until("email_set"))["has_email"])
+
+
 if __name__ == "__main__":
     unittest.main()

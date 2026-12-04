@@ -1,14 +1,14 @@
 /* First run / signed out: Log in or Sign up. Focus: 0 tabs, 1 username, 2 password, 3 go. */
 #include "app.h"
+#include "ipc.h"
 #include <stdio.h>
 #include <string.h>
 
-void signup_reset(void);
 static int g_focus = 1;
 static char g_user[20], g_pass[64];
 static long long g_seen_err = 0;
 
-static void enter(void *arg) { (void)arg; g_seen_err = M.err_seq; }
+static void enter(void *arg) { (void)arg; g_seen_err = M.err_seq; if (M.notice[0]) g_focus = 1; }
 
 static void got_user(const char *t, int ok, void *ud) { (void)ud; if (ok) { snprintf(g_user, sizeof g_user, "%s", t); g_focus = 2; } }
 static void got_pass(const char *t, int ok, void *ud) { (void)ud; if (ok) { snprintf(g_pass, sizeof g_pass, "%s", t); g_focus = 3; } }
@@ -17,6 +17,7 @@ static void edit_user(void) { KbdArg a = { "Username", "OK", "", 16, 0, got_user
 static void edit_pass(void) { KbdArg a = { "Password", "OK", "", 64, 1, got_pass, NULL }; snprintf(a.text, sizeof a.text, "%s", g_pass); kbd_open(&a); }
 static void submit(void) {
     if (M.busy) return;
+    M.notice[0] = 0;
     if (!g_user[0] || !g_pass[0]) { snprintf(M.err_msg, sizeof M.err_msg, "Enter a username and password"); g_seen_err = -1; return; }
     g_seen_err = M.err_seq; model_login("login", g_user, g_pass);
 }
@@ -24,9 +25,9 @@ static void submit(void) {
 static void key(int b) {
     switch (b) {
     case B_UP: if (g_focus > 0) g_focus--; break;
-    case B_DOWN: if (g_focus < 3) g_focus++; break;
+    case B_DOWN: if (g_focus < 4) g_focus++; break;
     case B_LEFT: case B_RIGHT: if (g_focus == 0) (signup_reset(), app_push(&scr_signup, NULL)); break;
-    case B_A: if (g_focus == 0) (signup_reset(), app_push(&scr_signup, NULL)); else if (g_focus == 1) edit_user(); else if (g_focus == 2) edit_pass(); else submit(); break;
+    case B_A: if (g_focus == 0) (signup_reset(), app_push(&scr_signup, NULL)); else if (g_focus == 1) edit_user(); else if (g_focus == 2) edit_pass(); else if (g_focus == 3) submit(); else reset_open(g_user); break;
     case B_X: if (g_focus == 1) edit_user(); else if (g_focus == 2) edit_pass(); break;
     case B_START: submit(); break;
     case B_MENU: app_quit(); break;
@@ -59,8 +60,12 @@ static void draw(SDL_Surface *s) {
         w = text_width(F.s20b, t) + 60;
         gfx_box(s, 12, y, w, 38, 3, C_INK, g_focus == 3 ? C_GREEN : C_BLUE, 3);
         text_draw(s, F.s20b, 12 + 30, y + 6, t, g_focus == 3 ? C_INK : C_WHITE); }
+    { const char *fp = "Forgot password?"; int w = text_width(F.s16b, fp) + 24;
+      gfx_box(s, 12 + (text_width(F.s20b, M.busy ? "Please wait" : "Go") + 60) + 14, y + 4, w, 30, 3, C_INK, g_focus == 4 ? C_GREEN : C_WHITE, 3);
+      text_draw(s, F.s16b, 12 + (text_width(F.s20b, M.busy ? "Please wait" : "Go") + 60) + 26, y + 9, fp, C_INK); }
     y += 52;
-    if (M.err_msg[0] && (g_seen_err != M.err_seq || g_seen_err == -1)) text_draw(s, F.s16b, 14, y, M.err_msg, C_RED);
+    if (M.notice[0]) text_draw(s, F.s16b, 14, y, M.notice, 0x1f8a2c);
+    else if (M.err_msg[0] && (g_seen_err != M.err_seq || g_seen_err == -1)) text_draw(s, F.s16b, 14, y, M.err_msg, C_RED);
     else text_draw(s, F.s16, 14, y, "Your login is saved. You only type this once.", C_INK);
     ui_hints(s, "A|Select;X|Type;Start|Go;Menu|Exit");
 }
@@ -79,33 +84,44 @@ static void nh_key(int b) { if (b == B_MENU || b == B_B) app_quit(); }
 const Screen scr_nohelper = { "nohelper", NULL, nh_draw, nh_key, NULL };
 
 /* ---------- sign up: username, password, repeat; live rules ---------- */
-static int sf = 0;                       /* 0 user, 1 pass, 2 repeat, 3 create */
-static char su[20], sp1[64], sp2[64]; static long long s_seen = 0; static char s_local[80];
+static int sf = 0;                       /* 0 user, 1 pass, 2 repeat, 3 email (optional), 4 create */
+static char su[20], sp1[64], sp2[64], se[100]; static long long s_seen = 0; static char s_local[80];
 static int name_ok(const char *n) { size_t l = strlen(n); if (l < 3 || l > 16) return 0; for (; *n; n++) if (!((*n >= 'a' && *n <= 'z') || (*n >= 'A' && *n <= 'Z') || (*n >= '0' && *n <= '9') || *n == '_')) return 0; return 1; }
-void signup_reset(void) { sf = 0; su[0] = sp1[0] = sp2[0] = 0; s_local[0] = 0; s_seen = M.err_seq; }
+void signup_reset(void) { sf = 0; su[0] = sp1[0] = sp2[0] = se[0] = 0; s_local[0] = 0; s_seen = M.err_seq; }
 static void su_enter(void *a) { (void)a; }
 static void su_u(const char *t, int ok, void *ud) { (void)ud; s_local[0] = 0; if (ok) { snprintf(su, sizeof su, "%s", t); sf = 1; } }
 static void su_p(const char *t, int ok, void *ud) { (void)ud; s_local[0] = 0; if (ok) { snprintf(sp1, sizeof sp1, "%s", t); sf = 2; } }
+static void su_e(const char *t, int ok, void *ud) { (void)ud; s_local[0] = 0; if (ok) { snprintf(se, sizeof se, "%s", t); sf = 4; } }
 static void su_r(const char *t, int ok, void *ud) { (void)ud; s_local[0] = 0; if (ok) { snprintf(sp2, sizeof sp2, "%s", t); sf = 3; } }
 static void su_edit(int f) {
     if (f == 0) { KbdArg a = { "Pick a username", "OK", "", 16, 0, su_u, NULL }; snprintf(a.text, sizeof a.text, "%s", su); kbd_open(&a); }
     else if (f == 1) { KbdArg a = { "Choose a password", "OK", "", 64, 1, su_p, NULL }; snprintf(a.text, sizeof a.text, "%s", sp1); kbd_open(&a); }
+    else if (f == 3) { KbdArg a = { "Email (for password recovery)", "OK", "", 90, 0, su_e, NULL }; snprintf(a.text, sizeof a.text, "%s", se); kbd_open(&a); }
     else { KbdArg a = { "Repeat the password", "OK", "", 64, 1, su_r, NULL }; snprintf(a.text, sizeof a.text, "%s", sp2); kbd_open(&a); }
+}
+static void signup_send(void) {
+    char eu[80], ep[300], ee[200], line[700]; j_escape(eu, sizeof eu, su); j_escape(ep, sizeof ep, sp1); j_escape(ee, sizeof ee, se);
+    if (se[0]) snprintf(line, sizeof line, "{\"t\":\"signup\",\"user\":\"%s\",\"pass\":\"%s\",\"email\":\"%s\"}", eu, ep, ee);
+    else snprintf(line, sizeof line, "{\"t\":\"signup\",\"user\":\"%s\",\"pass\":\"%s\"}", eu, ep);
+    M.err_code[0] = M.err_msg[0] = 0;
+    if (ipc_send(line) == 0) M.busy = 1; else { snprintf(M.err_msg, sizeof M.err_msg, "Can't reach the message helper"); M.err_seq++; }
+    M.seq++;
 }
 static void su_submit(void) {
     if (M.busy) return; s_local[0] = 0;
     if (!name_ok(su)) snprintf(s_local, sizeof s_local, "Username: 3-16 letters, numbers or _");
     else if (strlen(sp1) < 6) snprintf(s_local, sizeof s_local, "Password needs at least 6 characters");
     else if (strcmp(sp1, sp2)) snprintf(s_local, sizeof s_local, "The two passwords don't match");
+    else if (se[0] && !(strchr(se, '@') && strchr(strchr(se, '@'), '.'))) snprintf(s_local, sizeof s_local, "That email doesn't look right");
     if (s_local[0]) { s_seen = M.err_seq; return; }
-    s_seen = M.err_seq; model_login("signup", su, sp1);
+    s_seen = M.err_seq; signup_send();
 }
 static void su_key(int b) {
     switch (b) {
     case B_UP: if (sf > 0) sf--; break;
-    case B_DOWN: if (sf < 3) sf++; break;
-    case B_A: if (sf < 3) su_edit(sf); else su_submit(); break;
-    case B_X: if (sf < 3) su_edit(sf); break;
+    case B_DOWN: if (sf < 4) sf++; break;
+    case B_A: if (sf < 4) su_edit(sf); else su_submit(); break;
+    case B_X: if (sf < 4) su_edit(sf); break;
     case B_START: su_submit(); break;
     case B_B: app_pop(); break;
     case B_MENU: app_quit(); break;
@@ -113,22 +129,22 @@ static void su_key(int b) {
 }
 static void su_draw(SDL_Surface *s) {
     ui_background(s); ui_title(s, "Create account", "free, takes a minute");
-    int y = TITLE_H + 10; const char *lbl[3] = { "Username", "Password", "Repeat password" };
-    for (int i = 0; i < 3; i++) {
+    int y = TITLE_H + 6; const char *lbl[4] = { "Username", "Password", "Repeat password", "Email (optional, for password recovery)" };
+    for (int i = 0; i < 4; i++) {
         text_draw(s, F.s16, 14, y, lbl[i], C_INK); y += 20; int sel = sf == i;
-        gfx_box(s, 12, y, SCR_W - 24, 38, 3, C_INK, C_WHITE, 3); if (sel) gfx_box(s, 15, y + 3, SCR_W - 30, 32, 3, C_GREEN, C_WHITE, 0);
-        char shown[80]; if (i == 0) snprintf(shown, sizeof shown, "%s", su); else { const char *p = i == 1 ? sp1 : sp2; size_t k; for (k = 0; k < strlen(p) && k < 40; k++) shown[k] = '*'; shown[k] = 0; }
-        text_draw(s, F.s20, 26, y + 6, shown, C_INK);
+        gfx_box(s, 12, y, SCR_W - 24, 34, 3, C_INK, C_WHITE, 3); if (sel) gfx_box(s, 15, y + 3, SCR_W - 30, 28, 3, C_GREEN, C_WHITE, 0);
+        char shown[110]; if (i == 0) snprintf(shown, sizeof shown, "%s", su); else if (i == 3) snprintf(shown, sizeof shown, "%s", se); else { const char *p = i == 1 ? sp1 : sp2; size_t k; for (k = 0; k < strlen(p) && k < 40; k++) shown[k] = '*'; shown[k] = 0; }
+        text_draw(s, F.s20, 26, y + 4, shown, C_INK);
         /* little live check beside each field */
-        int ok = i == 0 ? name_ok(su) : i == 1 ? strlen(sp1) >= 6 : (sp2[0] && !strcmp(sp1, sp2));
-        if (ok) ui_tick(s, SCR_W - 46, y + 12, 0, C_GREEN);
-        y += 46;
+        int ok = i == 0 ? name_ok(su) : i == 1 ? strlen(sp1) >= 6 : i == 2 ? (sp2[0] && !strcmp(sp1, sp2)) : (strchr(se, '@') != NULL);
+        if (ok) ui_tick(s, SCR_W - 46, y + 10, 0, C_GREEN);
+        y += 42;
     }
     const char *t = M.busy ? "Please wait" : "Create account"; int w = text_width(F.s20b, t) + 60;
-    gfx_box(s, 12, y, w, 38, 3, C_INK, sf == 3 ? C_GREEN : C_BLUE, 3); text_draw(s, F.s20b, 42, y + 6, t, sf == 3 ? C_INK : C_WHITE); y += 48;
+    gfx_box(s, 12, y, w, 36, 3, C_INK, sf == 4 ? C_GREEN : C_BLUE, 3); text_draw(s, F.s20b, 42, y + 5, t, sf == 4 ? C_INK : C_WHITE); y += 44;
     if (s_local[0] && s_seen == M.err_seq) text_draw(s, F.s16b, 14, y, s_local, C_RED);
     else if (M.err_msg[0] && s_seen != M.err_seq) text_draw(s, F.s16b, 14, y, M.err_msg, C_RED);
-    else text_draw(s, F.s16, 14, y, "Letters, numbers and _ . Password 6+ characters.", C_INK);
+    else text_draw(s, F.s16, 14, y, "No email = no way to recover a lost password.", C_INK);
     ui_hints(s, "A|Select;X|Type;Start|Create;B|Back");
 }
 const Screen scr_signup = { "signup", su_enter, su_draw, su_key, NULL };

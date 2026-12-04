@@ -57,6 +57,7 @@ static int run_script(const char *file, const char *outdir) {
         if (!strcmp(line, "demo")) { g_demo = 1; demo(); }
         else if (!strcmp(line, "key")) { int b = name_key(arg ? arg : ""); if (!b) { fprintf(stderr, "bad key '%s'\n", arg ? arg : ""); rc = 1; } else app_key(b); }
         else if (!strcmp(line, "text")) kbd_inject(arg ? arg : "");
+        else if (!strcmp(line, "textfile")) { char fl[500], buf[200] = ""; snprintf(fl, sizeof fl, "%s/../%s", outdir, arg ? arg : ""); FILE *g = fopen(fl, "r"); if (g) { if (fgets(buf, sizeof buf, g)) {} fclose(g); } buf[strcspn(buf, "\r\n")] = 0; kbd_inject(buf); }
         else if (!strcmp(line, "wait")) { int ms = arg ? atoi(arg) : 100; for (int t = 0; t < ms; t += 20) { pump_ipc(); SDL_Delay(20); } }
         else if (!strcmp(line, "sync")) {                 /* wait until the test creates OUTDIR/NAME (max 15 s) */
             char fl[500]; snprintf(fl, sizeof fl, "%s/%s", outdir, arg ? arg : "sync"); int ok = 0;

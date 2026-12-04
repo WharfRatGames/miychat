@@ -83,7 +83,8 @@ const Screen scr_addfriend = { "addfriend", a_enter, a_draw, a_key, NULL };
 typedef struct { const char *label, *key; int def; } Tog;
 static const Tog TOGS[] = { { "Receive messages", "receive", 1 }, { "Pop-ups over games", "popups", 1 }, { "Vibration", "vibe", 1 }, { "Do not disturb", "dnd", 0 } };
 #define NT ((int)(sizeof TOGS / sizeof *TOGS))
-static int g_ssel = 0;
+static int g_ssel = 0;      /* 0..NT-1 toggles, NT email, NT+1 log out */
+static void s_email(const char *t, int ok, void *ud) { (void)ud; if (!ok) return; char e[200], line[300]; j_escape(e, sizeof e, t); snprintf(line, sizeof line, "{\"t\":\"set_email\",\"email\":\"%s\"}", e); ipc_send(line); }
 static void s_toggle(int i) {
     int v = !cfg_get_int(TOGS[i].key, TOGS[i].def); cfg_set_val(TOGS[i].key, v ? "1" : "0");
     if (i == 0) { if (!v) ipc_send("{\"t\":\"quit\"}"); else { const char *sh = getenv("MC_START_MSGD"); if (sh) { if (system(sh)) {} } } }
@@ -92,9 +93,10 @@ static void s_logout(const char *t, int ok, void *ud) { (void)t; (void)ud; if (o
 static void s_key(int b) {
     switch (b) {
     case B_UP: if (g_ssel > 0) g_ssel--; break;
-    case B_DOWN: if (g_ssel < NT) g_ssel++; break;
+    case B_DOWN: if (g_ssel < NT + 1) g_ssel++; break;
     case B_A: case B_LEFT: case B_RIGHT:
         if (g_ssel < NT) s_toggle(g_ssel);
+        else if (g_ssel == NT) { if (b == B_A) { KbdArg a = { "Recovery email (empty removes it)", "Save", "", 90, 0, s_email, NULL }; kbd_open(&a); } }
         else if (b == B_A) { KbdArg a = { "Log out? Press Start", "Log out", "", 0, 0, s_logout, NULL }; kbd_open(&a); }
         break;
     case B_B: app_pop(); break;
@@ -104,13 +106,16 @@ static void s_key(int b) {
 static void s_draw(SDL_Surface *s) {
     ui_background(s); ui_title(s, "Settings", M.user);
     int y = TITLE_H + 12, rowh = 46;
-    ui_list_frame(s, 12, y, SCR_W - 24, (NT + 1) * rowh + 6);
-    for (int i = 0; i <= NT; i++) {
+    ui_list_frame(s, 12, y, SCR_W - 24, (NT + 2) * rowh + 6);
+    for (int i = 0; i <= NT + 1; i++) {
         int ry = y + 3 + i * rowh, sel = i == g_ssel;
         if (sel) { gfx_rect(s, 15, ry, SCR_W - 30, rowh, C_GREEN); gfx_rect(s, 15, ry, SCR_W - 30, 3, C_INK); gfx_rect(s, 15, ry + rowh - 3, SCR_W - 30, 3, C_INK); }
         if (i < NT) {
             text_draw(s, F.s20b, 30, ry + 9, TOGS[i].label, C_INK); int on = cfg_get_int(TOGS[i].key, TOGS[i].def);
             text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, on ? "ON" : "OFF"), ry + 9, on ? "ON" : "OFF", on ? 0x1f8a2c : C_SUB);
+        } else if (i == NT) {
+            text_draw(s, F.s20b, 30, ry + 9, "Recovery email", C_INK); const char *v = M.has_email ? "set" : "not set";
+            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + 9, v, M.has_email ? 0x1f8a2c : C_RED);
         } else text_draw(s, F.s20b, 30, ry + 9, "Log out", C_RED);
     }
     ui_hints(s, "A|Change;B|Back");

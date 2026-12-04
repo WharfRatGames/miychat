@@ -33,8 +33,8 @@ void app_event(const J *ev) {
 void app_route(void) {
     const Screen *top = app_top();
     if (!M.msgd_up) { if (top != &scr_nohelper) app_reset(&scr_nohelper, NULL); return; }
-    if (!strcmp(M.state, "not_logged_in")) { if (top != &scr_login && top != &scr_signup && top != &scr_kbd) app_reset(&scr_login, NULL); return; }
-    if (top == &scr_login || top == &scr_signup || top == &scr_nohelper) app_reset(&scr_friends, NULL);
+    if (!strcmp(M.state, "not_logged_in")) { if (top != &scr_login && top != &scr_signup && top != &scr_reset && top != &scr_kbd) app_reset(&scr_login, NULL); return; }
+    if (top == &scr_login || top == &scr_signup || top == &scr_reset || top == &scr_nohelper) app_reset(&scr_friends, NULL);
 }
 
 const char *fmt_clock(long long ts, char out[16]) {

@@ -79,6 +79,9 @@ key start
 key a
 text secret123
 key start
+key a
+text crumbo@example.com
+key start
 shot signup_filled
 key a
 expect screen friends
@@ -103,7 +106,7 @@ class TestApp(AppBase):
         script = SIGNUP    # switch to the Sign up tab first
         rc, out, err = await self.run_app(script)
         self.assertEqual(rc, 0, err)
-        self.assertEqual(self.srv.db.execute("select name from users").fetchall(), [("crumbo",)])
+        self.assertEqual(self.srv.db.execute("select name,email from users").fetchall(), [("crumbo", "crumbo@example.com")])
 
     async def test_bad_password_shows_error_and_stays_on_login(self):
         await self.user("crumbo")
@@ -143,6 +146,70 @@ shot friends_after
         rc, out, err = await self.run_app(script, [("friends_ready", befriend), ("alice_done", alice_gets_and_replies)])
         self.assertEqual(rc, 0, err + out)
         self.assertEqual(self.srv.db.execute("select count(*) from messages").fetchone()[0], 2)
+
+
+class FakeMailer:
+    def __init__(self):
+        self.sent = []
+
+    def send(self, to, subject, body):
+        self.sent.append((to, body))
+
+
+class TestRecoveryUI(AppBase):
+    async def test_forgot_password_flow(self):
+        self.srv.mailer = mail = FakeMailer()
+        c = await WSClient.connect(self.url); self.clients.append(c)
+        await c.send({"t": "signup", "user": "crumbo", "pass": "oldpass1", "email": "crumbo@example.com"})
+        await self.until(c, "auth_ok")
+        async def read_code():
+            for _ in range(100):
+                if mail.sent: break
+                await asyncio.sleep(0.1)
+            self.code = mail.sent[-1][1].split("code is ")[1][:6]
+            with open(self.tmp.name + "/code.txt", "w") as f: f.write(self.code)
+        script = """
+expect screen login
+key down
+key down
+key down
+key down
+key a
+expect screen reset
+key a
+text crumbo
+key start
+shot reset_step1
+key down
+key a
+sync_wait_code
+expect screen reset
+shot reset_step2
+key a
+textfile code.txt
+key start
+key a
+text newpass1
+key start
+key a
+text newpass1
+key start
+shot reset_step2_filled
+key a
+expect screen login
+shot login_after_reset
+key a
+text crumbo
+key start
+key a
+text newpass1
+key start
+key a
+expect screen friends
+"""
+        script = script.replace("sync_wait_code", "sync code_ready")
+        rc, out, err = await self.run_app(script, [("code_ready", read_code)])
+        self.assertEqual(rc, 0, err + out)
 
 
 if __name__ == "__main__":

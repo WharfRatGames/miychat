@@ -18,6 +18,8 @@ typedef struct {
     char incoming[MAX_REQ][20]; int ni;
     char outgoing[MAX_REQ][20]; int no;
     char err_code[32], err_msg[100]; long long err_seq;   /* last server error; err_seq bumps on each new one */
+    int has_email;                                  /* account has a recovery email on the server */
+    char notice[80];                                /* one-shot message for the login screen (e.g. password changed) */
     int busy;                                       /* a login/signup request is in flight */
     long long seq;                                  /* bumps on any change (drives redraws) */
 } Model;
