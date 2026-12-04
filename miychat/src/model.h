@@ -1,0 +1,34 @@
+/* App state built from msgd's frames: connection, friends, requests, conversations. */
+#ifndef MODEL_H
+#define MODEL_H
+#include "json.h"
+
+#define MAX_FRIENDS 64
+#define MAX_REQ 16
+#define MAX_MSGS 200
+
+typedef struct { char user[20], display[24], playing[64]; int online, unread; long long last_seen; char preview[64]; long long preview_ts; } Friend;
+typedef struct { long long id; char from[20], text[256]; long long ts; int mine, state, cid; } Msg;   /* state: 0 sending, 1 sent, 2 delivered, 3 read */
+typedef struct { char with[20]; Msg msgs[MAX_MSGS]; int n; int loaded; } Conv;
+
+typedef struct {
+    char state[16], user[24];                       /* msgd status: not_logged_in connecting connected offline banned */
+    int msgd_up;                                    /* are we talking to msgd at all */
+    Friend f[MAX_FRIENDS]; int nf;
+    char incoming[MAX_REQ][20]; int ni;
+    char outgoing[MAX_REQ][20]; int no;
+    char err_code[32], err_msg[100]; long long err_seq;   /* last server error; err_seq bumps on each new one */
+    int busy;                                       /* a login/signup request is in flight */
+    long long seq;                                  /* bumps on any change (drives redraws) */
+} Model;
+extern Model M;
+
+void model_init(void);
+int model_apply(const J *ev);                       /* 1 if the frame changed something */
+Friend *model_friend(const char *user);
+Conv *model_conv(const char *user);                 /* creates on demand */
+int model_online_count(void);
+void model_send_text(const char *to, const char *text);
+void model_open_chat(const char *user);             /* requests history, marks read */
+void model_login(const char *kind, const char *user, const char *pass);
+#endif

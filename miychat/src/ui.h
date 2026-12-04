@@ -29,10 +29,8 @@ void ui_title(SDL_Surface *s, const char *left, const char *right);
 void ui_hints(SDL_Surface *s, const char *spec);
 void ui_list_frame(SDL_Surface *s, int x, int y, int w, int h);
 void ui_badge(SDL_Surface *s, int right_x, int y, const char *text);
+void ui_fit(const Font *f, const char *in, int max_w, char *out, int cap);   /* shorten with .. to fit */
 int ui_tick(SDL_Surface *s, int x, int y, int dbl, uint32_t rgb);
 void ui_dot(SDL_Surface *s, int x, int y, int online);
 
-/* demo screens drawn with mock data (real screens arrive in step 3.3) */
-void scr_friends_demo(SDL_Surface *s);
-void scr_chat_demo(SDL_Surface *s);
 #endif

@@ -1,0 +1,128 @@
+"""Full-stack UI tests: the real app (headless, scripted buttons) + real msgd + real server.
+Run: cd miychat && make build/miychat-native build/fonts.dat && (cd ../msgd && ./build-native.sh) && python3 -m unittest discover -s tests -v"""
+import asyncio, os, sys, tempfile, unittest, json
+
+HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "..", "server"))
+from client import WSClient  # noqa: E402
+from server import Server  # noqa: E402
+
+APP = os.path.join(ROOT, "build", "miychat-native"); MSGD = os.path.join(ROOT, "..", "msgd", "msgd-native")
+
+
+class AppBase(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        for f in (APP, MSGD):
+            if not os.path.exists(f):
+                self.skipTest("build first: " + f)
+        self.tmp = tempfile.TemporaryDirectory(); t = self.tmp.name; self.keep = os.environ.get("KEEP_SHOTS")
+        self.srv = Server(t + "/t.db", port=0, scrypt_n=2 ** 10, burst=20); await self.srv.start()
+        self.url = "ws://127.0.0.1:%d/miychat/ws" % self.srv.port
+        self.dir, self.sock, self.out = t + "/dev", t + "/msgd.sock", t + "/out"
+        os.mkdir(self.dir); os.mkdir(self.out)
+        with open(self.dir + "/config", "w") as f:
+            f.write("host=127.0.0.1\nport=%d\ntls=0\nvibe=0\npopups=0\n" % self.srv.port)
+        self.env = dict(os.environ, MIYCHAT_DIR=self.dir, MIYCHAT_SOCK=self.sock, SDL_VIDEODRIVER="dummy",
+                        MC_ASSETS=os.path.join(ROOT, "build"))
+        self.msgd = await asyncio.create_subprocess_exec(MSGD, env=self.env, stderr=asyncio.subprocess.DEVNULL)
+        self.clients = []
+
+    async def asyncTearDown(self):
+        for c in self.clients: await c.close()
+        if self.msgd.returncode is None:
+            self.msgd.terminate(); await self.msgd.wait()
+        await self.srv.stop()
+        if self.keep:
+            import shutil; shutil.copytree(self.out, self.keep, dirs_exist_ok=True)
+        self.tmp.cleanup()
+
+    async def run_app(self, script, steps=None, timeout=60):
+        """steps: {sync_name: coroutine function} run when the script reaches `sync name`."""
+        path = self.tmp.name + "/script.txt"
+        with open(path, "w") as f: f.write(script)
+        p = await asyncio.create_subprocess_exec(APP, "--script", path, "--out", self.out, env=self.env,
+                                                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        async def driver():
+            for name, fn in (steps or []):
+                await fn()
+                open(os.path.join(self.out, name), "w").close()
+        d = asyncio.create_task(driver())
+        out, err = await asyncio.wait_for(p.communicate(), timeout); d.cancel()
+        return p.returncode, out.decode(), err.decode()
+
+    async def user(self, name):
+        c = await WSClient.connect(self.url); self.clients.append(c)
+        await c.send({"t": "signup", "user": name, "pass": "secret1"})
+        while (await c.recv())["t"] != "auth_ok": pass
+        return c
+
+    async def until(self, c, t, timeout=5):
+        while True:
+            m = await c.recv(timeout)
+            if m["t"] == t: return m
+
+
+LOGIN = """
+expect screen login
+shot login_start
+key a
+text Crumbo
+key start
+key a
+text secret123
+key start
+key a
+expect screen friends
+shot friends_empty
+"""
+
+
+class TestApp(AppBase):
+    async def test_signup_through_the_ui(self):
+        script = LOGIN.replace("shot login_start\n", "shot login_start\nkey up\nkey right\nkey down\n", 1)    # switch to the Sign up tab first
+        rc, out, err = await self.run_app(script)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(self.srv.db.execute("select name from users").fetchall(), [("crumbo",)])
+
+    async def test_bad_password_shows_error_and_stays_on_login(self):
+        await self.user("crumbo")
+        rc, out, err = await self.run_app(LOGIN.replace("expect screen friends\nshot friends_empty", "wait 1500\nexpect screen login\nshot bad_login"))
+        self.assertEqual(rc, 0, err)            # (crumbo exists with another password; the UI uses Log in by default)
+
+    async def test_friend_and_chat_roundtrip(self):
+        alice = await self.user("alice")
+        async def befriend():
+            dev = await WSClient.connect(self.url); self.clients.append(dev)
+            await dev.send({"t": "login", "user": "crumbo", "pass": "secret123"})
+            await self.until(dev, "auth_ok")
+            await alice.send({"t": "friend_req", "user": "crumbo"}); await self.until(dev, "friend_req")
+            await dev.send({"t": "friend_ok", "user": "alice"}); await self.until(alice, "friend_ok")
+        async def alice_gets_and_replies():
+            m = await self.until(alice, "msg"); self.assertEqual(m["text"], "hello alice")
+            await alice.send({"t": "send", "to": "crumbo", "text": "hey crumbo, 😀 ok"})
+        script = LOGIN + """
+sync friends_ready
+expect nf 1
+shot friends_one
+key a
+expect screen chat
+key x
+text hello alice
+key start
+sync alice_done
+expect msg alice hey crumbo, 😀 ok
+shot chat_roundtrip
+key b
+expect screen friends
+shot friends_after
+"""
+        # signup account first so the LOGIN script's "Log in" works: do it with the real server beforehand
+        c = await WSClient.connect(self.url); self.clients.append(c)
+        await c.send({"t": "signup", "user": "crumbo", "pass": "secret123"}); await self.until(c, "auth_ok")
+        rc, out, err = await self.run_app(script, [("friends_ready", befriend), ("alice_done", alice_gets_and_replies)])
+        self.assertEqual(rc, 0, err + out)
+        self.assertEqual(self.srv.db.execute("select count(*) from messages").fetchone()[0], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,42 @@
+/* App framework: screen stack, buttons, shared helpers. */
+#ifndef APP_H
+#define APP_H
+#include "ui.h"
+#include "json.h"
+#include "model.h"
+
+enum { B_NONE, B_A, B_B, B_X, B_Y, B_L, B_R, B_START, B_SELECT, B_MENU, B_UP, B_DOWN, B_LEFT, B_RIGHT };
+
+typedef struct Screen {
+    const char *name;
+    void (*enter)(void *arg);               /* pushed / re-shown */
+    void (*draw)(SDL_Surface *s);
+    void (*key)(int btn);
+    void (*event)(const J *ev);             /* a frame from msgd (after the model has applied it) */
+} Screen;
+
+void app_push(const Screen *s, void *arg);
+void app_pop(void);
+void app_replace(const Screen *s, void *arg);       /* swap the top screen */
+void app_reset(const Screen *s, void *arg);        /* clear the stack, show s */
+const Screen *app_top(void);
+int app_depth(void);
+void app_dirty(void);
+int app_take_dirty(void);
+void app_quit(void);
+int app_running(void);
+void app_key(int btn);
+void app_event(const J *ev);
+void app_draw(SDL_Surface *s);
+void app_route(void);                               /* choose login vs friends from the msgd state */
+
+const char *fmt_clock(long long ts, char out[16]);  /* "9:41 PM" */
+const char *fmt_ago(long long ts, char out[32]);    /* "last seen 2h ago" */
+
+extern const Screen scr_login, scr_friends, scr_chat, scr_kbd, scr_quick, scr_addfriend, scr_settings, scr_nohelper;
+
+/* on-screen keyboard (modal). cb(text, ok, ud) runs when it closes. */
+typedef struct { const char *title; const char *ok_label; char text[256]; int maxlen; int password; void (*cb)(const char *text, int ok, void *ud); void *ud; } KbdArg;
+void kbd_open(const KbdArg *a);
+void kbd_inject(const char *text);                  /* test hook: type text into the open keyboard */
+#endif

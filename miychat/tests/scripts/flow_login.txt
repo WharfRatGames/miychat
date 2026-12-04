@@ -1,0 +1,10 @@
+shot login_start
+key down
+key a
+text Crumbo
+key start
+key a
+text secret
+shot keyboard_password
+key start
+shot login_filled

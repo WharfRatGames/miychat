@@ -51,6 +51,17 @@ void ui_badge(SDL_Surface *s, int right_x, int y, const char *text) {
     text_draw(s, F.s16b, right_x - w + 7, y + (24 - font_height(F.s16b)) / 2, text, C_WHITE);
 }
 
+void ui_fit(const Font *f, const char *in, int max_w, char *out, int cap) {
+    snprintf(out, cap, "%s", in);
+    if (text_width(f, out) <= max_w) return;
+    int n = (int)strlen(out);
+    while (n > 0) {
+        n--; while (n > 0 && ((unsigned char)out[n] & 0xC0) == 0x80) n--;          /* don't cut a UTF-8 char in half */
+        out[n] = 0; char t[300]; snprintf(t, sizeof t, "%s..", out);
+        if (text_width(f, t) <= max_w) { snprintf(out, cap, "%s", t); return; }
+    }
+}
+
 /* 7x6 pixel-art check mark; double = two overlapping ticks (delivered). Returns the width drawn. */
 int ui_tick(SDL_Surface *s, int x, int y, int dbl, uint32_t rgb) {
     static const char *chk[6] = { "......#", ".....##", "#...##.", "##.##..", ".###...", "..#...." };
@@ -59,42 +70,3 @@ int ui_tick(SDL_Surface *s, int x, int y, int dbl, uint32_t rgb) {
     return dbl ? 30 : 14;
 }
 
-/* ---------- demo screens (mock data) ---------- */
-void scr_friends_demo(SDL_Surface *s) {
-    static const struct { const char *name, *sub; int online, unread; } fr[] = {
-        { "Finkleroy", "playing Mario Tennis", 1, 2 }, { "retro_rae", "gg, rematch tmrw?", 1, 0 }, { "bigmike", "you up?", 1, 1 },
-        { "sleepyjo", "last seen 2h ago", 0, 0 }, { "pixelpat", "last seen yesterday", 0, 0 } };
-    ui_background(s); ui_title(s, "Friends", "3 online");
-    const int X = 12, Y = TITLE_H + 12, W = SCR_W - 24, RH = 60;
-    ui_list_frame(s, X, Y, W, 5 * RH + 6);
-    for (int i = 0; i < 5; i++) {
-        int ry = Y + 3 + i * RH, sel = i == 0;
-        if (sel) { gfx_rect(s, X + 3, ry, W - 6, RH, C_GREEN); gfx_rect(s, X + 3, ry, W - 6, 3, C_INK); gfx_rect(s, X + 3, ry + RH - 3, W - 6, 3, C_INK); }
-        else if (i < 4) gfx_rect(s, X + 3, ry + RH - 3, W - 6, 3, C_ROWLINE);
-        ui_dot(s, X + 15, ry + RH / 2 - 7, fr[i].online);
-        text_draw(s, F.s20b, X + 40, ry + 6, fr[i].name, C_INK);
-        text_draw(s, F.s16, X + 40, ry + 6 + 26, fr[i].sub, sel ? C_INK : C_SUB);
-        if (fr[i].unread) { char b[8]; snprintf(b, sizeof b, "%d", fr[i].unread); ui_badge(s, X + W - 14, ry + RH / 2 - 12, b); }
-    }
-    ui_hints(s, "A|Open;X|Add friend;Y|Settings;Menu|Exit");
-}
-
-void scr_chat_demo(SDL_Surface *s) {
-    static const struct { const char *text, *time; int mine; } msg[] = {
-        { "you up?", "9:41 PM", 0 }, { "yep, one sec", "9:42 PM", 2 }, { "rematch?", "9:42 PM", 0 },
-        { "playing Zelda, brb", "9:43 PM", 1 }, { "k, ping me when done :)", "9:44 PM", 0 } };
-    ui_background(s); ui_title(s, "Finkleroy", "playing Mario Tennis");
-    ui_dot(s, SCR_W - 12 - text_width(F.s16, "playing Mario Tennis") - 22, 10, 1);
-    int y = TITLE_H + 12;
-    for (int i = 0; i < 5; i++) {
-        int tw = text_width(F.s20, msg[i].text), sw = text_width(F.s16, msg[i].time) + (msg[i].mine ? 40 : 0);
-        int bw = (tw > sw ? tw : sw) + 12 * 2 + 6, bh = 6 + font_height(F.s20) + font_height(F.s16) + 6 + 6;
-        int bx = msg[i].mine ? SCR_W - 15 - bw : 12;
-        gfx_box(s, bx, y, bw, bh, 3, C_INK, msg[i].mine ? C_BLUE : C_WHITE, 3);
-        text_draw(s, F.s20, bx + 15, y + 6, msg[i].text, msg[i].mine ? C_WHITE : C_INK);
-        text_draw(s, F.s16, bx + 15, y + 6 + font_height(F.s20), msg[i].time, msg[i].mine ? 0xd8f0ff : C_SUB);
-        if (msg[i].mine) ui_tick(s, bx + 15 + text_width(F.s16, msg[i].time) + 8, y + 6 + font_height(F.s20) + 3, msg[i].mine == 2, 0xd8f0ff);
-        y += bh + 12;
-    }
-    ui_hints(s, "X|Compose;Y|Quick;L|;R|Switch;B|Back");
-}

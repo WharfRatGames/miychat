@@ -11,7 +11,7 @@ TC=/opt/miyoomini-toolchain; export PATH=$TC/bin:$PATH
 SYSROOT=$TC/arm-linux-gnueabihf/libc
 OUT=dist/App/Miychat; rm -rf "$OUT"; mkdir -p "$OUT"
 arm-linux-gnueabihf-gcc -Os -Wall -march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=hard -ffunction-sections -fdata-sections \
-  -I"$SYSROOT/usr/include/SDL" -D_REENTRANT -o "$OUT/miychat" src/main.c src/gfx.c src/ui.c -lSDL -Wl,--gc-sections
+  -I"$SYSROOT/usr/include/SDL" -D_REENTRANT -o "$OUT/miychat" src/*.c -lSDL -Wl,--gc-sections
 arm-linux-gnueabihf-strip "$OUT/miychat"
 cp build/fonts.dat "$OUT/fonts.dat"
 cp dist-files/App/Miychat/config.json dist-files/App/Miychat/launch.sh "$OUT/"

@@ -1,0 +1,9 @@
+demo
+shot friends
+key a
+shot chat
+key x
+text rematch after this level? almost at the boss
+shot keyboard
+key menu
+key b
