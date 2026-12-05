@@ -347,8 +347,19 @@ class TestReplyFromGame(Base):
                 break
             except OSError:
                 await asyncio.sleep(0.05)
+        def ev(k, v):
+            os.write(self.ev, struct.pack("@llHHi", 0, 0, 1, self.K[k], v))
+        if keys == ("L", "R"):                           # the reply chord is L+R pressed twice
+            for _ in range(2):
+                for k in keys:
+                    ev(k, 1)
+                await asyncio.sleep(0.1)
+                for k in keys:
+                    ev(k, 0)
+                await asyncio.sleep(0.1)
+            return
         for k in keys:
-            os.write(self.ev, struct.pack("@llHHi", 0, 0, 1, self.K[k], 1))
+            ev(k, 1)
             await asyncio.sleep(0.05)
 
     async def popup_and_chord(self, al, text="want to play?"):
@@ -360,7 +371,7 @@ class TestReplyFromGame(Base):
         al = await self.setup_friends()
         await al.send({"t": "send", "to": "dev", "text": "want to play?"})
         hint = await self.wait_ra(lambda m: m.startswith("SHOW_MSG alice: want to play?"))
-        self.assertTrue(hint.endswith("[L+R reply]"), hint)
+        self.assertTrue(hint.endswith("[L+R twice to reply]"), hint)
         await self.press("L", "R")
         await self.wait_ra(lambda m: m == "GET_STATUS")
         await self.wait_ra(lambda m: m == "PAUSE_TOGGLE")
@@ -372,6 +383,26 @@ class TestReplyFromGame(Base):
         await self.wait_ra(lambda m: m.startswith("SHOW_MSG Sent to alice:"))
         await asyncio.sleep(0.3)
         self.assertEqual(self.ra_log.count("PAUSE_TOGGLE"), 2, self.ra_log)       # paused, then resumed
+
+    async def test_one_press_of_the_chord_is_not_enough(self):
+        al = await self.setup_friends()
+        await al.send({"t": "send", "to": "dev", "text": "hey"})
+        await self.wait_ra(lambda m: m.startswith("SHOW_MSG alice: hey"))
+        for _ in range(100):
+            try:
+                self.ev = os.open(self.fifo, os.O_WRONLY | os.O_NONBLOCK)
+                break
+            except OSError:
+                await asyncio.sleep(0.05)
+        for v in (1, 0):
+            for k in ("L", "R"):
+                os.write(self.ev, struct.pack("@llHHi", 0, 0, 1, self.K[k], v))
+            await asyncio.sleep(0.1)
+        await asyncio.sleep(2)                            # too slow for a second press to count
+        for k in ("L", "R"):
+            os.write(self.ev, struct.pack("@llHHi", 0, 0, 1, self.K[k], 1))
+        await asyncio.sleep(0.5)
+        self.assertNotIn("GET_STATUS", self.ra_log)
 
     async def test_second_choice_uses_quick_txt(self):
         with open(self.dir + "/quick.txt", "w") as f:

@@ -460,7 +460,8 @@ typedef enum { R_IDLE, R_ARMED, R_REPLYING } RState;
 static long long mono_ms(void);
 static Conn *g_conn; static int g_authed;                      /* defined with the IPC code below */
 static RState g_rs = R_IDLE;
-static int g_evfd = -1, g_kl = 0, g_kr = 0, g_paused = 0, g_grabbed = 0;
+static int g_evfd = -1, g_kl = 0, g_kr = 0, g_both = 0, g_paused = 0, g_grabbed = 0;
+static long long g_chord_at = 0;                                 /* when the first L+R press happened (it must be pressed twice) */
 static long long g_rs_deadline = 0, g_rs_show = 0;
 static char g_reply_to[40];
 static Cfg g_rcfg;
@@ -476,7 +477,7 @@ static void quick_load(void) {
 }
 static void reply_end(void) {                                   /* always leaves the game running and the buttons free */
     if (g_evfd >= 0) { if (g_grabbed) ioctl(g_evfd, EVIOCGRAB, 0); close(g_evfd); }
-    g_evfd = -1; g_grabbed = 0; g_kl = g_kr = 0;
+    g_evfd = -1; g_grabbed = 0; g_kl = g_kr = g_both = 0; g_chord_at = 0;
     if (g_paused) { ra_send(&g_rcfg, "PAUSE_TOGGLE"); g_paused = 0; }
     g_rs = R_IDLE;
 }
@@ -492,7 +493,7 @@ static void reply_arm(const Cfg *cfg, const char *from) {
     if (g_rs == R_IDLE) {
         const char *dev = getenv("MIYCHAT_EVDEV"); if (!dev) dev = "/dev/input/event0";
         g_evfd = open(dev, O_RDONLY | O_NONBLOCK); if (g_evfd < 0) { logf_("reply: cannot open %s", dev); return; }
-        g_kl = g_kr = 0; quick_load();
+        g_kl = g_kr = g_both = 0; g_chord_at = 0; quick_load();
     }
     g_rcfg = *cfg; snprintf(g_reply_to, sizeof g_reply_to, "%s", from);
     g_rs = R_ARMED; g_rs_deadline = mono_ms() + (long long)cfg->reply_window * 1000;
@@ -524,7 +525,13 @@ static void reply_events(void) {
             if (g_rs == R_ARMED) {
                 if (code == KEY_BTN_L) g_kl = down ? 1 : up ? 0 : g_kl;
                 if (code == KEY_BTN_R) g_kr = down ? 1 : up ? 0 : g_kr;
-                if (g_kl && g_kr) { reply_start(); }
+                int both = g_kl && g_kr;
+                if (both && !g_both) {                                   /* a fresh L+R press */
+                    long long now = mono_ms();
+                    if (g_chord_at && now - g_chord_at <= 1500) { g_chord_at = 0; g_both = both; reply_start(); continue; }
+                    g_chord_at = now;
+                }
+                g_both = both;
             } else if (g_rs == R_REPLYING && down) {
                 if (code == KEY_BTN_A) reply_choose(0);
                 else if (code == KEY_BTN_B) reply_choose(1);
@@ -552,7 +559,7 @@ static void notify(const Cfg *cfg, const char *from, const char *text) {
     if (cfg->dnd || in_quiet_hours(cfg)) return;
     if (cfg->popups && retroarch_running(cfg)) {
         char t[160]; ra_text(t, sizeof t, from, text);
-        if (cfg->reply) strncat(t, "  [L+R reply]", sizeof t - strlen(t) - 1);
+        if (cfg->reply) strncat(t, "  [L+R twice to reply]", sizeof t - strlen(t) - 1);
         popup_retroarch(cfg, t); reply_arm(cfg, from);
     }
     if (cfg->vibe) vibrate(cfg);
