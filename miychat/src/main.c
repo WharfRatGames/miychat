@@ -4,6 +4,8 @@
  * Script lines:  demo | key NAME | text STR | wait MS | shot NAME */
 #include "app.h"
 #include "ipc.h"
+#include "ota.h"
+#include "cfg.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,6 +32,7 @@ static int g_demo = 0;                               /* scripted demo data: don'
 static void pump_ipc(void) {
     int guard = 0; J *ev;
     while (guard++ < 40 && (ev = ipc_next())) { app_event(ev); j_free(ev); }
+    if (ota_poll()) app_dirty();
     if (!g_demo && !ipc_connected() && M.msgd_up) { M.msgd_up = 0; snprintf(M.state, sizeof M.state, "offline"); app_route(); app_dirty(); }
 }
 
@@ -76,6 +79,15 @@ static int run_script(const char *file, const char *outdir) {
             }
             if (!okx) { fprintf(stderr, "EXPECT FAILED: %s %s %s (screen=%s state=%s nf=%d)\n", what, a1, a2, app_top() ? app_top()->name : "-", M.state, M.nf); rc = 1; }
         }
+        else if (!strcmp(line, "ota")) {                 /* ota check | ota install | ota wait STATE (max 20 s) */
+            if (arg && !strcmp(arg, "check")) ota_check(0);
+            else if (arg && !strcmp(arg, "install")) ota_install();
+            else if (arg && !strncmp(arg, "wait ", 5)) {
+                static const char *nm[] = { "idle", "checking", "uptodate", "available", "downloading", "ready", "error" }; int okw = 0;
+                for (int t = 0; t < 20000 && !okw; t += 20) { pump_ipc(); okw = !strcmp(nm[O.state], arg + 5); if (!okw) SDL_Delay(20); }
+                if (!okw) { fprintf(stderr, "OTA WAIT FAILED: %s (state=%d err=%s)\n", arg + 5, O.state, O.err); rc = 1; }
+            }
+        }
         else if (!strcmp(line, "shot")) {
             char out[500]; snprintf(out, sizeof out, "%s/%s.bmp", outdir, arg ? arg : "shot"); pump_ipc(); app_draw(back);
             if (gfx_save_bmp(back, out)) { fprintf(stderr, "cannot write %s\n", out); rc = 1; } else printf("wrote %s\n", out);
@@ -91,8 +103,9 @@ int main(int argc, char **argv) {
     if (SDL_Init(SDL_INIT_VIDEO) < 0) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
     atexit(SDL_Quit);
     if (ui_init(fp)) { fprintf(stderr, "cannot load fonts from %s\n", fp); return 1; }
-    model_init(); ipc_init(getenv("MIYCHAT_SOCK")); app_route();
+    model_init(); ota_init(); ipc_init(getenv("MIYCHAT_SOCK")); app_route();
     if (script) return run_script(script, outdir);
+    if (cfg_get_int("autoupdate", 1)) ota_check(1);             /* quiet check at start-up; Settings shows NEW! */
 
     SDL_Surface *back = new_surface(), *screen = SDL_SetVideoMode(SCR_W, SCR_H, 32, SDL_SWSURFACE);
     if (!screen) { fprintf(stderr, "video: %s\n", SDL_GetError()); return 1; }
@@ -117,5 +130,5 @@ int main(int argc, char **argv) {
         if (app_take_dirty() || extra) { app_draw(back); gfx_present(screen, back, rot); if (extra) extra--; }
         SDL_Delay(16);
     }
-    return 0;
+    return app_exit_code;
 }

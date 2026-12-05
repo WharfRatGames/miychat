@@ -1,10 +1,11 @@
-__pycache__/
-*.pyc
 *.db
-*.db-wal
 *.db-shm
+*.db-wal
 *.log
 *.log.*
+miychat/build/
+miychat/deps/dl/
+miychat/dist/
 msgd/deps/dl/
 msgd/deps/src/
 msgd/deps/stage/
@@ -12,6 +13,6 @@ msgd/deps/stage-native/
 msgd/dist/
 msgd/msgd-native
 msgd/src/certs.h
-miychat/build/
-miychat/dist/
-miychat/deps/dl/
+*.pyc
+__pycache__/
+release/

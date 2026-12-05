@@ -8,7 +8,9 @@ static struct { const Screen *s; void *arg; } g_stack[MAXDEPTH]; static int g_de
 
 void app_dirty(void) { g_dirty = 1; }
 int app_take_dirty(void) { int d = g_dirty; g_dirty = 0; return d; }
+int app_exit_code = 0;
 void app_quit(void) { g_run = 0; }
+void app_restart(void) { app_exit_code = 42; g_run = 0; }          /* launch.sh starts the (updated) app again */
 int app_running(void) { return g_run; }
 const Screen *app_top(void) { return g_depth ? g_stack[g_depth - 1].s : NULL; }
 int app_depth(void) { return g_depth; }

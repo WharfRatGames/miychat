@@ -7,13 +7,29 @@ export MC_ASSETS="$PWD"
 export MC_ROTATE=180                    # this SDL presents the screen upside down
 export MC_START_MSGD="sh /mnt/SDCARD/.tmp_update/startup/msgd.sh >/dev/null 2>&1 &"
 export LD_LIBRARY_PATH="$PWD/lib:/mnt/SDCARD/miyoo/lib:/config/lib:/customer/lib:$LD_LIBRARY_PATH"
-# make sure the message helper is running while the app is open (even if "Receive messages" is off)
 STARTED=0
-if [ ! -S /tmp/msgd.sock ] && [ -x $D/msgd ]; then
-  MIYCHAT_DIR=$D nice -n 10 $D/msgd >> $D/msgd.log 2>&1 &
-  STARTED=1
-fi
-./miychat 2> miychat.log
+# make sure the message helper is running while the app is open (even if "Receive messages" is off)
+ensure_msgd() {
+  if [ -f $D/restart_msgd ]; then      # an update replaced msgd: stop the old one
+    rm -f $D/restart_msgd; pkill -x msgd 2>/dev/null; sleep 1
+  fi
+  if ! pidof msgd >/dev/null 2>&1 && [ -x $D/msgd ]; then
+    # with "Receive messages" on, the boot supervisor restarts it by itself: give it a moment
+    if grep -q '^receive=1' $D/config 2>/dev/null && [ -f /tmp/msgd.sup ] && kill -0 "$(cat /tmp/msgd.sup 2>/dev/null)" 2>/dev/null; then
+      i=0; while ! pidof msgd >/dev/null 2>&1 && [ $i -lt 12 ]; do sleep 1; i=$((i+1)); done
+    fi
+    if ! pidof msgd >/dev/null 2>&1; then
+      rm -f /tmp/msgd.sock
+      MIYCHAT_DIR=$D nice -n 10 $D/msgd >> $D/msgd.log 2>&1 &
+      STARTED=1
+    fi
+  fi
+}
+while :; do
+  ensure_msgd
+  ./miychat 2> miychat.log
+  [ $? = 42 ] || break                  # 42 = "restart me" (after an update)
+done
 # receive is off and we started the helper just for this visit: stop it again
 if [ $STARTED = 1 ] && ! grep -q '^receive=1' $D/config 2>/dev/null; then
   pkill -x msgd 2>/dev/null

@@ -1,0 +1,145 @@
+"""OTA updater tests: the real app (headless, scripted) + real curl against a local HTTP server serving signed releases.
+Run: cd miychat && make build/miychat-native build/fonts.dat && python3 -m unittest tests.test_ota -v   (or discover -s tests)"""
+import hashlib, http.server, json, os, subprocess, sys, tempfile, threading, unittest, functools
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives import serialization
+
+HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
+APP = os.path.join(ROOT, "build", "miychat-native")
+OLD = "20260101.0000"; NEW = "20270101.0000"
+
+
+def pub_hex(k):
+    return k.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+
+
+class OtaCase(unittest.TestCase):
+    def setUp(self):
+        if not os.path.exists(APP): self.skipTest("build first")
+        self.tmp = tempfile.TemporaryDirectory(); t = self.tmp.name
+        self.sd = t + "/sd"; self.web = t + "/web"; self.out = t + "/out"
+        for d in (self.sd + "/App/Miychat", self.sd + "/.miychat", self.sd + "/.tmp_update/startup", self.web + "/files", self.out): os.makedirs(d)
+        self.key = Ed25519PrivateKey.generate()
+        self.write(self.sd + "/App/Miychat/version.txt", OLD)
+        self.write(self.sd + "/App/Miychat/miychat", "old-binary")
+        self.write(self.sd + "/App/Miychat/launch.sh", "same-launcher")
+        self.write(self.sd + "/.miychat/msgd", "old-msgd")
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=self.web))
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.env = dict(os.environ, SDL_VIDEODRIVER="dummy", MC_ASSETS=os.path.join(ROOT, "build"), MC_ROOT=self.sd,
+                        MC_OTA_URL="http://127.0.0.1:%d" % self.srv.server_port, MC_OTA_PUBKEY=pub_hex(self.key),
+                        MIYCHAT_DIR=self.sd + "/.miychat", MIYCHAT_SOCK=t + "/none.sock")
+
+    def tearDown(self):
+        k = os.environ.get("KEEP_SHOTS")
+        if k:
+            import shutil; os.makedirs(k, exist_ok=True)
+            for f in os.listdir(self.out): shutil.copy(os.path.join(self.out, f), os.path.join(k, self._testMethodName[5:25] + "_" + f))
+        self.srv.shutdown(); self.srv.server_close(); self.tmp.cleanup()
+
+    @staticmethod
+    def write(p, data):
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as f: f.write(data if isinstance(data, bytes) else data.encode())
+
+    def release(self, version=NEW, files=None, sign=True, key=None, tamper=None):
+        files = files or {"App/Miychat/miychat": "new-binary", "App/Miychat/launch.sh": "same-launcher",
+                          ".miychat/msgd": "new-msgd", "App/Miychat/version.txt": version}
+        ent = []
+        for p, data in files.items():
+            b = data.encode()
+            ent.append({"p": p, "size": len(b), "sha512": hashlib.sha512(b).hexdigest()})
+            if ".." not in p and not p.startswith("/"):       # (never let the fixture itself write outside web/)
+                self.write(self.web + "/files/" + p, tamper.get(p, b) if tamper and p in tamper else b)
+        man = json.dumps({"version": version, "notes": "Test release", "files": ent}).encode()
+        self.write(self.web + "/manifest.json", man)
+        sig = (key or self.key).sign(man).hex() if sign else "00" * 64
+        self.write(self.web + "/manifest.sig", sig + "\n")
+
+    def run_app(self, script):
+        p = os.path.join(self.tmp.name, "s.txt"); self.write(p, script)
+        r = subprocess.run([APP, "--script", p, "--out", self.out], env=self.env, capture_output=True, text=True, timeout=90)
+        return r
+
+    def read(self, rel):
+        with open(os.path.join(self.sd, rel)) as f: return f.read()
+
+
+class TestOta(OtaCase):
+    def test_check_install_replaces_only_changed_files_and_updates_version(self):
+        self.release()
+        r = self.run_app("ota check\nota wait available\nshot avail\nota install\nshot dl\nota wait ready\nshot ready\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.read("App/Miychat/miychat"), "new-binary")
+        self.assertEqual(self.read(".miychat/msgd"), "new-msgd")
+        self.assertEqual(self.read("App/Miychat/version.txt"), NEW)
+        self.assertFalse(os.path.exists(self.sd + "/.miychat/update"), "staging dir cleaned up")
+        self.assertTrue(os.path.exists(self.sd + "/.miychat/restart_msgd"), "msgd was replaced: flag for launch.sh")
+        self.assertFalse([f for f in os.listdir(self.sd + "/App/Miychat") if f.endswith(".new")])
+
+    def test_up_to_date_when_version_is_not_newer(self):
+        self.release(version=OLD, files={"App/Miychat/version.txt": OLD})
+        r = self.run_app("ota check\nota wait uptodate\nshot uptodate\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_never_downgrades(self):
+        self.release(version="20250101.0000", files={"App/Miychat/miychat": "ancient", "App/Miychat/version.txt": "20250101.0000"})
+        r = self.run_app("ota check\nota wait uptodate\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.read("App/Miychat/miychat"), "old-binary")
+
+    def test_bad_signature_is_refused(self):
+        self.release(sign=False)
+        r = self.run_app("ota check\nota wait error\nshot err\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.read("App/Miychat/miychat"), "old-binary")
+
+    def test_signed_by_someone_else_is_refused(self):
+        self.release(key=Ed25519PrivateKey.generate())
+        r = self.run_app("ota check\nota wait error\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.read("App/Miychat/miychat"), "old-binary")
+
+    def test_tampered_file_installs_nothing(self):
+        self.release(tamper={".miychat/msgd": b"evil-msgd"})
+        r = self.run_app("ota check\nota wait available\nota install\nota wait error\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.read(".miychat/msgd"), "old-msgd")
+        self.assertEqual(self.read("App/Miychat/miychat"), "old-binary", "all-or-nothing")
+        self.assertEqual(self.read("App/Miychat/version.txt"), OLD)
+
+    def test_unsafe_paths_in_a_signed_manifest_are_refused(self):
+        for bad in ("../../etc/passwd", "/etc/passwd", "App/Miychat/../../x", "App/Other/x", ".miychat/config"):
+            self.release(files={bad: "x", "App/Miychat/version.txt": NEW})
+            r = self.run_app("ota check\nota wait error\n")
+            self.assertEqual(r.returncode, 0, bad + r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "etc")))
+
+    def test_unreachable_server_is_an_error_not_a_crash(self):
+        self.srv.shutdown(); self.srv.server_close()
+        r = self.run_app("ota check\nota wait error\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_update_screen_flow(self):
+        self.release()
+        r = self.run_app("demo\nkey y\nkey down\nkey down\nkey down\nkey down\nkey down\nkey a\nexpect screen update\nota wait available\nshot u1\n"
+                         "key a\nota wait ready\nshot u2\nkey b\nexpect screen settings\nshot settings_ready\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(self.read("App/Miychat/version.txt"), NEW)
+
+    def test_update_screen_error_and_up_to_date(self):
+        go = "demo\nkey y\nkey down\nkey down\nkey down\nkey down\nkey down\nkey a\nexpect screen update\n"
+        self.release(sign=False)
+        r = self.run_app(go + "ota wait error\nshot e1\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.release(version=OLD, files={"App/Miychat/version.txt": OLD})
+        r = self.run_app(go + "ota wait uptodate\nshot e2\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

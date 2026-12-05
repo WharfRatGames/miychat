@@ -1,5 +1,6 @@
 /* Friends list. */
 #include "app.h"
+#include "ota.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -42,7 +43,7 @@ static void draw(SDL_Surface *s) {
         gfx_box(s, 12, LIST_Y, SCR_W - 24, 120, 3, C_INK, C_PANEL, 3);
         text_draw(s, F.s20b, 36, LIST_Y + 22, "No friends yet.", C_INK);
         text_draw(s, F.s16, 36, LIST_Y + 60, "Press X to add one.", C_SUB);
-        ui_hints(s, "X|Add friend;Y|Settings;Menu|Exit"); return;
+        ui_hints(s, O.state == OTA_AVAILABLE ? "X|Add friend;Y|Settings - update!;Menu|Exit" : "X|Add friend;Y|Settings;Menu|Exit"); return;
     }
     int vis = visible_rows(); int rows = M.nf - g_top < vis ? M.nf - g_top : vis;
     const int X = 12, W = SCR_W - 24;
@@ -67,7 +68,7 @@ static void draw(SDL_Surface *s) {
     }
     if (g_top > 0) text_draw(s, F.s16b, SCR_W - 34, LIST_Y - 2, "^", C_INK);
     if (g_top + vis < M.nf) text_draw(s, F.s16b, SCR_W - 34, LIST_Y + rows * ROW_H + 8, "v", C_INK);
-    ui_hints(s, "A|Open;X|Add friend;Y|Settings;Menu|Exit");
+    ui_hints(s, O.state == OTA_AVAILABLE ? "A|Open;X|Add;Y|Settings - update!;Menu|Exit" : "A|Open;X|Add friend;Y|Settings;Menu|Exit");
 }
 
 static void event(const J *ev) { (void)ev; clamp(); }

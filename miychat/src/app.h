@@ -24,6 +24,8 @@ int app_depth(void);
 void app_dirty(void);
 int app_take_dirty(void);
 void app_quit(void);
+void app_restart(void);                             /* quit with code 42: launch.sh relaunches */
+extern int app_exit_code;
 int app_running(void);
 void app_key(int btn);
 void app_event(const J *ev);
@@ -35,7 +37,7 @@ const char *fmt_ago(long long ts, char out[32]);    /* "last seen 2h ago" */
 
 void signup_reset(void);
 void reset_open(const char *user);                  /* open the password-recovery flow */
-extern const Screen scr_login, scr_signup, scr_reset, scr_friends, scr_chat, scr_kbd, scr_quick, scr_addfriend, scr_settings, scr_logout, scr_nohelper;
+extern const Screen scr_login, scr_signup, scr_reset, scr_friends, scr_chat, scr_kbd, scr_quick, scr_addfriend, scr_settings, scr_logout, scr_update, scr_nohelper;
 
 /* on-screen keyboard (modal). cb(text, ok, ud) runs when it closes. */
 typedef struct { const char *title; const char *ok_label; char text[256]; int maxlen; int password; void (*cb)(const char *text, int ok, void *ud); void *ud; } KbdArg;
