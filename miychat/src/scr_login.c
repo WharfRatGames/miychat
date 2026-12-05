@@ -26,7 +26,11 @@ static void key(int b) {
     switch (b) {
     case B_UP: if (g_focus > 0) g_focus--; break;
     case B_DOWN: if (g_focus < 4) g_focus++; break;
-    case B_LEFT: case B_RIGHT: if (g_focus == 0) (signup_reset(), app_push(&scr_signup, NULL)); break;
+    case B_LEFT: case B_RIGHT:
+        if (g_focus == 0) { signup_reset(); app_push(&scr_signup, NULL); }
+        else if (g_focus == 3 && b == B_RIGHT) g_focus = 4;        /* Forgot password? sits to the right of Go */
+        else if (g_focus == 4 && b == B_LEFT) g_focus = 3;
+        break;
     case B_A: if (g_focus == 0) (signup_reset(), app_push(&scr_signup, NULL)); else if (g_focus == 1) edit_user(); else if (g_focus == 2) edit_pass(); else if (g_focus == 3) submit(); else reset_open(g_user); break;
     case B_X: if (g_focus == 1) edit_user(); else if (g_focus == 2) edit_pass(); break;
     case B_START: submit(); break;

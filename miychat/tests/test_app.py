@@ -148,6 +148,23 @@ shot friends_after
         self.assertEqual(self.srv.db.execute("select count(*) from messages").fetchone()[0], 2)
 
 
+class TestLoginFocus(AppBase):
+    async def test_focus_reaches_forgot_password(self):
+        rc, out, err = await self.run_app("""
+expect screen login
+key down
+key down
+shot focus_go
+key right
+shot focus_forgot
+key left
+key right
+key a
+expect screen reset
+""")
+        self.assertEqual(rc, 0, err + out)
+
+
 class FakeMailer:
     def __init__(self):
         self.sent = []

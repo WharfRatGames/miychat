@@ -1,0 +1,7 @@
+shot f1
+key down
+shot f2
+key down
+shot f3
+key down
+shot f4
