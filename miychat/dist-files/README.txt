@@ -23,7 +23,13 @@ CONTROLS
 
 SETTINGS (Y on the friends list)
   Receive messages   ON keeps the helper running in the background (pop-ups while you play)
-  Pop-ups, Vibration, Do not disturb, Recovery email, Check for updates, Log out
+  Pop-ups, Reply from games, Vibration, Do not disturb, Recovery email, Check for updates, Log out
+
+REPLYING FROM A GAME
+  When a message pops up over a RetroArch game, press L + R together within 15 seconds.
+  The game pauses and shows  A brb   B gg!   Y on my way   X cancel.  Press A, B or Y to send
+  that reply (the first three lines of your quick replies), or X to cancel. The game then resumes.
+  Turn it off with Settings > Reply from games.
 
 UPDATES
   Settings > Check for updates downloads and installs new versions over WiFi (the app

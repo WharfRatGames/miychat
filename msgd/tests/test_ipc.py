@@ -4,8 +4,11 @@ import asyncio
 import json
 import os
 import socket
+import struct
 import sys
 import tempfile
+import threading
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -72,7 +75,7 @@ class Base(unittest.IsolatedAsyncioTestCase):
         os.mkdir(self.dir)
         self.cfg = self.dir + "/config"
         with open(self.cfg, "w") as f:
-            f.write("host=127.0.0.1\nport=%d\ntls=0\nvibe=0\nforce_retroarch=1\nra_port=%d\n"
+            f.write("host=127.0.0.1\nport=%d\ntls=0\nvibe=0\nforce_retroarch=1\nreply=0\nra_port=%d\n"
                     % (self.srv.port, self.udp.getsockname()[1]))
         self.env = dict(os.environ, MIYCHAT_DIR=self.dir, MIYCHAT_SOCK=self.sock)
         self.procs, self.clients, self.apps = [], [], []
@@ -281,6 +284,165 @@ class TestRecoveryViaMsgd(Base):
         self.assertTrue(hello["has_email"])
         await a.send({"t": "set_email", "email": ""})
         self.assertFalse((await a.until("email_set"))["has_email"])
+
+
+class TestReplyFromGame(Base):
+    """L+R after a pop-up pauses the game, offers canned replies, and resumes (fake RetroArch UDP + fake buttons via a FIFO)."""
+    K = {"L": 18, "R": 20, "A": 57, "B": 29, "X": 42, "Y": 56}
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        with open(self.cfg, "a") as f:
+            f.write("reply=1\nreply_window=%d\n" % getattr(self, "window", 6))
+        self.fifo = self.tmp.name + "/ev"
+        os.mkfifo(self.fifo)
+        self.env["MIYCHAT_EVDEV"] = self.fifo
+        self.ra_log, self.ra_state, self.ra_stop, self.ev = [], b"PLAYING", False, None
+        self.udp.settimeout(0.1)
+        self.ra_thread = threading.Thread(target=self._ra, daemon=True)
+        self.ra_thread.start()
+
+    def _ra(self):
+        while not self.ra_stop:
+            try:
+                d, addr = self.udp.recvfrom(512)
+            except (socket.timeout, OSError):
+                continue
+            self.ra_log.append(d.decode())
+            if d == b"GET_STATUS":
+                self.udp.sendto(b"GET_STATUS " + self.ra_state + b" game,00000000", addr)
+
+    async def asyncTearDown(self):
+        self.ra_stop = True
+        self.ra_thread.join(2)
+        if self.ev is not None:
+            os.close(self.ev)
+        await super().asyncTearDown()
+
+    async def setup_friends(self):
+        a, _ = await self.logged_in_app()
+        al = await self.alice()
+        await al.send({"t": "friend_req", "user": "dev"})
+        await a.until("friend_req")
+        await a.send({"t": "friend_ok", "user": "alice"})
+        await self.until(al, "friend_ok")
+        a.close()
+        await asyncio.sleep(0.5)
+        return al
+
+    async def wait_ra(self, pred, timeout=5):
+        end = time.time() + timeout
+        while time.time() < end:
+            for m in self.ra_log:
+                if pred(m):
+                    return m
+            await asyncio.sleep(0.05)
+        self.fail("RetroArch never got the expected command; saw %r" % self.ra_log)
+
+    async def press(self, *keys):
+        """open the button FIFO (msgd opens its end when the pop-up arms it) and press the keys"""
+        for _ in range(100):
+            try:
+                self.ev = os.open(self.fifo, os.O_WRONLY | os.O_NONBLOCK) if self.ev is None else self.ev
+                break
+            except OSError:
+                await asyncio.sleep(0.05)
+        for k in keys:
+            os.write(self.ev, struct.pack("@llHHi", 0, 0, 1, self.K[k], 1))
+            await asyncio.sleep(0.05)
+
+    async def popup_and_chord(self, al, text="want to play?"):
+        await al.send({"t": "send", "to": "dev", "text": text})
+        await self.wait_ra(lambda m: m.startswith("SHOW_MSG alice: " + text))
+        await self.press("L", "R")
+
+    async def test_chord_pauses_sends_the_reply_and_resumes(self):
+        al = await self.setup_friends()
+        await al.send({"t": "send", "to": "dev", "text": "want to play?"})
+        hint = await self.wait_ra(lambda m: m.startswith("SHOW_MSG alice: want to play?"))
+        self.assertTrue(hint.endswith("[L+R reply]"), hint)
+        await self.press("L", "R")
+        await self.wait_ra(lambda m: m == "GET_STATUS")
+        await self.wait_ra(lambda m: m == "PAUSE_TOGGLE")
+        lst = await self.wait_ra(lambda m: m.startswith("SHOW_MSG Reply to alice:"))
+        self.assertIn("A brb", lst)
+        self.assertIn("X cancel", lst)
+        await self.press("A")
+        self.assertEqual((await self.until(al, "msg"))["text"], "brb")
+        await self.wait_ra(lambda m: m.startswith("SHOW_MSG Sent to alice:"))
+        await asyncio.sleep(0.3)
+        self.assertEqual(self.ra_log.count("PAUSE_TOGGLE"), 2, self.ra_log)       # paused, then resumed
+
+    async def test_second_choice_uses_quick_txt(self):
+        with open(self.dir + "/quick.txt", "w") as f:
+            f.write("one\ntwo\nthree\nfour\n")
+        al = await self.setup_friends()
+        await self.popup_and_chord(al)
+        await self.wait_ra(lambda m: m.startswith("SHOW_MSG Reply to alice:  A one   B two   Y three"))
+        await self.press("Y")
+        self.assertEqual((await self.until(al, "msg"))["text"], "three")
+
+    async def test_cancel_sends_nothing_and_resumes(self):
+        al = await self.setup_friends()
+        await self.popup_and_chord(al)
+        await self.wait_ra(lambda m: m.startswith("SHOW_MSG Reply to alice:"))
+        await self.press("X")
+        await self.wait_ra(lambda m: m == "SHOW_MSG Reply cancelled")
+        await asyncio.sleep(0.3)
+        self.assertEqual(self.ra_log.count("PAUSE_TOGGLE"), 2, self.ra_log)
+        end = time.time() + 1.5                          # alice must not get a message from dev
+        while time.time() < end:
+            try:
+                m = await al.recv(0.3)
+            except asyncio.TimeoutError:
+                continue
+            self.assertNotEqual(m["t"], "msg", m)
+
+    async def test_already_paused_game_is_not_toggled(self):
+        self.ra_state = b"PAUSED"
+        al = await self.setup_friends()
+        await self.popup_and_chord(al)
+        await self.wait_ra(lambda m: m.startswith("SHOW_MSG Reply to alice:"))
+        await self.press("B")
+        self.assertEqual((await self.until(al, "msg"))["text"], "gg!")
+        await asyncio.sleep(0.3)
+        self.assertNotIn("PAUSE_TOGGLE", self.ra_log)
+
+    async def test_chord_after_the_window_does_nothing(self):
+        with open(self.cfg, "a") as f:
+            f.write("reply_window=3\n")
+        al = await self.setup_friends()
+        await al.send({"t": "send", "to": "dev", "text": "late"})
+        await self.wait_ra(lambda m: m.startswith("SHOW_MSG alice: late"))
+        await asyncio.sleep(4)
+        with self.assertRaises(OSError):                 # msgd closed the button device again
+            for _ in range(20):
+                fd = os.open(self.fifo, os.O_WRONLY | os.O_NONBLOCK)
+                os.close(fd)
+                await asyncio.sleep(0.05)
+        self.assertNotIn("GET_STATUS", self.ra_log)
+
+    async def test_switched_off_means_no_hint_and_no_listening(self):
+        with open(self.cfg, "a") as f:
+            f.write("reply=0\n")
+        al = await self.setup_friends()
+        await al.send({"t": "send", "to": "dev", "text": "plain"})
+        m = await self.wait_ra(lambda m: m.startswith("SHOW_MSG alice: plain"))
+        self.assertEqual(m, "SHOW_MSG alice: plain")
+        with self.assertRaises(OSError):
+            os.open(self.fifo, os.O_WRONLY | os.O_NONBLOCK)
+
+    async def test_reply_while_offline_says_so_and_resumes(self):
+        al = await self.setup_friends()
+        await self.popup_and_chord(al)
+        await self.wait_ra(lambda m: m.startswith("SHOW_MSG Reply to alice:"))
+        for c in list(self.srv.conns.get("dev", [])):
+            c.close()
+        await asyncio.sleep(0.3)
+        await self.press("A")
+        await self.wait_ra(lambda m: m.startswith("SHOW_MSG Offline") or m.startswith("SHOW_MSG Not sent") or m.startswith("SHOW_MSG Sent"))
+        await asyncio.sleep(0.3)
+        self.assertEqual(self.ra_log.count("PAUSE_TOGGLE"), 2, self.ra_log)
 
 
 if __name__ == "__main__":

@@ -82,7 +82,7 @@ const Screen scr_addfriend = { "addfriend", a_enter, a_draw, a_key, NULL };
 
 /* ---------- settings ---------- */
 typedef struct { const char *label, *key; int def; } Tog;
-static const Tog TOGS[] = { { "Receive messages", "receive", 1 }, { "Pop-ups over games", "popups", 1 }, { "Vibration", "vibe", 1 }, { "Do not disturb", "dnd", 0 } };
+static const Tog TOGS[] = { { "Receive messages", "receive", 1 }, { "Pop-ups over games", "popups", 1 }, { "Reply from games", "reply", 1 }, { "Vibration", "vibe", 1 }, { "Do not disturb", "dnd", 0 } };
 #define NT ((int)(sizeof TOGS / sizeof *TOGS))
 static int g_ssel = 0;      /* 0..NT-1 toggles, NT email, NT+1 updates, NT+2 log out */
 static void s_email(const char *t, int ok, void *ud) { (void)ud; if (!ok) return; char e[200], line[300]; j_escape(e, sizeof e, t); snprintf(line, sizeof line, "{\"t\":\"set_email\",\"email\":\"%s\"}", e); ipc_send(line); }

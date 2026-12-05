@@ -10,6 +10,8 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/input.h>
+#include <sys/ioctl.h>
 #include <netdb.h>
 #include <poll.h>
 #include <signal.h>
@@ -59,7 +61,7 @@ static void logf_(const char *fmt, ...) {
 typedef struct {
     char user[64], token[128], host[128], path[64];
     int port, tls, popups, vibe, dnd, quiet_start, quiet_end;   /* minutes since midnight, -1 = off */
-    int vibe_gpio, vibe_active_low, ra_port, force_ra;
+    int vibe_gpio, vibe_active_low, ra_port, force_ra, reply, reply_window;
     char ra_host[64];
 } Cfg;
 
@@ -74,7 +76,7 @@ static void cfg_load(Cfg *c) {
     memset(c, 0, sizeof *c);
     strcpy(c->host, "example.invalid"); strcpy(c->path, "/miychat/ws"); strcpy(c->ra_host, "127.0.0.1");
     c->port = 443; c->tls = 1; c->popups = 1; c->vibe = 1; c->quiet_start = c->quiet_end = -1;
-    c->vibe_gpio = 48; c->vibe_active_low = 1; c->ra_port = 55355;
+    c->vibe_gpio = 48; c->vibe_active_low = 1; c->ra_port = 55355; c->reply = 1; c->reply_window = 15;
     char p[300], line[256]; cfg_path(p, sizeof p, "config");
     FILE *f = fopen(p, "r"); if (!f) return;
     while (fgets(line, sizeof line, f)) {
@@ -96,6 +98,8 @@ static void cfg_load(Cfg *c) {
         else if (!strcmp(k, "vibe_active_low")) c->vibe_active_low = atoi(v);
         else if (!strcmp(k, "ra_port")) c->ra_port = atoi(v);
         else if (!strcmp(k, "force_retroarch")) c->force_ra = atoi(v);
+        else if (!strcmp(k, "reply")) c->reply = atoi(v);
+        else if (!strcmp(k, "reply_window")) { c->reply_window = atoi(v); if (c->reply_window < 3 || c->reply_window > 120) c->reply_window = 15; }
     }
     fclose(f);
 }
@@ -408,12 +412,27 @@ static void vibrate(const Cfg *cfg) {
     gpio_write(p, on); usleep(90000); gpio_write(p, off); usleep(90000); gpio_write(p, on); usleep(90000); gpio_write(p, off);
 }
 
-static void popup_retroarch(const Cfg *cfg, const char *text) {
+static void ra_send(const Cfg *cfg, const char *cmd) {          /* one RetroArch network command (UDP) */
     int s = socket(AF_INET, SOCK_DGRAM, 0); if (s < 0) return;
     struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(cfg->ra_port) };
     inet_pton(AF_INET, cfg->ra_host, &a.sin_addr);
-    char buf[MAX_TEXT + 16]; int n = snprintf(buf, sizeof buf, "SHOW_MSG %s", text);
-    sendto(s, buf, n, 0, (struct sockaddr *)&a, sizeof a); close(s);
+    sendto(s, cmd, strlen(cmd), 0, (struct sockaddr *)&a, sizeof a); close(s);
+}
+static void popup_retroarch(const Cfg *cfg, const char *text) {
+    char buf[MAX_TEXT + 16]; snprintf(buf, sizeof buf, "SHOW_MSG %s", text); ra_send(cfg, buf);
+}
+/* GET_STATUS -> 1 playing, 0 paused, -1 no answer */
+static int ra_status(const Cfg *cfg) {
+    int s = socket(AF_INET, SOCK_DGRAM, 0); if (s < 0) return -1;
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(cfg->ra_port) };
+    inet_pton(AF_INET, cfg->ra_host, &a.sin_addr);
+    struct timeval tv = { 0, 400000 }; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    sendto(s, "GET_STATUS", 10, 0, (struct sockaddr *)&a, sizeof a);
+    char b[200]; int n = recv(s, b, sizeof b - 1, 0); close(s);
+    if (n <= 0) return -1; b[n] = 0;
+    if (strstr(b, "PAUSED")) return 0;
+    if (strstr(b, "PLAYING")) return 1;
+    return -1;
 }
 
 /* RetroArch's font is ASCII: map anything else to '?', drop control chars, shorten */
@@ -428,12 +447,114 @@ static void ra_text(char *out, size_t cap, const char *from, const char *text) {
     out[n] = 0;
 }
 
+/* ---------- reply from inside a game: press L+R after a pop-up, pick A/B/Y (X cancels) ----------
+ * ARMED for reply_window seconds after a pop-up (watching the buttons), REPLYING while the list is up. */
+#define KEY_BTN_A 57
+#define KEY_BTN_B 29
+#define KEY_BTN_X 42
+#define KEY_BTN_Y 56
+#define KEY_BTN_L 18
+#define KEY_BTN_R 20
+#define KEY_BTN_MENU 1
+typedef enum { R_IDLE, R_ARMED, R_REPLYING } RState;
+static long long mono_ms(void);
+static Conn *g_conn; static int g_authed;                      /* defined with the IPC code below */
+static RState g_rs = R_IDLE;
+static int g_evfd = -1, g_kl = 0, g_kr = 0, g_paused = 0, g_grabbed = 0;
+static long long g_rs_deadline = 0, g_rs_show = 0;
+static char g_reply_to[40];
+static Cfg g_rcfg;
+static char g_quick[3][64];
+
+static void quick_load(void) {
+    static const char *const def[3] = { "brb", "gg!", "on my way" }; int n = 0;
+    char p[300], line[200]; cfg_path(p, sizeof p, "quick.txt");
+    FILE *f = fopen(p, "r");
+    while (f && n < 3 && fgets(line, sizeof line, f)) { line[strcspn(line, "\r\n")] = 0; if (line[0]) snprintf(g_quick[n++], sizeof g_quick[0], "%s", line); }
+    if (f) fclose(f);
+    while (n < 3) { snprintf(g_quick[n], sizeof g_quick[0], "%s", def[n]); n++; }
+}
+static void reply_end(void) {                                   /* always leaves the game running and the buttons free */
+    if (g_evfd >= 0) { if (g_grabbed) ioctl(g_evfd, EVIOCGRAB, 0); close(g_evfd); }
+    g_evfd = -1; g_grabbed = 0; g_kl = g_kr = 0;
+    if (g_paused) { ra_send(&g_rcfg, "PAUSE_TOGGLE"); g_paused = 0; }
+    g_rs = R_IDLE;
+}
+static void reply_show_list(void) {
+    char who[40]; ra_text(who, sizeof who, g_reply_to, ""); who[strcspn(who, ":")] = 0;
+    char l[200], q[3][24]; for (int i = 0; i < 3; i++) { char t[64]; ra_text(t, sizeof t, "", g_quick[i]); const char *x = t[0] == ':' ? t + 1 : t; while (*x == ' ') x++; snprintf(q[i], sizeof q[i], "%.20s", x); }
+    snprintf(l, sizeof l, "Reply to %s:  A %s   B %s   Y %s   X cancel", who, q[0], q[1], q[2]);
+    popup_retroarch(&g_rcfg, l);
+}
+static void reply_arm(const Cfg *cfg, const char *from) {
+    if (!cfg->reply) return;
+    if (g_rs == R_REPLYING) return;                              /* don't change the target mid-reply */
+    if (g_rs == R_IDLE) {
+        const char *dev = getenv("MIYCHAT_EVDEV"); if (!dev) dev = "/dev/input/event0";
+        g_evfd = open(dev, O_RDONLY | O_NONBLOCK); if (g_evfd < 0) { logf_("reply: cannot open %s", dev); return; }
+        g_kl = g_kr = 0; quick_load();
+    }
+    g_rcfg = *cfg; snprintf(g_reply_to, sizeof g_reply_to, "%s", from);
+    g_rs = R_ARMED; g_rs_deadline = mono_ms() + (long long)cfg->reply_window * 1000;
+}
+static void reply_start(void) {
+    int st = ra_status(&g_rcfg);
+    if (st != 0) { ra_send(&g_rcfg, "PAUSE_TOGGLE"); g_paused = 1; }   /* playing (or unknown): pause it */
+    if (st != 1) { g_grabbed = ioctl(g_evfd, EVIOCGRAB, 1) == 0; }     /* already paused/unknown: keep the buttons away from RetroArch's menu */
+    g_rs = R_REPLYING; g_rs_deadline = mono_ms() + 20000; g_rs_show = mono_ms() + 2000;
+    reply_show_list();
+}
+static void reply_choose(int i) {
+    char t[160];
+    if (g_conn && g_authed) {
+        char et[200], eu[100], out[400]; jesc_buf(et, sizeof et, g_quick[i]); jesc_buf(eu, sizeof eu, g_reply_to);
+        snprintf(out, sizeof out, "{\"t\":\"send\",\"to\":\"%s\",\"text\":\"%s\"}", eu, et);
+        if (ws_send(g_conn, 1, out, strlen(out)) < 0) snprintf(t, sizeof t, "Not sent - connection lost");
+        else { char w[60], x[80]; ra_text(w, sizeof w, g_reply_to, ""); w[strcspn(w, ":")] = 0; ra_text(x, sizeof x, "", g_quick[i]); snprintf(t, sizeof t, "Sent to %s:%s", w, x + 1); }
+    } else snprintf(t, sizeof t, "Offline - not sent");
+    logf_("reply to %s: %s", g_reply_to, g_quick[i]);
+    reply_end(); popup_retroarch(&g_rcfg, t);
+}
+static void reply_events(void) {
+    struct input_event ev[16]; ssize_t n;
+    while (g_evfd >= 0 && (n = read(g_evfd, ev, sizeof ev)) > 0) {
+        for (size_t k = 0; g_evfd >= 0 && k < (size_t)n / sizeof ev[0]; k++) {
+            if (ev[k].type != EV_KEY) continue;
+            int code = ev[k].code, down = ev[k].value == 1, up = ev[k].value == 0;
+            if (g_rs == R_ARMED) {
+                if (code == KEY_BTN_L) g_kl = down ? 1 : up ? 0 : g_kl;
+                if (code == KEY_BTN_R) g_kr = down ? 1 : up ? 0 : g_kr;
+                if (g_kl && g_kr) { reply_start(); }
+            } else if (g_rs == R_REPLYING && down) {
+                if (code == KEY_BTN_A) reply_choose(0);
+                else if (code == KEY_BTN_B) reply_choose(1);
+                else if (code == KEY_BTN_Y) reply_choose(2);
+                else if (code == KEY_BTN_X || code == KEY_BTN_MENU) { reply_end(); popup_retroarch(&g_rcfg, "Reply cancelled"); }
+            }
+        }
+    }
+    if (n == 0 && g_evfd >= 0) reply_end();                       /* device closed under us */
+}
+static void reply_tick(void) {
+    if (g_rs == R_IDLE) return;
+    long long now = mono_ms();
+    if (g_rs == R_ARMED && now > g_rs_deadline) { reply_end(); return; }
+    if (g_rs == R_REPLYING) {
+        if (now > g_rs_deadline) { reply_end(); popup_retroarch(&g_rcfg, "Reply cancelled"); return; }
+        if (now >= g_rs_show) { g_rs_show = now + 2000; reply_show_list(); }
+    }
+}
+
 /* apps_n() is defined with the IPC code below */
 static int apps_n(void);
 static void notify(const Cfg *cfg, const char *from, const char *text) {
     if (apps_n() > 0) return;                                  /* the app is open: no pop-up or buzz */
     if (cfg->dnd || in_quiet_hours(cfg)) return;
-    if (cfg->popups && retroarch_running(cfg)) { char t[160]; ra_text(t, sizeof t, from, text); popup_retroarch(cfg, t); }
+    if (cfg->popups && retroarch_running(cfg)) {
+        char t[160]; ra_text(t, sizeof t, from, text);
+        if (cfg->reply) strncat(t, "  [L+R reply]", sizeof t - strlen(t) - 1);
+        popup_retroarch(cfg, t); reply_arm(cfg, from);
+    }
     if (cfg->vibe) vibrate(cfg);
 }
 
@@ -600,19 +721,23 @@ static void app_read(App *a) {
 
 /* wait up to ms for the server socket (wsfd, may be -1) or any app activity */
 static void ipc_poll(int ms, int wsfd, int *ws_ready) {
-    struct pollfd p[2 + MAX_APPS]; int map[2 + MAX_APPS], n = 0;
+    struct pollfd p[3 + MAX_APPS]; int map[3 + MAX_APPS], n = 0;
+    if (g_rs != R_IDLE && ms > 100) ms = 100;                       /* stay responsive while a reply is possible */
+    if (g_evfd >= 0) { p[n].fd = g_evfd; p[n].events = POLLIN; p[n].revents = 0; map[n++] = -3; }
     if (wsfd >= 0) { p[n].fd = wsfd; p[n].events = POLLIN; p[n].revents = 0; map[n++] = -2; }
     if (g_listen >= 0) { p[n].fd = g_listen; p[n].events = POLLIN; p[n].revents = 0; map[n++] = -1; }
     for (int i = 0; i < MAX_APPS; i++) if (g_apps[i].fd >= 0) { p[n].fd = g_apps[i].fd; p[n].events = POLLIN; p[n].revents = 0; map[n++] = i; }
     if (ws_ready) *ws_ready = 0;
     if (n == 0) { usleep(ms * 1000); return; }
-    if (poll(p, n, ms) <= 0) return;
+    if (poll(p, n, ms) <= 0) { reply_tick(); return; }
     for (int k = 0; k < n; k++) {
         if (!p[k].revents) continue;
-        if (map[k] == -2) { if (ws_ready) *ws_ready = 1; }
+        if (map[k] == -3) reply_events();
+        else if (map[k] == -2) { if (ws_ready) *ws_ready = 1; }
         else if (map[k] == -1) ipc_accept();
         else app_read(&g_apps[map[k]]);
     }
+    reply_tick();
 }
 
 /* serve the app for up to ms (no server session); returns 1 early if the login changed */
@@ -723,6 +848,7 @@ int main(int argc, char **argv) {
         ipc_idle(backoff * 1000);
         backoff = backoff * 2 > 120 ? 120 : backoff * 2;
     }
+    reply_end();
     unlink(g_sock);
     logf_("msgd stopping");
     return 0;
