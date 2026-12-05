@@ -90,7 +90,7 @@
     background:linear-gradient(var(--glass2),var(--glass));border:2px solid #fff;box-shadow:0 4px 10px rgba(0,70,120,.3)}
 
 /* ===== retro / pixel overrides ===== */
-*{border-radius:0!important;text-shadow:none!important;-webkit-font-smoothing:none;font-smooth:never}
+*{font-variant-ligatures:none!important;font-feature-settings:"liga" 0,"clig" 0,"calt" 0!important;border-radius:0!important;text-shadow:none!important;-webkit-font-smoothing:none;font-smooth:never}
 body{font-family:"Pixelify",monospace}
 .bezel{background:#15181f;border:4px solid #000;box-shadow:inset 0 0 0 4px #2b303b}
 .screen{font-size:20px;line-height:1.15;color:#10223a;image-rendering:pixelated;
@@ -313,6 +313,48 @@ body{font-family:"Pixelify",monospace}
     <span class="btn sel">Retry</span><span class="btn">Exit</span>
   </div>
   <div class="hints"><span><b>A</b>Select</span><span><b>B</b>Exit</span></div>
+</div></div></figure>
+
+<figure><figcaption>17. Send menu (X in a chat)</figcaption><div class="bezel"><div class="screen">
+  <div class="title">● Finkleroy <small>playing Mario Tennis</small></div>
+  <div class="body"><div class="bub them">got your Zelda save yet?<small>9:44 PM</small></div><div class="bub me">no, send it!<small>9:45 PM ✓✓</small></div><div class="list" style="position:absolute;left:150px;right:150px;bottom:48px"><div class="row"><div class="grow"><div class="name">Type a message</div><div class="sub"></div></div></div><div class="row"><div class="grow"><div class="name">Quick replies</div><div class="sub"></div></div></div><div class="row sel"><div class="grow"><div class="name">Send a file…</div><div class="sub">saves, states, ROMs</div></div></div><div class="row"><div class="grow"><div class="name">Emotes</div><div class="sub"></div></div></div></div></div>
+  <div class="hints"><span><b>A</b>Choose</span><span><b>B</b>Cancel</span></div>
+</div></div></figure>
+
+<figure><figcaption>18. Pick what to send</figcaption><div class="bezel"><div class="screen">
+  <div class="title">Send a file → Finkleroy <small>step 1 of 2</small></div>
+  <div class="body"><div class="list"><div class="row sel"><div class="grow"><div class="name">Save games</div><div class="sub">Saves/ - 14 files</div></div></div><div class="row"><div class="grow"><div class="name">Save states</div><div class="sub">States/ - 9 files</div></div></div><div class="row"><div class="grow"><div class="name">ROMs</div><div class="sub">Roms/ - 212 files</div></div></div><div class="row"><div class="grow"><div class="name">Other files</div><div class="sub">anything else on the card</div></div></div></div><div class="lbl" style="margin-top:12px">Files go straight to your friend's Miyoo. Max 64 MB.</div></div>
+  <div class="hints"><span><b>A</b>Open</span><span><b>B</b>Back</span></div>
+</div></div></figure>
+
+<figure><figcaption>19. Pick a file</figcaption><div class="bezel"><div class="screen">
+  <div class="title">Save games <small>GBA</small></div>
+  <div class="body"><div class="list"><div class="row sel"><div class="grow"><div class="name">Zelda - Minish Cap.srm</div><div class="sub">32 KB - today 8:12 PM</div></div></div><div class="row"><div class="grow"><div class="name">Pokemon Emerald.srm</div><div class="sub">128 KB - yesterday</div></div></div><div class="row"><div class="grow"><div class="name">Advance Wars.srm</div><div class="sub">64 KB - Dec 1</div></div></div><div class="row"><div class="grow"><div class="name">Metroid Fusion.srm</div><div class="sub">128 KB - Nov 28</div></div></div></div></div>
+  <div class="hints"><span><b>A</b>Send</span><span><b>B</b>Back</span></div>
+</div></div></figure>
+
+<figure><figcaption>20. Incoming file in the chat</figcaption><div class="bezel"><div class="screen">
+  <div class="title">● Finkleroy <small>online</small></div>
+  <div class="body"><div class="bub them">sending my save<small>9:46 PM</small></div><div class="bub them" style="border-width:3px"><b>▣ Zelda - Minish Cap.srm</b><br><span style="font-size:15px">32 KB - GBA save game</span><div style="margin-top:6px"><span class="btn sel" style="margin:0 6px 0 0;padding:2px 14px">Accept</span><span class="btn" style="margin:0;padding:2px 14px">Decline</span></div><small>9:46 PM</small></div></div>
+  <div class="hints"><span><b>A</b>Accept</span><span><b>X</b>Decline</span><span><b>B</b>Back</span></div>
+</div></div></figure>
+
+<figure><figcaption>21. Where to put it</figcaption><div class="bezel"><div class="screen">
+  <div class="title">Save file received <small>from Finkleroy</small></div>
+  <div class="body"><div class="list"><div class="row"><div class="grow"><div class="name">Zelda - Minish Cap.srm</div><div class="sub">32 KB - verified, nothing else changed</div></div></div></div><div class="lbl" style="margin:12px 4px 6px">Will be saved to:</div><div class="list"><div class="row sel"><div class="grow"><div class="name">Saves/CurrentProfile/saves/gpSP/</div><div class="sub">a file with this name already exists</div></div></div></div><div style="text-align:center;margin-top:10px"><span class="btn sel">Keep both</span><span class="btn">Replace mine</span><span class="btn">Cancel</span></div></div>
+  <div class="hints"><span><b>A</b>Choose</span><span><b>B</b>Cancel</span></div>
+</div></div></figure>
+
+<figure><figcaption>22. Transferring (direct connection)</figcaption><div class="bezel"><div class="screen">
+  <div class="title">Receiving <small>from Finkleroy</small></div>
+  <div class="body"><div style="text-align:center"><div style="margin-top:56px;font-size:22px;font-weight:700;text-shadow:0 1px 0 #fff">Zelda - Minish Cap.srm</div><div class="lbl" style="margin:8px 0 22px;font-size:16px">Direct connection - 180 KB/s</div><div style="margin:0 40px;height:26px;border-radius:13px;border:2px solid #fff;background:rgba(255,255,255,.7);box-shadow:inset 0 2px 4px rgba(0,70,120,.3);overflow:hidden"><div style="width:62%;height:100%;background:linear-gradient(#b4f06a,#3fb83a 50%,#2a9a2f 51%,#58cf48)"></div></div><div class="lbl" style="margin-top:8px;text-align:center">62%  -  20 KB of 32 KB</div></div></div>
+  <div class="hints"><span><b>B</b>Cancel</span></div>
+</div></div></figure>
+
+<figure><figcaption>23. Couldn't connect directly</figcaption><div class="bezel"><div class="screen">
+  <div class="title">Send failed <small>to Finkleroy</small></div>
+  <div class="body"><div style="text-align:center"><div style="margin-top:44px;font-size:22px;font-weight:700;color:#c4302a;text-shadow:0 1px 0 #fff">Couldn't connect directly</div><div class="lbl" style="margin:10px 30px 20px;font-size:16px">One of your Wi-Fi networks blocks direct transfers. Send through the Miychat server instead? (Files up to 8 MB.)</div><span class="btn sel">Use server</span><span class="btn">Cancel</span></div></div>
+  <div class="hints"><span><b>A</b>Select</span><span><b>B</b>Cancel</span></div>
 </div></div></figure>
 
 </div>

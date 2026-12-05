@@ -17,7 +17,7 @@ s = s.replace("(Nunito, Frutiger Aero)", "(pixel / retro variant)").replace("Sta
 INK = "#10223a"
 retro = """
 /* ===== retro / pixel overrides ===== */
-*{border-radius:0!important;text-shadow:none!important;-webkit-font-smoothing:none;font-smooth:never}
+*{font-variant-ligatures:none!important;font-feature-settings:"liga" 0,"clig" 0,"calt" 0!important;border-radius:0!important;text-shadow:none!important;-webkit-font-smoothing:none;font-smooth:never}
 body{font-family:"Pixelify",monospace}
 .bezel{background:#15181f;border:4px solid #000;box-shadow:inset 0 0 0 4px #2b303b}
 .screen{font-size:20px;line-height:1.15;color:%(ink)s;image-rendering:pixelated;
