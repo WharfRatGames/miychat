@@ -1,7 +1,7 @@
 /* Miychat app.
  *   miychat                           run on the device (talks to msgd over /tmp/msgd.sock)
  *   miychat --script FILE --out DIR   headless test: replay buttons/text, save screenshots (SDL_VIDEODRIVER=dummy)
- * Script lines:  demo | key NAME | text STR | wait MS | shot NAME */
+ * Script lines:  demo | key NAME | text STR | event JSON | wait MS | shot NAME */
 #include "app.h"
 #include "ipc.h"
 #include "ota.h"
@@ -61,12 +61,13 @@ static int run_script(const char *file, const char *outdir) {
         else if (!strcmp(line, "key")) { int b = name_key(arg ? arg : ""); if (!b) { fprintf(stderr, "bad key '%s'\n", arg ? arg : ""); rc = 1; } else app_key(b); }
         else if (!strcmp(line, "text")) kbd_inject(arg ? arg : "");
         else if (!strcmp(line, "textfile")) { char fl[500], buf[200] = ""; snprintf(fl, sizeof fl, "%s/../%s", outdir, arg ? arg : ""); FILE *g = fopen(fl, "r"); if (g) { if (fgets(buf, sizeof buf, g)) {} fclose(g); } buf[strcspn(buf, "\r\n")] = 0; kbd_inject(buf); }
+        else if (!strcmp(line, "event")) { J *ev = j_parse(arg ? arg : ""); if (ev) { app_event(ev); j_free(ev); } else { fprintf(stderr, "bad event json\n"); rc = 1; } }   /* feed a frame as if msgd sent it */
         else if (!strcmp(line, "wait")) { int ms = arg ? atoi(arg) : 100; for (int t = 0; t < ms; t += 20) { pump_ipc(); SDL_Delay(20); } }
         else if (!strcmp(line, "sync")) {                 /* wait until the test creates OUTDIR/NAME (max 15 s) */
             char fl[500]; snprintf(fl, sizeof fl, "%s/%s", outdir, arg ? arg : "sync"); int ok = 0;
             for (int t = 0; t < 15000 && !ok; t += 20) { pump_ipc(); SDL_Delay(20); FILE *g = fopen(fl, "r"); if (g) { fclose(g); ok = 1; } }
             if (!ok) { fprintf(stderr, "sync '%s' timed out\n", arg ? arg : ""); rc = 1; }
-        } else if (!strcmp(line, "expect")) {             /* expect screen NAME | nf N | msg USER TEXT | conn STATE */
+        } else if (!strcmp(line, "expect")) {             /* expect screen NAME | nf N | msg USER TEXT | conn STATE | xfer STATE */
             char what[32] = "", a1[200] = "", a2[300] = ""; int okx = 0;
             sscanf(arg ? arg : "", "%31s %199s %299[^\n]", what, a1, a2);
             for (int t = 0; t < 4000 && !okx; t += 20) {      /* give async updates a moment to arrive */
@@ -74,6 +75,10 @@ static int run_script(const char *file, const char *outdir) {
                 if (!strcmp(what, "screen")) okx = app_top() && !strcmp(app_top()->name, a1);
                 else if (!strcmp(what, "nf")) okx = M.nf == atoi(a1);
                 else if (!strcmp(what, "conn")) okx = !strcmp(M.state, a1);
+                else if (!strcmp(what, "xfer")) {           /* expect xfer hash|wait|offer|active|p2pfail|done|failed|declined|cancelled */
+                    static const char *const xn[] = { "hash", "wait", "offer", "active", "p2pfail", "done", "failed", "declined", "cancelled" };
+                    for (int i = 0; i < M.nx; i++) if (!strcmp(xn[M.x[i].st], a1)) okx = 1;
+                }
                 else if (!strcmp(what, "msg")) { Conv *c = model_conv(a1); for (int i = 0; i < c->n; i++) if (!strcmp(c->msgs[i].text, a2)) okx = 1; }
                 if (!okx) SDL_Delay(20);
             }

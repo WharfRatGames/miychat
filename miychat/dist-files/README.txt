@@ -17,7 +17,7 @@ FIRST RUN
   - Your login is saved on the card, so you only type it once.
 
 CONTROLS
-  D-pad move   A select/open   B back   X compose / add friend   Y quick replies / settings
+  D-pad move   A select/open   B back   X send (message, quick reply or file) / add friend   Y quick replies / settings
   L / R switch friend in a chat   Start confirm   Menu exit
   On the keyboard: A types, B deletes, X space, Y shift, Start sends.
 
@@ -30,6 +30,14 @@ REPLYING FROM A GAME
   The game pauses and shows  A brb   B gg!   Y on my way   X cancel.  Press A, B or Y to send
   that reply (the first three lines of your quick replies), or X to cancel. The game then resumes.
   Turn it off with Settings > Reply from games.
+
+SENDING FILES
+  In a chat press X > Send a file... and pick a save, a save state, a ROM or any other file.
+  Your friend gets an offer in the chat and must press A (Accept) before anything is sent. They choose
+  the folder (a sensible one is suggested), and if the name already exists they pick Keep both / Replace.
+  Files go straight from Miyoo to Miyoo with no size limit. If a direct connection is not possible you
+  are asked before the Miychat server is used instead (up to 128 MB).
+  Only the SD card is used: the App, miyoo, RetroArch and Emu folders and hidden folders are never offered.
 
 UPDATES
   Settings > Check for updates downloads and installs new versions over WiFi (the app

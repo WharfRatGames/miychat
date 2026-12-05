@@ -3,6 +3,7 @@ shot friends
 key a
 shot chat
 key x
+key a
 text rematch after this level? almost at the boss
 shot keyboard
 key menu

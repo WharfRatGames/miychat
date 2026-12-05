@@ -54,6 +54,68 @@ static void apply_msg_row(Conv *c, const J *r, const char *me) {
     conv_add(c, &m);
 }
 
+/* ---------- file transfers ---------- */
+Xfer *model_xfer(const char *xid) { if (!xid || !*xid) return NULL; for (int i = 0; i < M.nx; i++) if (!strcmp(M.x[i].xid, xid)) return &M.x[i]; return NULL; }
+Xfer *model_xfer_cid(int cid) { if (!cid) return NULL; for (int i = M.nx - 1; i >= 0; i--) if (M.x[i].out && M.x[i].cid == cid) return &M.x[i]; return NULL; }
+Xfer *model_xfer_pending(const char *peer) { for (int i = 0; i < M.nx; i++) if (!M.x[i].out && M.x[i].st == XS_OFFER && !strcmp(M.x[i].peer, peer)) return &M.x[i]; return NULL; }
+Xfer *model_xfer_live(const char *peer) {
+    for (int i = M.nx - 1; i >= 0; i--) { Xfer *x = &M.x[i]; if (strcmp(x->peer, peer)) continue; if (x->st <= XS_P2PFAIL) return x; }
+    return NULL;
+}
+static Xfer *xfer_new(void) {
+    if (M.nx == MAX_X) {                                  /* drop the oldest finished one (else the oldest) */
+        int k = 0; for (int i = 0; i < M.nx; i++) if (M.x[i].st > XS_P2PFAIL) { k = i; break; }
+        memmove(&M.x[k], &M.x[k + 1], (size_t)(M.nx - k - 1) * sizeof(Xfer)); M.nx--;
+    }
+    Xfer *x = &M.x[M.nx++]; memset(x, 0, sizeof *x); return x;
+}
+static Xfer *xfer_for(const J *ev) {                       /* the transfer an event is about */
+    Xfer *x = model_xfer(j_str(ev, "xid", ""));
+    if (!x && !strcmp(j_str(ev, "dir", "out"), "out")) x = model_xfer_cid((int)j_int(ev, "cid", 0));
+    return x;
+}
+static int apply_file(const char *t, const J *ev) {
+    Xfer *x;
+    if (!strcmp(t, "file_queued")) {
+        x = xfer_new(); x->out = 1; x->st = XS_HASH; x->cid = (int)j_int(ev, "cid", 0); x->size = j_int(ev, "size", 0);
+        snprintf(x->name, sizeof x->name, "%s", j_str(ev, "name", "")); snprintf(x->peer, sizeof x->peer, "%s", j_str(ev, "to", "")); x->t0 = time(NULL);
+    } else if (!strcmp(t, "file_offered")) {
+        x = model_xfer_cid((int)j_int(ev, "cid", 0)); if (!x) return 0;
+        snprintf(x->xid, sizeof x->xid, "%s", j_str(ev, "xid", "")); x->relay_ok = j_bool(ev, "relay_ok", 0); x->st = XS_WAIT;
+    } else if (!strcmp(t, "file_offer")) {
+        const char *id = j_str(ev, "xid", ""); if (model_xfer(id)) return 0;       /* msgd resends offers when the app attaches */
+        x = xfer_new(); snprintf(x->xid, sizeof x->xid, "%s", id); snprintf(x->peer, sizeof x->peer, "%s", j_str(ev, "from", ""));
+        snprintf(x->name, sizeof x->name, "%s", j_str(ev, "name", "")); x->size = j_int(ev, "size", 0); x->st = XS_OFFER; x->t0 = time(NULL);
+        Friend *f = model_friend(x->peer); if (f) { f->unread++; char pv[64]; snprintf(pv, sizeof pv, "sent you a file: %s", x->name); set_preview(f, pv, time(NULL), 0); }
+    } else if (!(x = xfer_for(ev))) return 0;
+    else if (!strcmp(t, "file_accepted")) { x->st = XS_ACTIVE; x->t0 = time(NULL); }
+    else if (!strcmp(t, "file_declined")) x->st = XS_DECLINED;
+    else if (!strcmp(t, "file_cancelled")) x->st = XS_CANCELLED;
+    else if (!strcmp(t, "file_p2p_failed")) { x->st = XS_P2PFAIL; x->relay_ok = j_bool(ev, "relay_ok", 0); }
+    else if (!strcmp(t, "file_progress")) {
+        long long now = time(NULL), d = j_int(ev, "done", 0);
+        if (x->st != XS_ACTIVE) { x->st = XS_ACTIVE; x->t0 = now; x->t_last = now; x->b_last = d; }
+        if (now > x->t_last) { double r = (double)(d - x->b_last) / (double)(now - x->t_last); x->rate = x->rate > 0 ? x->rate * 0.5 + r * 0.5 : r; x->t_last = now; x->b_last = d; }
+        x->done = d; if (j_int(ev, "total", 0)) x->size = j_int(ev, "total", 0); snprintf(x->mode, sizeof x->mode, "%s", j_str(ev, "mode", ""));
+    } else if (!strcmp(t, "file_done")) {
+        x->st = XS_DONE; x->done = x->size; if (j_str(ev, "path", "")[0]) snprintf(x->path, sizeof x->path, "%s", j_str(ev, "path", "")); if (j_str(ev, "mode", "")[0]) snprintf(x->mode, sizeof x->mode, "%s", j_str(ev, "mode", ""));
+    } else if (!strcmp(t, "file_failed")) { x->st = XS_FAILED; snprintf(x->reason, sizeof x->reason, "%s", j_str(ev, "reason", "")); }
+    else return 0;
+    if (x->st >= XS_DONE) x->t_last = time(NULL);          /* when it finished (the chat card fades after a minute) */
+    return 1;
+}
+
+int model_file_send(const char *to, const char *path) {
+    static int cid = 1000; char ep[500], line[700]; j_escape(ep, sizeof ep, path);
+    snprintf(line, sizeof line, "{\"t\":\"file_send\",\"to\":\"%s\",\"path\":\"%s\",\"cid\":%d}", to, ep, ++cid); ipc_send(line); return cid;
+}
+void model_file_accept(Xfer *x, const char *dir, int mode) {
+    char ed[500], line[700]; j_escape(ed, sizeof ed, dir);
+    snprintf(line, sizeof line, "{\"t\":\"file_accept\",\"xid\":\"%s\",\"dir\":\"%s\",\"mode\":%d}", x->xid, ed, mode); ipc_send(line);
+    x->st = XS_ACTIVE; x->t0 = time(NULL); x->done = 0; M.seq++;
+}
+void model_file_simple(const char *t, const Xfer *x) { char line[120]; snprintf(line, sizeof line, "{\"t\":\"%s\",\"xid\":\"%s\"}", t, x->xid); ipc_send(line); }
+
 int model_apply(const J *ev) {
     const char *t = j_str(ev, "t", "");
     if (!strcmp(t, "status")) {
@@ -61,6 +123,7 @@ int model_apply(const J *ev) {
         M.msgd_up = 1; if (strcmp(M.state, "not_logged_in")) M.busy = 0;
     } else if (!strcmp(t, "auth_ok")) { snprintf(M.user, sizeof M.user, "%s", j_str(ev, "user", M.user)); M.busy = 0; }
     else if (!strcmp(t, "hello") || !strcmp(t, "friends")) { apply_roster(ev); if (!strcmp(t, "hello")) M.has_email = j_bool(ev, "has_email", 0); }
+    else if (!strncmp(t, "file_", 5)) { if (!apply_file(t, ev)) return 0; }
     else if (!strcmp(t, "email_set")) M.has_email = j_bool(ev, "has_email", 0);
     else if (!strcmp(t, "presence")) {
         Friend *f = model_friend(j_str(ev, "user", ""));

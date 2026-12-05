@@ -11,6 +11,11 @@ typedef struct { char user[20], display[24], playing[64]; int online, unread; lo
 typedef struct { long long id; char from[20], text[256]; long long ts; int mine, state, cid; } Msg;   /* state: 0 sending, 1 sent, 2 delivered, 3 read */
 typedef struct { char with[20]; Msg msgs[MAX_MSGS]; int n; int loaded; } Conv;
 
+/* a file transfer as the app sees it (msgd does the work; these are its events) */
+enum { XS_HASH, XS_WAIT, XS_OFFER, XS_ACTIVE, XS_P2PFAIL, XS_DONE, XS_FAILED, XS_DECLINED, XS_CANCELLED };
+typedef struct { char xid[24], peer[20], name[112], reason[28], path[400], mode[8]; int out, st, cid, relay_ok; long long size, done; long long t0, t_last, b_last; double rate; } Xfer;
+#define MAX_X 12
+
 typedef struct {
     char state[16], user[24];                       /* msgd status: not_logged_in connecting connected offline banned */
     int msgd_up;                                    /* are we talking to msgd at all */
@@ -21,6 +26,7 @@ typedef struct {
     int has_email;                                  /* account has a recovery email on the server */
     char notice[80];                                /* one-shot message for the login screen (e.g. password changed) */
     int busy;                                       /* a login/signup request is in flight */
+    Xfer x[MAX_X]; int nx;                          /* recent transfers, newest last */
     long long seq;                                  /* bumps on any change (drives redraws) */
 } Model;
 extern Model M;
@@ -32,5 +38,12 @@ Conv *model_conv(const char *user);                 /* creates on demand */
 int model_online_count(void);
 void model_send_text(const char *to, const char *text);
 void model_open_chat(const char *user);             /* requests history, marks read */
+Xfer *model_xfer(const char *xid);                  /* by id, or NULL */
+Xfer *model_xfer_cid(int cid);                      /* an outgoing one by the cid we sent it with */
+Xfer *model_xfer_pending(const char *peer);         /* an incoming offer waiting for an answer, or NULL */
+Xfer *model_xfer_live(const char *peer);            /* newest transfer with that friend that is not finished, or NULL */
+int model_file_send(const char *to, const char *path);
+void model_file_accept(Xfer *x, const char *dir, int mode);
+void model_file_simple(const char *t, const Xfer *x);   /* file_decline / file_cancel / file_use_relay */
 void model_login(const char *kind, const char *user, const char *pass);
 #endif

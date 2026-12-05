@@ -3,7 +3,7 @@
 #include <string.h>
 #include <time.h>
 
-#define MAXDEPTH 8
+#define MAXDEPTH 12
 static struct { const Screen *s; void *arg; } g_stack[MAXDEPTH]; static int g_depth = 0, g_dirty = 1, g_run = 1;
 
 void app_dirty(void) { g_dirty = 1; }

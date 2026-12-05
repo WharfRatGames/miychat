@@ -3,18 +3,30 @@
 #include "ipc.h"
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 static char g_user[20];
 static int g_scroll = 0;                                   /* pixels scrolled up from the newest message */
 #define AREA_TOP (TITLE_H + 8)
-#define AREA_BOT (SCR_H - HINTS_H - 8)
+#define CARD_H 66
 #define MAXW 400
 
 static void open_user(const char *u) { snprintf(g_user, sizeof g_user, "%s", u); g_scroll = 0; model_open_chat(g_user); app_dirty(); }
 static void enter(void *arg) { if (arg) open_user((const char *)arg); }
 
 static void sent_cb(const char *t, int ok, void *ud) { (void)ud; if (ok && t[0]) { model_send_text(g_user, t); g_scroll = 0; } }
-static void compose(void) { char title[40]; snprintf(title, sizeof title, "To: %.20s", g_user); KbdArg a = { title, "Send", "", 200, 0, sent_cb, NULL }; a.title = strdup(title); kbd_open(&a); }
+void chat_compose(void);
+static void compose(void) { chat_compose(); }
+void chat_compose(void) { char title[40]; snprintf(title, sizeof title, "To: %.20s", g_user); KbdArg a = { title, "Send", "", 200, 0, sent_cb, NULL }; a.title = strdup(title); kbd_open(&a); }
+
+/* a file card docked under the messages: an offer waiting for an answer, a transfer in progress, or one that just finished (mockup 20) */
+static const Xfer *card(void) {
+    const Xfer *x = model_xfer_pending(g_user); if (x) return x;
+    x = model_xfer_live(g_user); if (x) return x;
+    for (int i = M.nx - 1; i >= 0; i--) if (!strcmp(M.x[i].peer, g_user) && M.x[i].st >= XS_DONE) return time(NULL) - M.x[i].t_last < 60 ? &M.x[i] : NULL;
+    return NULL;
+}
+static int area_bot(void) { return SCR_H - HINTS_H - 8 - (card() ? CARD_H + 6 : 0); }
 
 static void step_friend(int d) {
     int i = -1; for (int k = 0; k < M.nf; k++) if (!strcmp(M.f[k].user, g_user)) i = k;
@@ -26,7 +38,9 @@ static void key(int b) {
     switch (b) {
     case B_UP: g_scroll += 48; break;
     case B_DOWN: g_scroll -= 48; if (g_scroll < 0) g_scroll = 0; break;
-    case B_X: case B_A: compose(); break;
+    case B_A: { Xfer *p = model_xfer_pending(g_user), *l = model_xfer_live(g_user);
+        if (p) dest_start(p->xid); else if (l) files_open_xfer(l->xid, l->out ? l->cid : 0); else compose(); break; }
+    case B_X: { Xfer *p = model_xfer_pending(g_user); if (p) { model_file_simple("file_decline", p); p->st = XS_DECLINED; } else app_push(&scr_sendmenu, g_user); break; }
     case B_Y: app_push(&scr_quick, g_user); break;
     case B_L: step_friend(-1); break;
     case B_R: step_friend(1); break;
@@ -54,12 +68,12 @@ static void draw(SDL_Surface *s) {
 
     int total = 0; static Lay L[MAX_MSGS];
     for (int i = 0; i < c->n; i++) { layout(&c->msgs[i], &L[i]); total += L[i].h + 12; }
-    int vis = AREA_BOT - AREA_TOP; int maxs = total > vis ? total - vis : 0; if (g_scroll > maxs) g_scroll = maxs; if (g_scroll < 0) g_scroll = 0;
+    int vis = area_bot() - AREA_TOP; int maxs = total > vis ? total - vis : 0; if (g_scroll > maxs) g_scroll = maxs; if (g_scroll < 0) g_scroll = 0;
     SDL_Rect clip = { 0, AREA_TOP, SCR_W, vis }; SDL_SetClipRect(s, &clip);
-    int bottom = AREA_BOT + g_scroll;
+    int bottom = area_bot() + g_scroll;
     for (int i = c->n - 1; i >= 0; i--) {
         const Msg *m = &c->msgs[i]; int y = bottom - L[i].h;
-        if (y + L[i].h > AREA_TOP && y < AREA_BOT) {
+        if (y + L[i].h > AREA_TOP && y < area_bot()) {
             int bw = L[i].bw, bx = m->mine ? SCR_W - 15 - bw : 12;
             gfx_box(s, bx, y, bw, L[i].h, 3, C_INK, m->mine ? C_BLUE : C_WHITE, 3);
             uint32_t fg = m->mine ? C_WHITE : C_INK, sub = m->mine ? 0xd8f0ff : C_SUB;
@@ -77,8 +91,25 @@ static void draw(SDL_Surface *s) {
     }
     SDL_SetClipRect(s, NULL);
     if (!c->n) text_draw(s, F.s20, 40, AREA_TOP + 80, c->loaded ? "No messages yet. Press X to say hi!" : "Loading…", C_INK);
-    if (g_scroll > 0) text_draw(s, F.s16b, SCR_W - 90, AREA_BOT - 18, "v newer", C_INK);
-    ui_hints(s, "X|Compose;Y|Quick;L|;R|Switch;B|Back");
+    if (g_scroll > 0) text_draw(s, F.s16b, SCR_W - 90, area_bot() - 18, "v newer", C_INK);
+    const Xfer *cx = card();
+    if (cx) {
+        int cy = SCR_H - HINTS_H - 8 - CARD_H; char name[140], l2[140], z[24]; fmt_size(cx->size, z, sizeof z);
+        gfx_box(s, 12, cy, SCR_W - 24, CARD_H, 3, C_INK, C_PANEL, 3); ui_fit(F.s20b, cx->name, SCR_W - 80, name, sizeof name);
+        text_draw(s, F.s20b, 24, cy + 6, name, C_INK);
+        if (cx->st == XS_OFFER) snprintf(l2, sizeof l2, "%s - wants to send you a file", z);
+        else if (cx->st == XS_HASH) snprintf(l2, sizeof l2, "Getting ready...");
+        else if (cx->st == XS_WAIT) snprintf(l2, sizeof l2, "Waiting for %s to accept...", cx->peer);
+        else if (cx->st <= XS_P2PFAIL) snprintf(l2, sizeof l2, cx->st == XS_P2PFAIL ? "Couldn't connect directly - press A" : "%s %d%%", cx->out ? "Sending" : "Receiving", cx->size ? (int)(cx->done * 100 / cx->size) : 0);
+        else if (cx->st == XS_DONE) snprintf(l2, sizeof l2, cx->out ? "Sent!" : "Saved!");
+        else if (cx->st == XS_DECLINED) snprintf(l2, sizeof l2, "Declined");
+        else if (cx->st == XS_CANCELLED) snprintf(l2, sizeof l2, "Cancelled");
+        else snprintf(l2, sizeof l2, "Didn't work");
+        text_draw(s, F.s16, 24, cy + 34, l2, C_SUB);
+        if (cx->st == XS_ACTIVE && cx->size) bar(s, SCR_W - 190, cy + 40, 160, 14, cx->done, cx->size);
+        ui_hints(s, cx->st == XS_OFFER ? "A|Accept;X|Decline;B|Back" : cx->st <= XS_P2PFAIL ? "A|Details;X|Send;B|Back" : "X|Send;Y|Quick;B|Back"); return;
+    }
+    ui_hints(s, "X|Send;Y|Quick;L|;R|Switch;B|Back");
 }
 
 static void event(const J *ev) {

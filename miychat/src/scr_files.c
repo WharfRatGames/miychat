@@ -1,0 +1,457 @@
+/* File sharing screens: send menu, category, file/folder browser, "where to put it", name clash, progress.
+ * msgd does the transfers; these screens only drive it (see model.c for the events). Layouts: mockups 17-27. */
+#include "app.h"
+#include "ipc.h"
+#include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+/* ---------- helpers ---------- */
+static const char *sd_root(void) { const char *r = getenv("MIYCHAT_ROOT"); return r && *r ? r : "/mnt/SDCARD"; }
+
+void fmt_size(long long n, char *o, int cap) {
+    if (n < 1024) snprintf(o, cap, "%lld B", n);
+    else if (n < 1024 * 1024) snprintf(o, cap, "%lld KB", (n + 512) / 1024);
+    else if (n < 10LL * 1024 * 1024) snprintf(o, cap, "%.1f MB", (double)n / 1048576.0);
+    else if (n < 1024LL * 1024 * 1024) snprintf(o, cap, "%lld MB", (n + 524288) / 1048576);
+    else snprintf(o, cap, "%.1f GB", (double)n / 1073741824.0);
+}
+static void fmt_when(time_t t, char *o, int cap) {
+    struct tm a, b; time_t now = time(NULL); localtime_r(&t, &a); localtime_r(&now, &b); char clk[16]; fmt_clock(t, clk);
+    if (a.tm_year == b.tm_year && a.tm_yday == b.tm_yday) snprintf(o, cap, "today %s", clk);
+    else if (now - t < 172800 && now - t > 0 && (b.tm_yday - a.tm_yday == 1 || (b.tm_yday == 0 && a.tm_mon == 11 && a.tm_mday == 31))) snprintf(o, cap, "yesterday");
+    else { char m[16]; strftime(m, sizeof m, "%b %d", &a); snprintf(o, cap, "%s", m); }
+}
+static const char *ext_of(const char *n) { const char *d = strrchr(n, '.'); return d && d != n ? d + 1 : ""; }
+static int is_dir(const char *p) { struct stat st; return !stat(p, &st) && S_ISDIR(st.st_mode); }
+static int exists(const char *p) { struct stat st; return !stat(p, &st); }
+static void join(char *o, int cap, const char *a, const char *b) { snprintf(o, cap, "%s/%s", a, b); }
+
+/* "Saves/gpSP" shown as "Saves / gpSP"; the SD card itself as "SD card" */
+static void pretty(const char *path, char *o, int cap) {
+    const char *r = sd_root(); size_t rl = strlen(r); const char *p = path;
+    if (!strncmp(p, r, rl)) p += rl; while (*p == '/') p++;
+    if (!*p) { snprintf(o, cap, "SD card"); return; }
+    int k = 0; for (; *p && k < cap - 4; p++) { if (*p == '/') { o[k++] = ' '; o[k++] = '/'; o[k++] = ' '; } else o[k++] = *p; } o[k] = 0;
+}
+static void why(const char *reason, char *o, int cap) {
+    static const struct { const char *r, *m; } t[] = {
+        { "bad_path", "That file can't be sent" }, { "bad_dest", "Can't save into that folder" }, { "exists", "A file with that name is already there" },
+        { "no_space", "Not enough space on the SD card" }, { "empty", "The file is empty" }, { "offline", "You are offline" }, { "not_friends", "You are not friends" },
+        { "bad_checksum", "The file got damaged - discarded" }, { "timeout", "The connection timed out" }, { "cancelled", "Cancelled" }, { "too_big", "Too big for the server (max 128 MB)" },
+        { "busy", "Too many transfers at once" }, { "write_error", "Could not write the file" }, { "read_error", "Could not read the file" },
+        { "bad_name", "That file name isn't allowed" }, { "no_such_transfer", "That transfer has expired" } };
+    for (unsigned i = 0; i < sizeof t / sizeof *t; i++) if (!strcmp(reason, t[i].r)) { snprintf(o, cap, "%s", t[i].m); return; }
+    snprintf(o, cap, "Failed (%s)", reason[0] ? reason : "unknown");
+}
+
+/* ---------- directory listing ---------- */
+typedef struct { char name[112]; int dir; long long size; time_t mtime; int n; } Ent;
+#define MAXE 300
+static Ent g_e[MAXE]; static int g_ne;
+
+static int hidden_top(const char *n) {
+    static const char *const bad[] = { "app", "miyoo", "retroarch", "emu", "onionos", NULL };
+    if (n[0] == '.') return 1;
+    for (int i = 0; bad[i]; i++) if (!strcasecmp(n, bad[i])) return 1;
+    return 0;
+}
+static int count_in(const char *path) {
+    DIR *d = opendir(path); if (!d) return 0; int n = 0; struct dirent *e;
+    while ((e = readdir(d)) && n < 999) if (e->d_name[0] != '.') n++;
+    closedir(d); return n;
+}
+static int ent_cmp(const void *a, const void *b) {
+    const Ent *x = a, *y = b; if (x->dir != y->dir) return y->dir - x->dir; return strcasecmp(x->name, y->name);
+}
+static void list_dir(const char *path, int folders_only) {
+    g_ne = 0; DIR *d = opendir(path); if (!d) return;
+    int at_root = !strcmp(path, sd_root()) || (strlen(path) == strlen(sd_root()) + 1 && path[strlen(path) - 1] == '/');
+    struct dirent *e;
+    while ((e = readdir(d)) && g_ne < MAXE) {
+        const char *n = e->d_name; if (n[0] == '.' || strlen(n) > 100) continue;
+        if (at_root && hidden_top(n)) continue;
+        char full[PATH_MAX]; join(full, sizeof full, path, n); struct stat st; if (stat(full, &st)) continue;
+        Ent *x = &g_e[g_ne];
+        if (S_ISDIR(st.st_mode)) { x->dir = 1; x->n = count_in(full); }
+        else if (S_ISREG(st.st_mode) && !folders_only) x->dir = 0;
+        else continue;
+        snprintf(x->name, sizeof x->name, "%s", n); x->size = st.st_size; x->mtime = st.st_mtime; g_ne++;
+    }
+    closedir(d); qsort(g_e, (size_t)g_ne, sizeof(Ent), ent_cmp);
+}
+static int count_tree(const char *path, int depth, int *budget) {      /* files below path, bounded work */
+    DIR *d = opendir(path); if (!d) return 0; int n = 0; struct dirent *e;
+    while ((e = readdir(d)) && *budget > 0) {
+        if (e->d_name[0] == '.') continue; (*budget)--;
+        char full[PATH_MAX]; join(full, sizeof full, path, e->d_name); struct stat st; if (stat(full, &st)) continue;
+        if (S_ISREG(st.st_mode)) n++; else if (S_ISDIR(st.st_mode) && depth > 0) n += count_tree(full, depth - 1, budget);
+    }
+    closedir(d); return n;
+}
+
+/* ---------- where things live on an OnionOS card ---------- */
+static void first_dir(char *out, int cap, const char *const *cands) {
+    const char *r = sd_root();
+    for (int i = 0; cands[i]; i++) { char p[PATH_MAX]; join(p, sizeof p, r, cands[i]); if (is_dir(p)) { snprintf(out, cap, "%s", p); return; } }
+    snprintf(out, cap, "%s", r);
+}
+static void saves_dir(char *o, int cap) { static const char *const c[] = { "Saves/CurrentProfile/saves", "Saves", NULL }; first_dir(o, cap, c); }
+static void states_dir(char *o, int cap) { static const char *const c[] = { "Saves/CurrentProfile/states", "States", "Saves", NULL }; first_dir(o, cap, c); }
+static void roms_dir(char *o, int cap) { static const char *const c[] = { "Roms", NULL }; first_dir(o, cap, c); }
+
+static int ext_in(const char *e, const char *list) {              /* list: space separated, lower case */
+    char l[32]; snprintf(l, sizeof l, "%s", e); for (char *p = l; *p; p++) *p = (char)tolower((unsigned char)*p);
+    size_t n = strlen(l); if (!n) return 0;
+    for (const char *p = list; (p = strstr(p, l)); p += n) if ((p == list || p[-1] == ' ') && (p[n] == ' ' || !p[n])) return 1;
+    return 0;
+}
+#define SAVE_EXTS "srm sav sa1 sa2 eep fla mcr mcd nvram rtc bsv dsv"
+#define ROM_EXTS "gba gb gbc nes fds sfc smc fig swc md gen smd bin gg sms pce sgx 32x a26 a78 lnx ws wsc ngp ngc nds n64 z64 v64 cue iso chd pbp zip 7z col int vb"
+static int is_state_ext(const char *e) { return !strncasecmp(e, "state", 5) || (strlen(e) == 3 && !strncasecmp(e, "st", 2) && isdigit((unsigned char)e[2])); }
+
+static void best_sub(const char *base, const char *ext, int depth, char *best, int *best_n, int *budget) {   /* folder holding the most files of this type */
+    DIR *d = opendir(base); if (!d) return; struct dirent *e; int here = 0; char dirs[40][112]; int nd = 0;
+    while ((e = readdir(d)) && *budget > 0) {
+        if (e->d_name[0] == '.') continue; (*budget)--;
+        char full[PATH_MAX]; join(full, sizeof full, base, e->d_name); struct stat st; if (stat(full, &st)) continue;
+        if (S_ISREG(st.st_mode)) { if (!strcasecmp(ext_of(e->d_name), ext)) here++; }
+        else if (S_ISDIR(st.st_mode) && depth > 0 && nd < 40) snprintf(dirs[nd++], sizeof dirs[0], "%s", e->d_name);
+    }
+    closedir(d);
+    if (here > *best_n) { *best_n = here; snprintf(best, PATH_MAX, "%s", base); }
+    for (int i = 0; i < nd; i++) { char full[PATH_MAX]; join(full, sizeof full, base, dirs[i]); best_sub(full, ext, depth - 1, best, best_n, budget); }
+}
+/* the folder a received file most likely belongs in (mockup 24) */
+static void smart_default(const char *name, char *out, int cap) {
+    const char *e = ext_of(name); char base[PATH_MAX]; int pick = 0;
+    if (ext_in(e, SAVE_EXTS)) { saves_dir(base, sizeof base); pick = 1; }
+    else if (is_state_ext(e)) { states_dir(base, sizeof base); pick = 1; }
+    else if (ext_in(e, ROM_EXTS)) { roms_dir(base, sizeof base); pick = 1; }
+    if (pick && strcmp(base, sd_root())) {
+        char best[PATH_MAX]; snprintf(best, sizeof best, "%s", base); int n = 0, budget = 3000; best_sub(base, e, 3, best, &n, &budget);
+        snprintf(out, cap, "%s", best); return;
+    }
+    join(out, cap, sd_root(), "Miychat Downloads");
+}
+static void next_free(const char *dir, const char *name, char *out, int cap) {     /* "Zelda (2).srm" */
+    const char *dot = strrchr(name, '.'); char base[112], ext[40] = "";
+    if (dot && dot != name) { snprintf(base, sizeof base, "%.*s", (int)(dot - name), name); snprintf(ext, sizeof ext, "%s", dot); } else snprintf(base, sizeof base, "%s", name);
+    for (int i = 2; i < 1000; i++) { char t[260], p[PATH_MAX]; snprintf(t, sizeof t, "%s (%d)%s", base, i, ext); join(p, sizeof p, dir, t); if (!exists(p)) { snprintf(out, cap, "%s", t); return; } }
+    snprintf(out, cap, "%s", name);
+}
+
+/* ---------- drawing bits ---------- */
+#define LIST_Y (TITLE_H + 12)
+static void row_bg(SDL_Surface *s, int x, int y, int w, int h, int sel, int line) {
+    if (sel) { gfx_rect(s, x, y, w, h, C_GREEN); gfx_rect(s, x, y, w, 3, C_INK); gfx_rect(s, x, y + h - 3, w, 3, C_INK); }
+    else if (line) gfx_rect(s, x, y + h - 3, w, 3, C_ROWLINE);
+}
+static void icon_folder(SDL_Surface *s, int x, int y) { gfx_rect(s, x, y, 10, 4, C_INK); gfx_box(s, x, y + 3, 24, 16, 3, C_INK, 0xf2c94c, 0); }
+static void icon_file(SDL_Surface *s, int x, int y) { gfx_box(s, x + 3, y, 16, 22, 3, C_INK, C_WHITE, 0); gfx_rect(s, x + 7, y + 8, 8, 2, C_SUB); gfx_rect(s, x + 7, y + 13, 8, 2, C_SUB); }
+void bar(SDL_Surface *s, int x, int y, int w, int h, long long done, long long total) {
+    gfx_box(s, x, y, w, h, 3, C_INK, C_WHITE, 3);
+    int fw = total > 0 ? (int)((long long)(w - 6) * (done > total ? total : done) / total) : 0; if (fw > 0) gfx_rect(s, x + 3, y + 3, fw, h - 6, C_GREEN);
+}
+static void button(SDL_Surface *s, int x, int y, int w, int h, const char *label, int sel, uint32_t fg) {
+    gfx_box(s, x, y, w, h, 3, C_INK, sel ? C_GREEN : C_WHITE, 3); text_draw(s, F.s20b, x + (w - text_width(F.s20b, label)) / 2, y + (h - font_height(F.s20b)) / 2, label, fg);
+}
+static void centered(SDL_Surface *s, const Font *f, int y, const char *t, uint32_t c) { text_draw(s, f, (SCR_W - text_width(f, t)) / 2, y, t, c); }
+static void wrapped(SDL_Surface *s, const Font *f, int x, int y, int w, const char *t, uint32_t c, int center) {
+    char ln[6][256]; int n = text_wrap(f, t, w, ln, 6);
+    for (int i = 0; i < n; i++) text_draw(s, f, center ? x + (w - text_width(f, ln[i])) / 2 : x, y + i * (font_height(f) + 2), ln[i], c);
+}
+
+/* ---------- the transfer we are looking at (shared by the screens below) ---------- */
+static struct { char xid[24]; int cid; } g_xs;
+static Xfer *xs_cur(void) { Xfer *x = g_xs.cid ? model_xfer_cid(g_xs.cid) : NULL; return x ? x : model_xfer(g_xs.xid); }
+static void open_xfer(const char *xid, int cid) {
+    snprintf(g_xs.xid, sizeof g_xs.xid, "%s", xid ? xid : ""); g_xs.cid = cid;
+    while (app_depth() > 1 && app_top() != &scr_chat) app_pop();
+    app_push(&scr_xfer, &g_xs);
+}
+void files_open_xfer(const char *xid, int cid) { open_xfer(xid, cid); }
+
+/* ---------- send menu (X in a chat) ---------- */
+static char g_peer[20];
+static int g_msel = 0;
+static void m_enter(void *arg) { if (arg) { snprintf(g_peer, sizeof g_peer, "%s", (const char *)arg); g_msel = 0; } }
+static void m_key(int b) {
+    switch (b) {
+    case B_UP: if (g_msel > 0) g_msel--; break;
+    case B_DOWN: if (g_msel < 2) g_msel++; break;
+    case B_A:
+        if (g_msel == 0) { app_pop(); chat_compose(); }
+        else if (g_msel == 1) app_replace(&scr_quick, g_peer);
+        else app_push(&scr_sendcat, g_peer);
+        break;
+    case B_B: app_pop(); break;
+    case B_MENU: app_quit(); break;
+    }
+}
+static void m_draw(SDL_Surface *s) {
+    static const char *const lab[3] = { "Type a message", "Quick replies", "Send a file..." };
+    static const char *const sub[3] = { "", "", "saves, states, ROMs" };
+    ui_background(s); ui_title(s, "Send to", g_peer);
+    const int X = 12, W = SCR_W - 24, RH = 60; ui_list_frame(s, X, LIST_Y, W, 3 * RH + 6);
+    for (int i = 0; i < 3; i++) {
+        int ry = LIST_Y + 3 + i * RH; row_bg(s, X + 3, ry, W - 6, RH, i == g_msel, i < 2);
+        text_draw(s, F.s20b, X + 20, ry + (sub[i][0] ? 6 : 16), lab[i], C_INK); if (sub[i][0]) text_draw(s, F.s16, X + 20, ry + 32, sub[i], i == g_msel ? C_INK : C_SUB);
+    }
+    ui_hints(s, "A|Choose;B|Cancel");
+}
+const Screen scr_sendmenu = { "sendmenu", m_enter, m_draw, m_key, NULL };
+
+/* ---------- what kind of file ---------- */
+static char g_catdir[4][PATH_MAX]; static int g_catn[4], g_csel = 0;
+static void c_enter(void *arg) {
+    (void)arg; g_csel = 0; saves_dir(g_catdir[0], PATH_MAX); states_dir(g_catdir[1], PATH_MAX); roms_dir(g_catdir[2], PATH_MAX); snprintf(g_catdir[3], PATH_MAX, "%s", sd_root());
+    for (int i = 0; i < 3; i++) { int budget = 2500; g_catn[i] = count_tree(g_catdir[i], 4, &budget); if (budget <= 0) g_catn[i] = -1; }
+    g_catn[3] = -2;
+}
+static void c_key(int b) {
+    switch (b) {
+    case B_UP: if (g_csel > 0) g_csel--; break;
+    case B_DOWN: if (g_csel < 3) g_csel++; break;
+    case B_A: browse_start(BR_SEND, g_catdir[g_csel], g_catdir[g_csel], g_peer); break;
+    case B_B: app_pop(); break;
+    case B_MENU: app_quit(); break;
+    }
+}
+static void c_draw(SDL_Surface *s) {
+    static const char *const lab[4] = { "Save games", "Save states", "ROMs", "Other files" };
+    ui_background(s); ui_title(s, "Send a file", g_peer);
+    const int X = 12, W = SCR_W - 24, RH = 60; ui_list_frame(s, X, LIST_Y, W, 4 * RH + 6);
+    for (int i = 0; i < 4; i++) {
+        int ry = LIST_Y + 3 + i * RH; row_bg(s, X + 3, ry, W - 6, RH, i == g_csel, i < 3); char sub[100], p[100]; pretty(g_catdir[i], p, sizeof p);
+        if (i == 3) snprintf(sub, sizeof sub, "anything else on the card");
+        else if (g_catn[i] < 0) snprintf(sub, sizeof sub, "%s - lots of files", p); else snprintf(sub, sizeof sub, "%s - %d file%s", p, g_catn[i], g_catn[i] == 1 ? "" : "s");
+        text_draw(s, F.s20b, X + 20, ry + 6, lab[i], C_INK); text_draw(s, F.s16, X + 20, ry + 32, sub, i == g_csel ? C_INK : C_SUB);
+    }
+    wrapped(s, F.s16, 16, LIST_Y + 4 * RH + 18, SCR_W - 32, "Files go straight to your friend's Miyoo whenever the networks allow it.", C_INK, 0);
+    ui_hints(s, "A|Open;B|Back");
+}
+const Screen scr_sendcat = { "sendcat", c_enter, c_draw, c_key, NULL };
+
+/* ---------- folder / file browser ---------- */
+static struct { int mode, sel, top, up; char base[PATH_MAX], cur[PATH_MAX], peer[20]; } B;
+static struct { int fresh, mode; char start[PATH_MAX], base[PATH_MAX], peer[20]; } g_barg;
+static char g_dir[PATH_MAX];                          /* the folder chosen for an incoming file */
+static int g_dir_set = 0;                             /* the browser set g_dir (the "Where to put it" screen picks it up) */
+
+static void b_load(void) { list_dir(B.cur, B.mode == BR_FOLDER); B.up = strcmp(B.cur, B.base) != 0; }
+static int b_rows(void) { return g_ne + B.up; }
+static int b_vis(void) { return (SCR_H - HINTS_H - LIST_Y - 14 - (B.mode == BR_FOLDER ? 22 : 0)) / 50; }
+static void b_clamp(void) {
+    int n = b_rows(); if (B.sel >= n) B.sel = n - 1; if (B.sel < 0) B.sel = 0; int v = b_vis();
+    if (B.sel < B.top) B.top = B.sel; if (B.sel >= B.top + v) B.top = B.sel - v + 1; if (B.top < 0) B.top = 0;
+}
+void browse_start(int mode, const char *start, const char *base, const char *peer) {
+    g_barg.fresh = 1; g_barg.mode = mode; snprintf(g_barg.start, sizeof g_barg.start, "%s", start); snprintf(g_barg.base, sizeof g_barg.base, "%s", base); snprintf(g_barg.peer, sizeof g_barg.peer, "%s", peer ? peer : "");
+    app_push(&scr_browse, &g_barg);
+}
+static void b_enter(void *arg) {
+    (void)arg;
+    if (g_barg.fresh) { g_barg.fresh = 0; B.mode = g_barg.mode; snprintf(B.base, sizeof B.base, "%s", g_barg.base); snprintf(B.cur, sizeof B.cur, "%s", g_barg.start); snprintf(B.peer, sizeof B.peer, "%s", g_barg.peer); B.sel = B.top = 0; }
+    b_load(); b_clamp();
+}
+static void b_up(void) {
+    char *sl = strrchr(B.cur, '/'); if (!sl || sl == B.cur) return; char old[112]; snprintf(old, sizeof old, "%s", sl + 1); *sl = 0;
+    b_load(); B.sel = 0; for (int i = 0; i < g_ne; i++) if (!strcmp(g_e[i].name, old)) B.sel = i + B.up; B.top = 0; b_clamp();
+}
+static void b_newfolder_cb(const char *t, int ok, void *ud) {
+    (void)ud; if (!ok || !t[0]) return;
+    int bad = t[0] == '.' || t[0] == ' ' || strlen(t) > 60 || strpbrk(t, "/\\:*?\"<>|") != NULL;
+    char p[PATH_MAX]; if (!bad) { join(p, sizeof p, B.cur, t); if (mkdir(p, 0755) && errno != EEXIST) bad = 1; }
+    b_load(); if (!bad) for (int i = 0; i < g_ne; i++) if (!strcmp(g_e[i].name, t)) B.sel = i + B.up; b_clamp();
+}
+static void b_key(int b) {
+    int n = b_rows();
+    switch (b) {
+    case B_UP: if (B.sel > 0) B.sel--; break;
+    case B_DOWN: if (B.sel < n - 1) B.sel++; break;
+    case B_L: B.sel -= b_vis(); if (B.sel < 0) B.sel = 0; break;
+    case B_R: B.sel += b_vis(); if (B.sel > n - 1) B.sel = n > 0 ? n - 1 : 0; break;
+    case B_A: {
+        if (n == 0) break;
+        if (B.up && B.sel == 0) { b_up(); break; }
+        const Ent *e = &g_e[B.sel - B.up]; char p[PATH_MAX]; join(p, sizeof p, B.cur, e->name);
+        if (e->dir) { snprintf(B.cur, sizeof B.cur, "%s", p); b_load(); B.sel = B.top = 0; }
+        else if (B.mode == BR_SEND) { int cid = model_file_send(B.peer, p); open_xfer("", cid); return; }
+        break; }
+    case B_START: if (B.mode == BR_FOLDER) { snprintf(g_dir, sizeof g_dir, "%s", B.cur); g_dir_set = 1; app_pop(); return; } break;
+    case B_X: if (B.mode == BR_FOLDER) { KbdArg a = { "New folder name", "Create", "", 60, 0, b_newfolder_cb, NULL }; kbd_open(&a); } break;
+    case B_B: if (B.up) b_up(); else app_pop(); break;
+    case B_MENU: app_quit(); break;
+    }
+    b_clamp();
+}
+static void b_draw(SDL_Surface *s) {
+    b_clamp(); ui_background(s); char pr[200]; pretty(B.cur, pr, sizeof pr);
+    ui_title(s, B.mode == BR_FOLDER ? "Choose a folder" : "Send a file", pr);
+    const int X = 12, W = SCR_W - 24, RH = 50; int vis = b_vis(), n = b_rows(), rows = n - B.top < vis ? n - B.top : vis;
+    if (n == 0) {
+        gfx_box(s, X, LIST_Y, W, 90, 3, C_INK, C_PANEL, 3); text_draw(s, F.s20b, X + 20, LIST_Y + 18, B.mode == BR_FOLDER ? "No folders here." : "Nothing here.", C_INK);
+        text_draw(s, F.s16, X + 20, LIST_Y + 50, B.mode == BR_FOLDER ? "Press X to make one, or Start to save here." : "Press B to go back.", C_SUB);
+    } else ui_list_frame(s, X, LIST_Y, W, rows * RH + 6);
+    for (int r = 0; r < rows; r++) {
+        int i = B.top + r, ry = LIST_Y + 3 + r * RH, sel = i == B.sel; row_bg(s, X + 3, ry, W - 6, RH, sel, r < rows - 1);
+        char t[140], sub[100] = "", fit[140];
+        if (B.up && i == 0) { icon_folder(s, X + 14, ry + 14); text_draw(s, F.s20b, X + 50, ry + 4, "Up one level", C_INK); text_draw(s, F.s16, X + 50, ry + 27, "back", sel ? C_INK : C_SUB); continue; }
+        const Ent *e = &g_e[i - B.up];
+        if (e->dir) { icon_folder(s, X + 14, ry + 14); snprintf(sub, sizeof sub, "%d item%s", e->n, e->n == 1 ? "" : "s"); }
+        else { icon_file(s, X + 14, ry + 12); char z[24], w[40]; fmt_size(e->size, z, sizeof z); fmt_when(e->mtime, w, sizeof w); snprintf(sub, sizeof sub, "%s - %s", z, w); }
+        snprintf(t, sizeof t, "%s", e->name); ui_fit(F.s20b, t, W - 70, fit, sizeof fit);
+        text_draw(s, F.s20b, X + 50, ry + 4, fit, C_INK); text_draw(s, F.s16, X + 50, ry + 27, sub, sel ? C_INK : C_SUB);
+    }
+    if (B.top > 0) text_draw(s, F.s16b, SCR_W - 34, LIST_Y - 2, "^", C_INK);
+    if (B.top + vis < n) text_draw(s, F.s16b, SCR_W - 34, LIST_Y + rows * RH + 8, "v", C_INK);
+    if (B.mode == BR_FOLDER) text_draw(s, F.s16, 16, SCR_H - HINTS_H - 22, "System folders (OnionOS, App, .tmp_update) are never offered.", C_SUB);
+    ui_hints(s, B.mode == BR_FOLDER ? (B.up ? "A|Open;Start|Save here;X|New folder;B|Up" : "A|Open;Start|Save here;X|New folder;B|Cancel") : "A|Send;B|Back");
+}
+const Screen scr_browse = { "browse", b_enter, b_draw, b_key, NULL };
+
+/* ---------- where to put an incoming file ---------- */
+static struct { int fresh; char xid[24]; } g_darg;
+static char g_dxid[24]; static int g_dsel = 0, g_dfiles = 0; static int g_dchosen = 0;
+void dest_start(const char *xid) { g_darg.fresh = 1; snprintf(g_darg.xid, sizeof g_darg.xid, "%s", xid); app_push(&scr_dest, &g_darg); }
+static void d_recount(void) { g_dfiles = count_in(g_dir); }
+static void d_enter(void *arg) {
+    (void)arg;
+    if (g_darg.fresh) {
+        g_darg.fresh = 0; snprintf(g_dxid, sizeof g_dxid, "%s", g_darg.xid); g_dsel = 0; g_dchosen = 0; Xfer *x = model_xfer(g_dxid);
+        smart_default(x ? x->name : "", g_dir, sizeof g_dir);
+    }
+    if (g_dir_set) { g_dir_set = 0; g_dchosen = 1; g_dsel = 0; }
+    d_recount();
+}
+static void d_go(int mode) { Xfer *x = model_xfer(g_dxid); if (!x) { app_pop(); return; } model_file_accept(x, g_dir, mode); open_xfer(x->xid, 0); }
+static void d_key(int b) {
+    switch (b) {
+    case B_UP: if (g_dsel > 0) g_dsel--; break;
+    case B_DOWN: if (g_dsel < 2) g_dsel++; break;
+    case B_A:
+        if (g_dsel == 0) { Xfer *x = model_xfer(g_dxid); char p[PATH_MAX]; if (x) join(p, sizeof p, g_dir, x->name); if (x && exists(p)) app_push(&scr_clash, NULL); else d_go(0); }
+        else if (g_dsel == 1) browse_start(BR_FOLDER, is_dir(g_dir) ? g_dir : sd_root(), sd_root(), "");
+        else app_pop();
+        break;
+    case B_B: app_pop(); break;
+    case B_MENU: app_quit(); break;
+    }
+}
+static void d_draw(SDL_Surface *s) {
+    Xfer *x = model_xfer(g_dxid); ui_background(s);
+    if (!x) { ui_title(s, "File", ""); centered(s, F.s20b, 180, "This offer is gone.", C_INK); ui_hints(s, "B|Back"); return; }
+    char right[40], z[24], name[140], pr[200], sub[100]; snprintf(right, sizeof right, "from %s", x->peer); ui_title(s, "Save file received", right);
+    fmt_size(x->size, z, sizeof z);
+    gfx_box(s, 12, LIST_Y, SCR_W - 24, 64, 3, C_INK, C_PANEL, 3); ui_fit(F.s20b, x->name, SCR_W - 60, name, sizeof name);
+    icon_file(s, 24, LIST_Y + 20); text_draw(s, F.s20b, 58, LIST_Y + 8, name, C_INK); text_draw(s, F.s16, 58, LIST_Y + 34, z, C_SUB);
+    text_draw(s, F.s16b, 16, LIST_Y + 80, g_dchosen ? "Save to:" : "Save to (picked from the file type):", C_INK);
+    int fy = LIST_Y + 106; gfx_box(s, 12, fy, SCR_W - 24, 56, 3, C_INK, C_GREEN, 3); pretty(g_dir, pr, sizeof pr); ui_fit(F.s20b, pr, SCR_W - 60, name, sizeof name);
+    text_draw(s, F.s20b, 28, fy + 6, name, C_INK);
+    if (is_dir(g_dir)) snprintf(sub, sizeof sub, "%d item%s already here", g_dfiles, g_dfiles == 1 ? "" : "s"); else snprintf(sub, sizeof sub, "new folder");
+    text_draw(s, F.s16, 28, fy + 32, sub, C_INK);
+    static const char *const lab[3] = { "Save here", "Change folder", "Cancel" }; int by = fy + 74;
+    for (int i = 0; i < 3; i++) button(s, 12, by + i * 50, SCR_W - 24, 42, lab[i], g_dsel == i, i == 2 && g_dsel != 2 ? C_RED : C_INK);
+    ui_hints(s, "A|Choose;B|Cancel");
+}
+const Screen scr_dest = { "dest", d_enter, d_draw, d_key, NULL };
+
+/* ---------- name already exists ---------- */
+static int g_xsel = 0;
+static void x_enter(void *arg) { (void)arg; g_xsel = 0; }
+static void x_key(int b) {
+    switch (b) {
+    case B_UP: if (g_xsel > 0) g_xsel--; break;
+    case B_DOWN: if (g_xsel < 2) g_xsel++; break;
+    case B_A: if (g_xsel == 2) app_pop(); else d_go(g_xsel == 0 ? 1 : 2); break;
+    case B_B: app_pop(); break;
+    case B_MENU: app_quit(); break;
+    }
+}
+static void x_draw(SDL_Surface *s) {
+    Xfer *x = model_xfer(g_dxid); ui_background(s); if (!x) { ui_title(s, "File", ""); ui_hints(s, "B|Back"); return; }
+    char pr[200], t[300], mine[100] = "", theirs[100], z[24], w[40], p[PATH_MAX], fit[300]; struct stat st;
+    pretty(g_dir, pr, sizeof pr); snprintf(t, sizeof t, "%s already in %s", x->name, pr); ui_title(s, "Name already exists", "");
+    wrapped(s, F.s20b, 16, LIST_Y, SCR_W - 32, t, C_INK, 0);
+    join(p, sizeof p, g_dir, x->name); if (!stat(p, &st)) { fmt_size(st.st_size, z, sizeof z); fmt_when(st.st_mtime, w, sizeof w); snprintf(mine, sizeof mine, "%s - %s", z, w); }
+    fmt_size(x->size, z, sizeof z); snprintf(theirs, sizeof theirs, "%s - just now", z);
+    int y = LIST_Y + 72; char who[40]; snprintf(who, sizeof who, "%s's", x->peer);
+    ui_list_frame(s, 12, y, SCR_W - 24, 126);
+    text_draw(s, F.s16b, 28, y + 8, "Yours", C_SUB); text_draw(s, F.s20b, 28, y + 26, mine, C_INK); gfx_rect(s, 15, y + 60, SCR_W - 30, 3, C_ROWLINE);
+    text_draw(s, F.s16b, 28, y + 70, who, C_SUB); text_draw(s, F.s20b, 28, y + 88, theirs, C_INK);
+    static const char *const lab[3] = { "Keep both", "Replace mine", "Cancel" }; int by = y + 140;
+    for (int i = 0; i < 3; i++) button(s, 12, by + i * 46, SCR_W - 24, 38, lab[i], g_xsel == i, i == 1 && g_xsel != 1 ? C_RED : C_INK);
+    char nn[260]; next_free(g_dir, x->name, nn, sizeof nn); snprintf(t, sizeof t, "Keep both saves yours as \"%s\".", nn); ui_fit(F.s16, t, SCR_W - 32, fit, sizeof fit);
+    text_draw(s, F.s16, 16, by + 3 * 46 + 2, fit, C_INK);
+    ui_hints(s, "A|Choose;B|Cancel");
+}
+const Screen scr_clash = { "clash", x_enter, x_draw, x_key, NULL };
+
+/* ---------- progress / result ---------- */
+static int g_rsel = 0;
+static void p_enter(void *arg) { (void)arg; g_rsel = 0; }
+static void p_key(int b) {
+    Xfer *x = xs_cur();
+    if (b == B_MENU) { app_quit(); return; }
+    if (!x || x->st == XS_HASH) { if (b == B_B || b == B_A) app_pop(); return; }
+    if (x->st == XS_P2PFAIL && x->out) {
+        if (b == B_UP && g_rsel > 0) g_rsel--; else if (b == B_DOWN && g_rsel < 1) g_rsel++;
+        else if (b == B_A && g_rsel == 0 && x->relay_ok) { model_file_simple("file_use_relay", x); x->st = XS_ACTIVE; x->done = 0; x->mode[0] = 0; }
+        else if (b == B_B || (b == B_A && (g_rsel == 1 || !x->relay_ok))) { model_file_simple("file_cancel", x); x->st = XS_CANCELLED; app_pop(); }
+        return;
+    }
+    if (x->st >= XS_DONE) { if (b == B_A || b == B_B) app_pop(); return; }
+    if (b == B_B) { if (x->xid[0]) model_file_simple("file_cancel", x); x->st = XS_CANCELLED; app_pop(); }
+}
+static void p_draw(SDL_Surface *s) {
+    Xfer *x = xs_cur(); ui_background(s);
+    if (!x) { ui_title(s, "File", ""); centered(s, F.s20b, 160, "Getting ready...", C_INK); ui_hints(s, "B|Back"); return; }
+    char t[160], name[140], z1[24], z2[24], line[160];
+    snprintf(t, sizeof t, x->out ? "Sending to %s" : "Receiving from %s", x->peer); ui_title(s, t, "");
+    ui_fit(F.s20b, x->name, SCR_W - 60, name, sizeof name); fmt_size(x->size, z2, sizeof z2);
+    if (x->st == XS_P2PFAIL && x->out) {
+        snprintf(t, sizeof t, "Send failed to %s", x->peer); ui_title(s, t, "");
+        centered(s, F.s24b, TITLE_H + 40, "Couldn't connect directly", C_RED);
+        if (x->relay_ok) wrapped(s, F.s20, 40, TITLE_H + 90, SCR_W - 80, "One of your Wi-Fi networks blocks direct transfers. Send through the Miychat server instead? (Files up to 128 MB.)", C_INK, 1);
+        else wrapped(s, F.s20, 40, TITLE_H + 90, SCR_W - 80, "One of your Wi-Fi networks blocks direct transfers, and this file is too big for the server (max 128 MB).", C_INK, 1);
+        int by = TITLE_H + 210; if (x->relay_ok) button(s, 140, by, SCR_W - 280, 44, "Use server", g_rsel == 0, C_INK);
+        button(s, 140, by + 56, SCR_W - 280, 44, "Cancel", g_rsel == 1 || !x->relay_ok, C_INK);
+        ui_hints(s, x->relay_ok ? "A|Select;B|Cancel" : "A|OK;B|Cancel"); return;
+    }
+    if (x->st >= XS_DONE) {
+        const char *head = x->st == XS_DONE ? (x->out ? "Sent!" : "Saved!") : x->st == XS_DECLINED ? "Declined" : x->st == XS_CANCELLED ? "Cancelled" : "Didn't work";
+        uint32_t col = x->st == XS_DONE ? 0x1f8a2c : C_RED;
+        gfx_box(s, 30, TITLE_H + 40, SCR_W - 60, 210, 3, C_INK, C_WHITE, 3); centered(s, F.s24b, TITLE_H + 56, head, col); centered(s, F.s20b, TITLE_H + 100, name, C_INK);
+        if (x->st == XS_DONE) { if (x->out) snprintf(line, sizeof line, "%s arrived at %s's Miyoo", z2, x->peer); else { char pr[200]; pretty(x->path, pr, sizeof pr); snprintf(line, sizeof line, "%s - %s", z2, pr); } }
+        else if (x->st == XS_DECLINED) snprintf(line, sizeof line, "%s didn't take the file", x->peer);
+        else if (x->st == XS_CANCELLED) snprintf(line, sizeof line, "The transfer was cancelled");
+        else why(x->reason, line, sizeof line);
+        wrapped(s, x->st == XS_DONE && !x->out ? F.s16 : F.s20, 50, TITLE_H + 138, SCR_W - 100, line, C_SUB, 1);
+        if (x->st == XS_DONE && !x->out) centered(s, F.s16, TITLE_H + 214, "Checked: it matches exactly what was sent.", C_SUB);
+        ui_hints(s, "A|OK"); return;
+    }
+    gfx_box(s, 30, TITLE_H + 30, SCR_W - 60, 230, 3, C_INK, C_WHITE, 3);
+    centered(s, F.s20b, TITLE_H + 46, name, C_INK);
+    if (x->st == XS_HASH) { centered(s, F.s20, TITLE_H + 100, "Getting the file ready...", C_SUB); }
+    else if (x->st == XS_WAIT) { snprintf(line, sizeof line, "Waiting for %s to accept...", x->peer); centered(s, F.s20, TITLE_H + 100, line, C_SUB); centered(s, F.s16, TITLE_H + 130, z2, C_SUB); }
+    else {
+        int pc = x->size > 0 ? (int)(x->done * 100 / x->size) : 0; fmt_size(x->done, z1, sizeof z1);
+        const char *how = !x->mode[0] ? "Connecting..." : !strcmp(x->mode, "direct") ? "Direct connection" : "Through the Miychat server";
+        if (x->mode[0] && x->rate > 0) { char r[24]; fmt_size((long long)x->rate, r, sizeof r); snprintf(line, sizeof line, "%s - %s/s", how, r); } else snprintf(line, sizeof line, "%s", how);
+        centered(s, F.s20, TITLE_H + 84, line, C_SUB);
+        bar(s, 70, TITLE_H + 124, SCR_W - 140, 30, x->done, x->size);
+        snprintf(line, sizeof line, "%d%%  -  %s of %s", pc, z1, z2); centered(s, F.s20b, TITLE_H + 170, line, C_INK);
+    }
+    ui_hints(s, "B|Cancel");
+}
+static void p_event(const J *ev) { (void)ev; }
+const Screen scr_xfer = { "xfer", p_enter, p_draw, p_key, p_event };

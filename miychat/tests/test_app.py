@@ -22,8 +22,9 @@ class AppBase(unittest.IsolatedAsyncioTestCase):
         os.mkdir(self.dir); os.mkdir(self.out)
         with open(self.dir + "/config", "w") as f:
             f.write("host=127.0.0.1\nport=%d\ntls=0\nvibe=0\npopups=0\n" % self.srv.port)
+        self.root = t + "/sd"; os.mkdir(self.root)
         self.env = dict(os.environ, MIYCHAT_DIR=self.dir, MIYCHAT_SOCK=self.sock, SDL_VIDEODRIVER="dummy",
-                        MC_ASSETS=os.path.join(ROOT, "build"))
+                        MC_ASSETS=os.path.join(ROOT, "build"), MIYCHAT_ROOT=self.root, MIYCHAT_LOCAL_IP="127.0.0.1")
         self.msgd = await asyncio.create_subprocess_exec(MSGD, env=self.env, stderr=asyncio.subprocess.DEVNULL)
         self.clients = []
 
@@ -131,6 +132,7 @@ shot friends_one
 key a
 expect screen chat
 key x
+key a
 text hello alice
 key start
 sync alice_done
