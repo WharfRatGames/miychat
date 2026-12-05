@@ -1,0 +1,16 @@
+demo
+key y
+key down
+key down
+key down
+key down
+key down
+key down
+key a
+expect screen logout
+shot logout_no
+key right
+shot logout_yes
+key left
+key b
+expect screen settings

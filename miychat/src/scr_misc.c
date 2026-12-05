@@ -89,7 +89,36 @@ static void s_toggle(int i) {
     int v = !cfg_get_int(TOGS[i].key, TOGS[i].def); cfg_set_val(TOGS[i].key, v ? "1" : "0");
     if (i == 0) { if (!v) ipc_send("{\"t\":\"quit\"}"); else { const char *sh = getenv("MC_START_MSGD"); if (sh) { if (system(sh)) {} } } }
 }
-static void s_logout(const char *t, int ok, void *ud) { (void)t; (void)ud; if (ok) { ipc_send("{\"t\":\"logout\"}"); } }
+/* ---------- log out confirmation (No is the default) ---------- */
+static int g_lsel = 0;      /* 0 = No, 1 = Yes */
+static void l_enter(void *arg) { (void)arg; g_lsel = 0; }
+static void l_key(int b) {
+    switch (b) {
+    case B_LEFT: g_lsel = 0; break;
+    case B_RIGHT: g_lsel = 1; break;
+    case B_A: if (g_lsel) ipc_send("{\"t\":\"logout\"}"); else app_pop(); break;
+    case B_B: app_pop(); break;
+    case B_MENU: app_quit(); break;
+    }
+}
+static void l_draw(SDL_Surface *s) {
+    ui_background(s); ui_title(s, "Log out?", M.user);
+    int w = SCR_W - 60, x = 30, y = TITLE_H + 40;
+    gfx_box(s, x, y, w, 110, 3, C_INK, C_WHITE, 3);
+    const char *l1 = "You will need your password", *l2 = "to sign in again.";
+    text_draw(s, F.s20b, x + (w - text_width(F.s20b, l1)) / 2, y + 22, l1, C_INK);
+    text_draw(s, F.s20b, x + (w - text_width(F.s20b, l2)) / 2, y + 56, l2, C_INK);
+    int bw = 150, bh = 46, by = y + 140, gap = 30, bx = (SCR_W - 2 * bw - gap) / 2;
+    const char *lab[2] = { "No, stay", "Yes, log out" };
+    for (int i = 0; i < 2; i++) {
+        int sel = i == g_lsel, xx = bx + i * (bw + gap);
+        gfx_box(s, xx, by, bw, bh, 3, C_INK, sel ? C_GREEN : C_WHITE, 3);
+        text_draw(s, F.s20b, xx + (bw - text_width(F.s20b, lab[i])) / 2, by + 10, lab[i], i && !sel ? C_RED : C_INK);
+    }
+    ui_hints(s, "A|Choose;B|Cancel");
+}
+const Screen scr_logout = { "logout", l_enter, l_draw, l_key, NULL };
+
 static void s_key(int b) {
     switch (b) {
     case B_UP: if (g_ssel > 0) g_ssel--; break;
@@ -97,7 +126,7 @@ static void s_key(int b) {
     case B_A: case B_LEFT: case B_RIGHT:
         if (g_ssel < NT) s_toggle(g_ssel);
         else if (g_ssel == NT) { if (b == B_A) { KbdArg a = { "Recovery email (empty removes it)", "Save", "", 90, 0, s_email, NULL }; kbd_open(&a); } }
-        else if (b == B_A) { KbdArg a = { "Log out? Press Start", "Log out", "", 0, 0, s_logout, NULL }; kbd_open(&a); }
+        else if (b == B_A) app_push(&scr_logout, NULL);
         break;
     case B_B: app_pop(); break;
     case B_MENU: app_quit(); break;
