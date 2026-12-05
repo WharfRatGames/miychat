@@ -14,7 +14,7 @@ arm-linux-gnueabihf-gcc -Os -Wall -march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=ha
   -I"$SYSROOT/usr/include/SDL" -D_REENTRANT -o "$OUT/miychat" src/*.c -lSDL -Wl,--gc-sections
 arm-linux-gnueabihf-strip "$OUT/miychat"
 cp build/fonts.dat "$OUT/fonts.dat"
-cp dist-files/App/Miychat/config.json dist-files/App/Miychat/launch.sh "$OUT/"
+cp dist-files/App/Miychat/config.json dist-files/App/Miychat/launch.sh dist-files/App/Miychat/icon.png "$OUT/"
 date +%Y%m%d.%H%M > "$OUT/version.txt"
 chmod +x "$OUT/miychat" "$OUT/launch.sh"
 chown -R "${HOSTUID:-0}:${HOSTGID:-0}" dist 2>/dev/null || true
