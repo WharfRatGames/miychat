@@ -61,7 +61,7 @@ static void logf_(const char *fmt, ...) {
 typedef struct {
     char user[64], token[128], host[128], path[64];
     int port, tls, popups, vibe, dnd, quiet_start, quiet_end;   /* minutes since midnight, -1 = off */
-    int vibe_gpio, vibe_active_low, ra_port, force_ra, reply, reply_window;
+    int vibe_gpio, vibe_active_low, ra_port, force_ra, reply, reply_window, p2p, p2p_timeout;
     char ra_host[64];
 } Cfg;
 
@@ -76,7 +76,7 @@ static void cfg_load(Cfg *c) {
     memset(c, 0, sizeof *c);
     strcpy(c->host, "example.invalid"); strcpy(c->path, "/miychat/ws"); strcpy(c->ra_host, "127.0.0.1");
     c->port = 443; c->tls = 1; c->popups = 1; c->vibe = 1; c->quiet_start = c->quiet_end = -1;
-    c->vibe_gpio = 48; c->vibe_active_low = 1; c->ra_port = 55355; c->reply = 1; c->reply_window = 15;
+    c->vibe_gpio = 48; c->vibe_active_low = 1; c->ra_port = 55355; c->reply = 1; c->reply_window = 15; c->p2p = 1; c->p2p_timeout = 10;
     char p[300], line[256]; cfg_path(p, sizeof p, "config");
     FILE *f = fopen(p, "r"); if (!f) return;
     while (fgets(line, sizeof line, f)) {
@@ -99,6 +99,8 @@ static void cfg_load(Cfg *c) {
         else if (!strcmp(k, "ra_port")) c->ra_port = atoi(v);
         else if (!strcmp(k, "force_retroarch")) c->force_ra = atoi(v);
         else if (!strcmp(k, "reply")) c->reply = atoi(v);
+        else if (!strcmp(k, "p2p")) c->p2p = atoi(v);
+        else if (!strcmp(k, "p2p_timeout")) { c->p2p_timeout = atoi(v); if (c->p2p_timeout < 1 || c->p2p_timeout > 120) c->p2p_timeout = 10; }
         else if (!strcmp(k, "reply_window")) { c->reply_window = atoi(v); if (c->reply_window < 3 || c->reply_window > 120) c->reply_window = 15; }
     }
     fclose(f);
@@ -613,6 +615,8 @@ static void set_state(const char *s) {
     char l[300]; status_line(l, sizeof l); apps_broadcast(l);
 }
 
+#include "xfer.h"
+
 static int ipc_open(void) {
     const char *e = getenv("MIYCHAT_SOCK"); if (e) snprintf(g_sock, sizeof g_sock, "%s", e);
     for (int i = 0; i < MAX_APPS; i++) g_apps[i].fd = -1;
@@ -634,6 +638,7 @@ static void ipc_accept(void) {
     for (int i = 0; i < MAX_APPS; i++) if (g_apps[i].fd < 0) {
         g_apps[i].fd = fd; g_apps[i].len = 0;
         char l[300]; status_line(l, sizeof l); app_send(&g_apps[i], l);
+        xfer_app_attached(&g_apps[i]);
         request_roster();                                           /* fresh friends/presence for the new app */
         return;
     }
@@ -683,6 +688,7 @@ static const char *const FORWARD[] = { "set_email", "send", "history", "friend_r
 static void handle_app_line(App *a, char *line) {
     if (line[0] != '{') return;
     char t[24] = ""; jstr(line, "t", t, sizeof t);
+    if (!strncmp(t, "file_", 5)) { on_app(a, line); return; }
     if (!strcmp(t, "quit")) { logf_("quit requested by the app"); g_stop = 1; return; }
     if (!strcmp(t, "status")) { char l[300]; status_line(l, sizeof l); app_send(a, l); request_roster(); return; }
     if (!strcmp(t, "reset_request") || !strcmp(t, "reset_confirm")) { anon_exchange(a, line); return; }
@@ -729,14 +735,15 @@ static void app_read(App *a) {
 /* wait up to ms for the server socket (wsfd, may be -1) or any app activity */
 static void ipc_poll(int ms, int wsfd, int *ws_ready) {
     struct pollfd p[3 + MAX_APPS]; int map[3 + MAX_APPS], n = 0;
-    if (g_rs != R_IDLE && ms > 100) ms = 100;                       /* stay responsive while a reply is possible */
+    if (g_rs != R_IDLE && ms > 100) ms = 100;
+    if (xfer_busy() && ms > 10) ms = 10;                            /* keep file transfers moving */                       /* stay responsive while a reply is possible */
     if (g_evfd >= 0) { p[n].fd = g_evfd; p[n].events = POLLIN; p[n].revents = 0; map[n++] = -3; }
     if (wsfd >= 0) { p[n].fd = wsfd; p[n].events = POLLIN; p[n].revents = 0; map[n++] = -2; }
     if (g_listen >= 0) { p[n].fd = g_listen; p[n].events = POLLIN; p[n].revents = 0; map[n++] = -1; }
     for (int i = 0; i < MAX_APPS; i++) if (g_apps[i].fd >= 0) { p[n].fd = g_apps[i].fd; p[n].events = POLLIN; p[n].revents = 0; map[n++] = i; }
     if (ws_ready) *ws_ready = 0;
-    if (n == 0) { usleep(ms * 1000); return; }
-    if (poll(p, n, ms) <= 0) { reply_tick(); return; }
+    if (n == 0) { usleep(ms * 1000); xfer_tick(); return; }
+    if (poll(p, n, ms) <= 0) { reply_tick(); xfer_tick(); return; }
     for (int k = 0; k < n; k++) {
         if (!p[k].revents) continue;
         if (map[k] == -3) reply_events();
@@ -745,6 +752,7 @@ static void ipc_poll(int ms, int wsfd, int *ws_ready) {
         else app_read(&g_apps[map[k]]);
     }
     reply_tick();
+    xfer_tick();
 }
 
 /* serve the app for up to ms (no server session); returns 1 early if the login changed */
@@ -787,7 +795,8 @@ static SessEnd session(const Cfg *cfg, long long *last_id) {
                 if (op == 9) { ws_send(&c, 10, pl, pn); free(pl); continue; }
                 if (op != 1) { free(pl); continue; }
                 char t[24] = ""; jstr(pl, "t", t, sizeof t);
-                if (strcmp(t, "pong") && strcmp(t, "auth_ok")) apps_broadcast(pl);   /* the app sees everything else */
+                if (strcmp(t, "pong") && strcmp(t, "auth_ok") && strncmp(t, "file_", 5)) apps_broadcast(pl);   /* the app sees everything else */
+                if (!strncmp(t, "file_", 5) || !strcmp(t, "error")) on_server(t, pl);
                 if (!strcmp(t, "auth_ok")) { g_authed = 1; set_state("connected"); logf_("authenticated as %s", cfg->user); }
                 else if (!strcmp(t, "error")) {
                     char code[32] = ""; jstr(pl, "code", code, sizeof code); logf_("server error: %s", code);
@@ -855,6 +864,7 @@ int main(int argc, char **argv) {
         ipc_idle(backoff * 1000);
         backoff = backoff * 2 > 120 ? 120 : backoff * 2;
     }
+    xfer_shutdown();
     reply_end();
     unlink(g_sock);
     logf_("msgd stopping");

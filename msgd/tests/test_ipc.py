@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(ROOT, "..", "server"))
 from client import WSClient  # noqa: E402
 from server import Server  # noqa: E402
 
-MSGD = os.path.join(ROOT, "msgd-native")
+MSGD = os.environ.get("MSGD_BIN") or os.path.join(ROOT, "msgd-native")
 
 
 class FakeApp:
