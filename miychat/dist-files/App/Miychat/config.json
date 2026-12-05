@@ -1,6 +1,6 @@
 {
   "label": "Miychat",
-  "icon": "",
+  "icon": "/mnt/SDCARD/App/Miychat/icon.png",
   "iconsel": "",
   "launch": "launch.sh",
   "description": "Chat with friends on your Miyoo"
