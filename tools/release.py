@@ -44,8 +44,11 @@ def build(compile_=True):
     ver = open(os.path.join(app, "version.txt")).read().strip()
     rel = os.path.join(OUT, ver); shutil.rmtree(rel, ignore_errors=True)
     files = {}                                     # served path -> source
-    for n in sorted(os.listdir(app)):
-        if n != "version.txt": files["App/Miychat/" + n] = os.path.join(app, n)
+    for dp, dn, fn in sorted(os.walk(app)):
+        dn.sort()
+        for n in sorted(fn):
+            rel_p = os.path.relpath(os.path.join(dp, n), app)
+            if rel_p != "version.txt": files["App/Miychat/" + rel_p] = os.path.join(dp, n)
     files[".miychat/msgd"] = msgd; files[".tmp_update/startup/msgd.sh"] = startup
     files["App/Miychat/version.txt"] = os.path.join(app, "version.txt")      # last
     ent = []

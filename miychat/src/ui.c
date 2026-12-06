@@ -4,10 +4,40 @@
 
 Fonts F;
 
-int ui_init(const char *path) {
-    if (fonts_load(path)) return -1;
+#include "cfg.h"
+static char g_assets[300]; static struct { char name[32], label[40]; } g_fl[16]; static int g_nfl, g_cur = -1;
+
+static void list_fonts(void) {
+    char p[400]; snprintf(p, sizeof p, "%s/fonts/fonts.txt", g_assets); FILE *f = fopen(p, "r"); char ln[100]; g_nfl = 0;
+    while (f && fgets(ln, sizeof ln, f) && g_nfl < 16) {
+        ln[strcspn(ln, "\r\n")] = 0; char *bar = strchr(ln, '|'); if (!bar) continue; *bar = 0;
+        snprintf(g_fl[g_nfl].name, sizeof g_fl[0].name, "%s", ln); snprintf(g_fl[g_nfl].label, sizeof g_fl[0].label, "%s", bar + 1); g_nfl++;
+    }
+    if (f) fclose(f);
+}
+int ui_font_count(void) { return g_nfl; }
+const char *ui_font_name(int i) { return i >= 0 && i < g_nfl ? g_fl[i].name : ""; }
+const char *ui_font_label(int i) { return i >= 0 && i < g_nfl ? g_fl[i].label : "Default"; }
+int ui_font_current(void) { return g_cur < 0 ? 0 : g_cur; }
+
+static int load_set(const char *path) {
+    fonts_reset(); if (fonts_load(path)) return -1;
     F.s16 = font_get(16, 400); F.s16b = font_get(16, 700); F.s20 = font_get(20, 400); F.s20b = font_get(20, 700); F.s24b = font_get(24, 700);
     return (F.s16 && F.s16b && F.s20 && F.s20b && F.s24b) ? 0 : -3;
+}
+
+int ui_set_font(int i) {
+    char p[400]; if (i < 0 || i >= g_nfl) return -1;
+    snprintf(p, sizeof p, "%s/fonts/%s.dat", g_assets, g_fl[i].name); if (load_set(p)) return -1;
+    g_cur = i; cfg_set_val("font", g_fl[i].name); return 0;
+}
+
+int ui_init(const char *assets) {
+    char want[40], p[400]; snprintf(g_assets, sizeof g_assets, "%s", assets); list_fonts();
+    cfg_get("font", want, sizeof want, "ShareTechMono");
+    for (int i = 0; i < g_nfl; i++) if (!strcmp(g_fl[i].name, want)) { snprintf(p, sizeof p, "%s/fonts/%s.dat", g_assets, want); if (!load_set(p)) { g_cur = i; return 0; } }
+    snprintf(p, sizeof p, "%s/fonts.dat", g_assets);                    /* old layout / missing font: the single fallback file */
+    return load_set(p);
 }
 
 void ui_background(SDL_Surface *s) {

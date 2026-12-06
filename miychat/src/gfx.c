@@ -10,6 +10,8 @@ static Font g_fonts[8]; static int g_nfonts = 0;
 static uint16_t rd16(const uint8_t *p) { return p[0] | (p[1] << 8); }
 static uint32_t rd32(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24); }
 
+void fonts_reset(void) { g_nfonts = 0; }               /* (the old glyph data stays allocated: a few KB per switch) */
+
 int fonts_load(const char *path) {
     FILE *f = fopen(path, "rb"); if (!f) return -1;
     fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
@@ -44,6 +46,13 @@ static int next_glyph(const unsigned char **p) {
     return -1;                                                  /* control char or stray continuation byte */
 }
 
+static void blend(SDL_Surface *s, int x, int y, uint32_t rgb, int a) {
+    if (x < 0 || y < 0 || x >= s->w || y >= s->h) return;
+    uint32_t *d = (uint32_t *)((uint8_t *)s->pixels + y * s->pitch + x * 4); uint8_t R, G, B; SDL_GetRGB(*d, s->format, &R, &G, &B);
+    int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
+    *d = SDL_MapRGB(s->format, (R * (255 - a) + r * a) / 255, (G * (255 - a) + g * a) / 255, (B * (255 - a) + b * a) / 255);
+}
+
 int text_width(const Font *f, const char *s) {
     int w = 0; const unsigned char *p = (const unsigned char *)s;
     while (*p) { int g = next_glyph(&p); if (g >= 0) w += f->g[g].adv; }
@@ -65,7 +74,8 @@ void text_draw(SDL_Surface *s, const Font *f, int x, int y, const char *text, ui
         const Glyph *g = &f->g[gi]; const uint8_t *bm = f->pool + g->off;
         for (int gy = 0; gy < g->h; gy++)
             for (int gx = 0; gx < g->w; gx++)
-                if (bm[gy * g->w + gx]) put(s, x + g->xo + gx, y + f->ascent + g->yo + gy, px);
+                { int a = bm[gy * g->w + gx]; if (!a) continue; int X = x + g->xo + gx, Y = y + f->ascent + g->yo + gy;
+                  if (a >= 250) put(s, X, Y, px); else blend(s, X, Y, rgb, a); }      /* smooth fonts carry partial coverage */
         x += g->adv;
     }
     if (SDL_MUSTLOCK(s)) SDL_UnlockSurface(s);

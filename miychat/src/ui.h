@@ -21,7 +21,12 @@
 
 typedef struct { Font *s16, *s16b, *s20, *s20b, *s24b; } Fonts;
 extern Fonts F;
-int ui_init(const char *fonts_path);
+int ui_init(const char *assets_dir);                 /* loads the font chosen in Settings (config "font=", default Share Tech Mono) */
+int ui_font_count(void);
+const char *ui_font_name(int i);                      /* file name stem, e.g. "Jersey10" */
+const char *ui_font_label(int i);                     /* what Settings shows, e.g. "Jersey 10" */
+int ui_font_current(void);
+int ui_set_font(int i);                               /* switch now and remember it; 0 = ok */
 
 void ui_background(SDL_Surface *s);
 void ui_title(SDL_Surface *s, const char *left, const char *right);

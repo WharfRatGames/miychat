@@ -103,11 +103,11 @@ static int run_script(const char *file, const char *outdir) {
 }
 
 int main(int argc, char **argv) {
-    const char *assets = getenv("MC_ASSETS"); char fp[400]; snprintf(fp, sizeof fp, "%s/fonts.dat", assets ? assets : ".");
+    const char *assets = getenv("MC_ASSETS"); char fp[400]; snprintf(fp, sizeof fp, "%s", assets ? assets : ".");
     const char *script = NULL, *outdir = "."; for (int i = 1; i + 1 < argc; i++) { if (!strcmp(argv[i], "--script")) script = argv[i + 1]; if (!strcmp(argv[i], "--out")) outdir = argv[i + 1]; }
     if (SDL_Init(SDL_INIT_VIDEO) < 0) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
     atexit(SDL_Quit);
-    if (ui_init(fp)) { fprintf(stderr, "cannot load fonts from %s\n", fp); return 1; }
+    if (ui_init(fp)) { fprintf(stderr, "cannot load fonts from %s (need fonts/ or fonts.dat)\n", fp); return 1; }
     model_init(); ota_init(); ipc_init(getenv("MIYCHAT_SOCK")); app_route();
     if (script) return run_script(script, outdir);
     if (cfg_get_int("autoupdate", 1)) ota_check(1);             /* quiet check at start-up; Settings shows NEW! */

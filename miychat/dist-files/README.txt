@@ -23,7 +23,7 @@ CONTROLS
 
 SETTINGS (Y on the friends list)
   Receive messages   ON keeps the helper running in the background (pop-ups while you play)
-  Pop-ups, Reply from games, Vibration, Do not disturb, Recovery email, Check for updates, Log out
+  Pop-ups, Reply from games, Vibration, Do not disturb, Font (11 to choose from), Recovery email, Check for updates, Log out
 
 REPLYING FROM A GAME
   When a message pops up over a RetroArch game, press L + R together twice (a quick double press) within 15 seconds.

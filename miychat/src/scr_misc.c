@@ -84,7 +84,7 @@ const Screen scr_addfriend = { "addfriend", a_enter, a_draw, a_key, NULL };
 typedef struct { const char *label, *key; int def; } Tog;
 static const Tog TOGS[] = { { "Receive messages", "receive", 1 }, { "Pop-ups over games", "popups", 1 }, { "Reply from games", "reply", 1 }, { "Vibration", "vibe", 1 }, { "Do not disturb", "dnd", 0 } };
 #define NT ((int)(sizeof TOGS / sizeof *TOGS))
-static int g_ssel = 0;      /* 0..NT-1 toggles, NT email, NT+1 updates, NT+2 log out */
+static int g_ssel = 0;      /* 0..NT-1 toggles, NT font, NT+1 email, NT+2 updates, NT+3 log out */
 static void s_email(const char *t, int ok, void *ud) { (void)ud; if (!ok) return; char e[200], line[300]; j_escape(e, sizeof e, t); snprintf(line, sizeof line, "{\"t\":\"set_email\",\"email\":\"%s\"}", e); ipc_send(line); }
 static void s_toggle(int i) {
     int v = !cfg_get_int(TOGS[i].key, TOGS[i].def); cfg_set_val(TOGS[i].key, v ? "1" : "0");
@@ -123,11 +123,12 @@ const Screen scr_logout = { "logout", l_enter, l_draw, l_key, NULL };
 static void s_key(int b) {
     switch (b) {
     case B_UP: if (g_ssel > 0) g_ssel--; break;
-    case B_DOWN: if (g_ssel < NT + 2) g_ssel++; break;
+    case B_DOWN: if (g_ssel < NT + 3) g_ssel++; break;
     case B_A: case B_LEFT: case B_RIGHT:
         if (g_ssel < NT) s_toggle(g_ssel);
-        else if (g_ssel == NT) { if (b == B_A) { KbdArg a = { "Recovery email (empty removes it)", "Save", "", 90, 0, s_email, NULL }; kbd_open(&a); } }
-        else if (g_ssel == NT + 1) { if (b == B_A) app_push(&scr_update, NULL); }
+        else if (g_ssel == NT) { int n = ui_font_count(); if (n) ui_set_font((ui_font_current() + (b == B_LEFT ? n - 1 : 1)) % n); }
+        else if (g_ssel == NT + 1) { if (b == B_A) { KbdArg a = { "Recovery email (empty removes it)", "Save", "", 90, 0, s_email, NULL }; kbd_open(&a); } }
+        else if (g_ssel == NT + 2) { if (b == B_A) app_push(&scr_update, NULL); }
         else if (b == B_A) app_push(&scr_logout, NULL);
         break;
     case B_B: app_pop(); break;
@@ -136,24 +137,27 @@ static void s_key(int b) {
 }
 static void s_draw(SDL_Surface *s) {
     ui_background(s); ui_title(s, "Settings", M.user);
-    int y = TITLE_H + 12, rowh = 46;
-    ui_list_frame(s, 12, y, SCR_W - 24, (NT + 3) * rowh + 6);
-    for (int i = 0; i <= NT + 2; i++) {
+    int y = TITLE_H + 10, rowh = 40;
+    ui_list_frame(s, 12, y, SCR_W - 24, (NT + 4) * rowh + 6);
+    for (int i = 0; i <= NT + 3; i++) {
         int ry = y + 3 + i * rowh, sel = i == g_ssel;
         if (sel) { gfx_rect(s, 15, ry, SCR_W - 30, rowh, C_GREEN); gfx_rect(s, 15, ry, SCR_W - 30, 3, C_INK); gfx_rect(s, 15, ry + rowh - 3, SCR_W - 30, 3, C_INK); }
         if (i < NT) {
             text_draw(s, F.s20b, 30, ry + 9, TOGS[i].label, C_INK); int on = cfg_get_int(TOGS[i].key, TOGS[i].def);
             text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, on ? "ON" : "OFF"), ry + 9, on ? "ON" : "OFF", on ? 0x1f8a2c : C_SUB);
         } else if (i == NT) {
+            text_draw(s, F.s20b, 30, ry + 9, "Font", C_INK); const char *v = ui_font_label(ui_font_current());
+            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + 9, v, C_INK);
+        } else if (i == NT + 1) {
             text_draw(s, F.s20b, 30, ry + 9, "Recovery email", C_INK); const char *v = M.has_email ? "set" : "not set";
             text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + 9, v, M.has_email ? 0x1f8a2c : C_RED);
-        } else if (i == NT + 1) {
+        } else if (i == NT + 2) {
             text_draw(s, F.s20b, 30, ry + 9, "Check for updates", C_INK);
             const char *v = O.state == OTA_AVAILABLE ? "NEW!" : O.state == OTA_READY ? "restart" : NULL; char vb[40];
             if (!v) { snprintf(vb, sizeof vb, "v%s", O.cur); v = vb; }
             text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + 9, v, O.state == OTA_AVAILABLE || O.state == OTA_READY ? 0x1f8a2c : C_SUB);
         } else text_draw(s, F.s20b, 30, ry + 9, "Log out", C_RED);
     }
-    ui_hints(s, "A|Change;B|Back");
+    ui_hints(s, g_ssel == NT ? "A|Next font;B|Back" : "A|Change;B|Back");
 }
 const Screen scr_settings = { "settings", NULL, s_draw, s_key, NULL };

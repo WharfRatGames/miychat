@@ -9,6 +9,7 @@
 
 typedef struct Font Font;
 
+void fonts_reset(void);
 int  fonts_load(const char *path);                    /* fonts.dat from tools/genfonts.py; 0 = ok */
 Font *font_get(int size, int weight);                 /* NULL if that size/weight isn't in the file */
 int  font_height(const Font *f);
