@@ -23,11 +23,11 @@ FAMILIES = {
     "Jersey15": ("Jersey15-Regular.ttf", "Jersey 15", {16: 18, 20: 24, 24: 30}, False),
     "PixelifySans": ("PixelifySans.ttf", "Pixelify Sans", {16: 16, 20: 20, 24: 26}, False),
     "Handjet": ("Handjet.ttf", "Handjet", {16: 20, 20: 26, 24: 32}, True),
-    "BitcountSingle": ("BitcountSingle.ttf", "Bitcount", {16: 14, 20: 18, 24: 24}, True),
+    "BitcountSingle": ("BitcountSingle.ttf", "Bitcount", {16: 18, 20: 22, 24: 28}, True),
     "DotGothic16": ("DotGothic16-Regular.ttf", "DotGothic16", {16: 14, 20: 16, 24: 24}, True),
-    "Micro5": ("Micro5-Regular.ttf", "Micro 5", {16: 18, 20: 24, 24: 30}, True),
-    "Silkscreen": ("Silkscreen-Regular.ttf", "Silkscreen", {16: 8, 20: 8, 24: 16}, False),
-    "PressStart2P": ("PressStart2P-Regular.ttf", "Press Start 2P", {16: 8, 20: 8, 24: 16}, False),
+    "Micro5": ("Micro5-Regular.ttf", "Micro 5", {16: 24, 20: 30, 24: 36}, True),
+    "Silkscreen": ("Silkscreen-Regular.ttf", "Silkscreen", {16: 16, 20: 16, 24: 20}, False),
+    "PressStart2P": ("PressStart2P-Regular.ttf", "Press Start 2P", {16: 12, 20: 16, 24: 20}, False),
 }
 _OVERRIDE = None
 AA = bool(os.environ.get("AA"))                       # keep partial coverage (smooth fonts); the app blends it
