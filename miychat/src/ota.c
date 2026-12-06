@@ -2,6 +2,7 @@
  * file with its SHA-512; files are only moved into place after every hash has been checked. */
 #include "ota.h"
 #include "cfg.h"
+#include "ipc.h"
 #include "json.h"
 #include "pubkey.h"
 #include "../deps/monocypher/monocypher.h"
@@ -169,6 +170,7 @@ static void next_download(void) {                    /* start the next needed fi
     }
     if (msgd) {                                      /* launch.sh restarts the helper on the next (re)launch */
         char fl[400]; snprintf(fl, sizeof fl, "%s/.miychat/restart_msgd", root()); FILE *f = fopen(fl, "w"); if (f) fclose(f); O.restart_msgd = 1;
+        ipc_send("{\"t\":\"quit\"}");                 /* stop the old helper now; the boot supervisor (or launch.sh) starts the new one */
     }
     rmtree_flat(g_stage); snprintf(O.cur, sizeof O.cur, "%s", O.new_ver); O.state = OTA_READY;
 }

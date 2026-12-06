@@ -12,7 +12,8 @@ static int g_scroll = 0;                                   /* pixels scrolled up
 #define MAXW 400
 
 static void open_user(const char *u) { snprintf(g_user, sizeof g_user, "%s", u); g_scroll = 0; model_open_chat(g_user); app_dirty(); }
-static void enter(void *arg) { if (arg) open_user((const char *)arg); }
+int chat_quiet = 0;                                       /* set while other screens are popped through the chat: do not mark messages read */
+static void enter(void *arg) { if (arg && !chat_quiet) open_user((const char *)arg); }
 
 static void sent_cb(const char *t, int ok, void *ud) { (void)ud; if (ok && t[0]) { model_send_text(g_user, t); g_scroll = 0; } }
 void chat_compose(void);
@@ -23,7 +24,7 @@ void chat_compose(void) { char title[40]; snprintf(title, sizeof title, "To: %.2
 static const Xfer *card(void) {
     const Xfer *x = model_xfer_pending(g_user); if (x) return x;
     x = model_xfer_live(g_user); if (x) return x;
-    for (int i = M.nx - 1; i >= 0; i--) if (!strcmp(M.x[i].peer, g_user) && M.x[i].st >= XS_DONE) return time(NULL) - M.x[i].t_last < 60 ? &M.x[i] : NULL;
+    for (int i = M.nx - 1; i >= 0; i--) if (!strcmp(M.x[i].peer, g_user) && M.x[i].st >= XS_DONE) return net_now() - M.x[i].t_last < 60 ? &M.x[i] : NULL;
     return NULL;
 }
 static int area_bot(void) { return SCR_H - HINTS_H - 8 - (card() ? CARD_H + 6 : 0); }

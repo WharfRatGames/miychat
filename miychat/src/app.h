@@ -36,6 +36,7 @@ const char *fmt_clock(long long ts, char out[16]);  /* "9:41 PM" */
 const char *fmt_ago(long long ts, char out[32]);    /* "last seen 2h ago" */
 
 enum { BR_SEND, BR_FOLDER };
+extern int chat_quiet;
 void chat_compose(void);                            /* open the keyboard to write to the friend in the open chat */
 void browse_start(int mode, const char *start, const char *base, const char *peer);
 void dest_start(const char *xid);                   /* "where to put it" for an incoming offer */

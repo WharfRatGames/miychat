@@ -46,7 +46,7 @@ const char *fmt_clock(long long ts, char out[16]) {
 }
 const char *fmt_ago(long long ts, char out[32]) {
     if (!ts) { snprintf(out, 32, "offline"); return out; }
-    long long d = (long long)time(NULL) - ts; if (d < 0) d = 0;
+    long long d = net_now() - ts; if (d < 0) d = 0;
     if (d < 90) snprintf(out, 32, "last seen just now");
     else if (d < 3600) snprintf(out, 32, "last seen %lldm ago", d / 60);
     else if (d < 86400) snprintf(out, 32, "last seen %lldh ago", d / 3600);

@@ -78,22 +78,22 @@ static int apply_file(const char *t, const J *ev) {
     Xfer *x;
     if (!strcmp(t, "file_queued")) {
         x = xfer_new(); x->out = 1; x->st = XS_HASH; x->cid = (int)j_int(ev, "cid", 0); x->size = j_int(ev, "size", 0);
-        snprintf(x->name, sizeof x->name, "%s", j_str(ev, "name", "")); snprintf(x->peer, sizeof x->peer, "%s", j_str(ev, "to", "")); x->t0 = time(NULL);
+        snprintf(x->name, sizeof x->name, "%s", j_str(ev, "name", "")); snprintf(x->peer, sizeof x->peer, "%s", j_str(ev, "to", "")); x->t0 = net_now();
     } else if (!strcmp(t, "file_offered")) {
         x = model_xfer_cid((int)j_int(ev, "cid", 0)); if (!x) return 0;
         snprintf(x->xid, sizeof x->xid, "%s", j_str(ev, "xid", "")); x->relay_ok = j_bool(ev, "relay_ok", 0); x->st = XS_WAIT;
     } else if (!strcmp(t, "file_offer")) {
         const char *id = j_str(ev, "xid", ""); if (model_xfer(id)) return 0;       /* msgd resends offers when the app attaches */
         x = xfer_new(); snprintf(x->xid, sizeof x->xid, "%s", id); snprintf(x->peer, sizeof x->peer, "%s", j_str(ev, "from", ""));
-        snprintf(x->name, sizeof x->name, "%s", j_str(ev, "name", "")); x->size = j_int(ev, "size", 0); x->st = XS_OFFER; x->t0 = time(NULL);
-        Friend *f = model_friend(x->peer); if (f) { f->unread++; char pv[64]; snprintf(pv, sizeof pv, "sent you a file: %s", x->name); set_preview(f, pv, time(NULL), 0); }
+        snprintf(x->name, sizeof x->name, "%s", j_str(ev, "name", "")); x->size = j_int(ev, "size", 0); x->st = XS_OFFER; x->t0 = net_now();
+        Friend *f = model_friend(x->peer); if (f) { f->unread++; char pv[64]; snprintf(pv, sizeof pv, "sent you a file: %s", x->name); set_preview(f, pv, net_now(), 0); }
     } else if (!(x = xfer_for(ev))) return 0;
-    else if (!strcmp(t, "file_accepted")) { x->st = XS_ACTIVE; x->t0 = time(NULL); }
+    else if (!strcmp(t, "file_accepted")) { x->st = XS_ACTIVE; x->t0 = net_now(); }
     else if (!strcmp(t, "file_declined")) x->st = XS_DECLINED;
     else if (!strcmp(t, "file_cancelled")) x->st = XS_CANCELLED;
     else if (!strcmp(t, "file_p2p_failed")) { x->st = XS_P2PFAIL; x->relay_ok = j_bool(ev, "relay_ok", 0); }
     else if (!strcmp(t, "file_progress")) {
-        long long now = time(NULL), d = j_int(ev, "done", 0);
+        long long now = net_now(), d = j_int(ev, "done", 0);
         if (x->st != XS_ACTIVE) { x->st = XS_ACTIVE; x->t0 = now; x->t_last = now; x->b_last = d; }
         if (now > x->t_last) { double r = (double)(d - x->b_last) / (double)(now - x->t_last); x->rate = x->rate > 0 ? x->rate * 0.5 + r * 0.5 : r; x->t_last = now; x->b_last = d; }
         x->done = d; if (j_int(ev, "total", 0)) x->size = j_int(ev, "total", 0); snprintf(x->mode, sizeof x->mode, "%s", j_str(ev, "mode", ""));
@@ -101,7 +101,7 @@ static int apply_file(const char *t, const J *ev) {
         x->st = XS_DONE; x->done = x->size; if (j_str(ev, "path", "")[0]) snprintf(x->path, sizeof x->path, "%s", j_str(ev, "path", "")); if (j_str(ev, "mode", "")[0]) snprintf(x->mode, sizeof x->mode, "%s", j_str(ev, "mode", ""));
     } else if (!strcmp(t, "file_failed")) { x->st = XS_FAILED; snprintf(x->reason, sizeof x->reason, "%s", j_str(ev, "reason", "")); }
     else return 0;
-    if (x->st >= XS_DONE) x->t_last = time(NULL);          /* when it finished (the chat card fades after a minute) */
+    if (x->st >= XS_DONE) x->t_last = net_now();          /* when it finished (the chat card fades after a minute) */
     return 1;
 }
 
@@ -112,12 +112,15 @@ int model_file_send(const char *to, const char *path) {
 void model_file_accept(Xfer *x, const char *dir, int mode) {
     char ed[500], line[700]; j_escape(ed, sizeof ed, dir);
     snprintf(line, sizeof line, "{\"t\":\"file_accept\",\"xid\":\"%s\",\"dir\":\"%s\",\"mode\":%d}", x->xid, ed, mode); ipc_send(line);
-    x->st = XS_ACTIVE; x->t0 = time(NULL); x->done = 0; M.seq++;
+    x->st = XS_ACTIVE; x->t0 = net_now(); x->done = 0; M.seq++;
 }
 void model_file_simple(const char *t, const Xfer *x) { char line[120]; snprintf(line, sizeof line, "{\"t\":\"%s\",\"xid\":\"%s\"}", t, x->xid); ipc_send(line); }
 
+long long net_now(void) { return (long long)time(NULL) + M.clock_off; }
+
 int model_apply(const J *ev) {
     const char *t = j_str(ev, "t", "");
+    if ((!strcmp(t, "hello") || !strcmp(t, "friends")) && j_int(ev, "now", 0) > 1700000000) M.clock_off = j_int(ev, "now", 0) - (long long)time(NULL);
     if (!strcmp(t, "status")) {
         snprintf(M.state, sizeof M.state, "%s", j_str(ev, "state", "offline")); snprintf(M.user, sizeof M.user, "%s", j_str(ev, "user", ""));
         M.msgd_up = 1; if (strcmp(M.state, "not_logged_in")) M.busy = 0;
@@ -159,7 +162,7 @@ int model_apply(const J *ev) {
 
 void model_send_text(const char *to, const char *text) {
     Conv *c = model_conv(to); Msg m; memset(&m, 0, sizeof m);
-    m.mine = 1; m.cid = ++g_cid; snprintf(m.from, sizeof m.from, "%s", M.user); snprintf(m.text, sizeof m.text, "%s", text); m.ts = time(NULL);
+    m.mine = 1; m.cid = ++g_cid; snprintf(m.from, sizeof m.from, "%s", M.user); snprintf(m.text, sizeof m.text, "%s", text); m.ts = net_now();
     conv_add(c, &m); set_preview(model_friend(to), text, m.ts, 1);
     char et[600], line[800]; j_escape(et, sizeof et, text);
     snprintf(line, sizeof line, "{\"t\":\"send\",\"to\":\"%s\",\"text\":\"%s\",\"cid\":%d}", to, et, m.cid);

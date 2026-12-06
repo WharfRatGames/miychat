@@ -4,6 +4,9 @@ cd "$(dirname "$0")"
 D=/mnt/SDCARD/.miychat
 export HOME="$PWD"
 export MC_ASSETS="$PWD"
+# the device clock is UTC: show times in your time zone (POSIX TZ string; change "tz=" in .miychat/config)
+TZV=$(sed -n 's/^tz=//p' $D/config 2>/dev/null | head -n1)
+export TZ="${TZV:-EST5EDT,M3.2.0,M11.1.0}"
 export MC_ROTATE=180                    # this SDL presents the screen upside down
 export MC_START_MSGD="sh /mnt/SDCARD/.tmp_update/startup/msgd.sh >/dev/null 2>&1 &"
 export LD_LIBRARY_PATH="$PWD/lib:/mnt/SDCARD/miyoo/lib:/config/lib:/customer/lib:$LD_LIBRARY_PATH"
@@ -11,7 +14,7 @@ STARTED=0
 # make sure the message helper is running while the app is open (even if "Receive messages" is off)
 ensure_msgd() {
   if [ -f $D/restart_msgd ]; then      # an update replaced msgd: stop the old one
-    rm -f $D/restart_msgd; pkill -x msgd 2>/dev/null; sleep 1
+    rm -f $D/restart_msgd; kill $(pidof msgd) 2>/dev/null; sleep 1
   fi
   if ! pidof msgd >/dev/null 2>&1 && [ -x $D/msgd ]; then
     # with "Receive messages" on, the boot supervisor restarts it by itself: give it a moment

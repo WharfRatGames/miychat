@@ -25,7 +25,7 @@ void fmt_size(long long n, char *o, int cap) {
     else snprintf(o, cap, "%.1f GB", (double)n / 1073741824.0);
 }
 static void fmt_when(time_t t, char *o, int cap) {
-    struct tm a, b; time_t now = time(NULL); localtime_r(&t, &a); localtime_r(&now, &b); char clk[16]; fmt_clock(t, clk);
+    struct tm a, b; time_t now = (time_t)net_now(); localtime_r(&t, &a); localtime_r(&now, &b); char clk[16]; fmt_clock(t, clk);
     if (a.tm_year == b.tm_year && a.tm_yday == b.tm_yday) snprintf(o, cap, "today %s", clk);
     else if (now - t < 172800 && now - t > 0 && (b.tm_yday - a.tm_yday == 1 || (b.tm_yday == 0 && a.tm_mon == 11 && a.tm_mday == 31))) snprintf(o, cap, "yesterday");
     else { char m[16]; strftime(m, sizeof m, "%b %d", &a); snprintf(o, cap, "%s", m); }
@@ -175,7 +175,7 @@ static struct { char xid[24]; int cid; } g_xs;
 static Xfer *xs_cur(void) { Xfer *x = g_xs.cid ? model_xfer_cid(g_xs.cid) : NULL; return x ? x : model_xfer(g_xs.xid); }
 static void open_xfer(const char *xid, int cid) {
     snprintf(g_xs.xid, sizeof g_xs.xid, "%s", xid ? xid : ""); g_xs.cid = cid;
-    while (app_depth() > 1 && app_top() != &scr_chat) app_pop();
+    chat_quiet = 1; while (app_depth() > 1 && app_top() != &scr_chat) app_pop(); chat_quiet = 0;
     app_push(&scr_xfer, &g_xs);
 }
 void files_open_xfer(const char *xid, int cid) { open_xfer(xid, cid); }
@@ -397,8 +397,8 @@ static void x_draw(SDL_Surface *s) {
 const Screen scr_clash = { "clash", x_enter, x_draw, x_key, NULL };
 
 /* ---------- progress / result ---------- */
-static int g_rsel = 0;
-static void p_enter(void *arg) { (void)arg; g_rsel = 0; }
+static int g_rsel = 0; static time_t g_pin;
+static void p_enter(void *arg) { (void)arg; g_rsel = 0; g_pin = time(NULL); }
 static void p_key(int b) {
     Xfer *x = xs_cur();
     if (b == B_MENU) { app_quit(); return; }
@@ -414,7 +414,12 @@ static void p_key(int b) {
 }
 static void p_draw(SDL_Surface *s) {
     Xfer *x = xs_cur(); ui_background(s);
-    if (!x) { ui_title(s, "File", ""); centered(s, F.s20b, 160, "Getting ready...", C_INK); ui_hints(s, "B|Back"); return; }
+    if (!x) {
+        ui_title(s, "File", "");
+        if (time(NULL) - g_pin > 8) { centered(s, F.s20b, 150, "Nothing is happening.", C_RED); wrapped(s, F.s20, 40, 190, SCR_W - 80, "The Miychat helper may be out of date. Restart the Miyoo, then try again.", C_INK, 1); }
+        else centered(s, F.s20b, 160, "Getting ready...", C_INK);
+        ui_hints(s, "B|Back"); return;
+    }
     char t[160], name[140], z1[24], z2[24], line[160];
     snprintf(t, sizeof t, x->out ? "Sending to %s" : "Receiving from %s", x->peer); ui_title(s, t, "");
     ui_fit(F.s20b, x->name, SCR_W - 60, name, sizeof name); fmt_size(x->size, z2, sizeof z2);

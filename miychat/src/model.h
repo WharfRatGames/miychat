@@ -27,10 +27,12 @@ typedef struct {
     char notice[80];                                /* one-shot message for the login screen (e.g. password changed) */
     int busy;                                       /* a login/signup request is in flight */
     Xfer x[MAX_X]; int nx;                          /* recent transfers, newest last */
+    long long clock_off;                            /* server time minus this device's clock (devices often have no battery clock) */
     long long seq;                                  /* bumps on any change (drives redraws) */
 } Model;
 extern Model M;
 
+long long net_now(void);                            /* current time by the server's clock */
 void model_init(void);
 int model_apply(const J *ev);                       /* 1 if the frame changed something */
 Friend *model_friend(const char *user);
