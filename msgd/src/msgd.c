@@ -62,7 +62,7 @@ typedef struct {
     char user[64], token[128], host[128], path[64];
     int port, tls, popups, vibe, dnd, quiet_start, quiet_end;   /* minutes since midnight, -1 = off */
     int vibe_gpio, vibe_active_low, ra_port, force_ra, reply, reply_window, p2p, p2p_timeout, resume_slot;
-    char app_cmd[200], app_cmd_file[100], quick_flag[100];
+    char app_cmd[200], app_cmd_file[100], quick_flag[100], ra_cfg[160];
     char ra_host[64];
 } Cfg;
 
@@ -78,7 +78,7 @@ static void cfg_load(Cfg *c) {
     strcpy(c->host, "example.invalid"); strcpy(c->path, "/miychat/ws"); strcpy(c->ra_host, "127.0.0.1");
     c->port = 443; c->tls = 1; c->popups = 1; c->vibe = 1; c->quiet_start = c->quiet_end = -1;
     c->vibe_gpio = 48; c->vibe_active_low = 1; c->ra_port = 55355; c->reply = 1; c->reply_window = 15; c->p2p = 1; c->p2p_timeout = 10; c->resume_slot = 0;
-    snprintf(c->app_cmd, sizeof c->app_cmd, "sh /mnt/SDCARD/App/Miychat/launch.sh"); snprintf(c->app_cmd_file, sizeof c->app_cmd_file, "/mnt/SDCARD/.tmp_update/cmd_to_run.sh"); snprintf(c->quick_flag, sizeof c->quick_flag, "/tmp/quick_switch");
+    snprintf(c->app_cmd, sizeof c->app_cmd, "sh /mnt/SDCARD/App/Miychat/launch.sh"); snprintf(c->app_cmd_file, sizeof c->app_cmd_file, "/mnt/SDCARD/.tmp_update/cmd_to_run.sh"); snprintf(c->quick_flag, sizeof c->quick_flag, "/tmp/quick_switch"); snprintf(c->ra_cfg, sizeof c->ra_cfg, "/mnt/SDCARD/RetroArch/.retroarch/retroarch.cfg");
     char p[300], line[256]; cfg_path(p, sizeof p, "config");
     FILE *f = fopen(p, "r"); if (!f) return;
     while (fgets(line, sizeof line, f)) {
@@ -100,6 +100,7 @@ static void cfg_load(Cfg *c) {
         else if (!strcmp(k, "vibe_active_low")) c->vibe_active_low = atoi(v);
         else if (!strcmp(k, "ra_port")) c->ra_port = atoi(v);
         else if (!strcmp(k, "resume_slot")) c->resume_slot = atoi(v);
+        else if (!strcmp(k, "ra_cfg")) snprintf(c->ra_cfg, sizeof c->ra_cfg, "%s", v);
         else if (!strcmp(k, "quick_flag")) snprintf(c->quick_flag, sizeof c->quick_flag, "%s", v);
         else if (!strcmp(k, "app_cmd_file")) snprintf(c->app_cmd_file, sizeof c->app_cmd_file, "%s", v);
         else if (!strcmp(k, "force_retroarch")) c->force_ra = atoi(v);
@@ -619,6 +620,26 @@ static int resume_from_proc(const Cfg *cfg) {
     fclose(o); if (!found && !cfg->force_ra) unlink(p);
     return found || cfg->force_ra ? 0 : -1;
 }
+/* Did RetroArch really write a save state just now? (Not in RetroAchievements hardcore mode: states are blocked there.)
+ * Looks for a *.state* file newer than `since` in RetroArch's savestate_directory (two levels). Unknown directory = assume yes. */
+static int fresh_state_exists(const Cfg *cfg, time_t since) {
+    char dir[300] = "", ln[400]; FILE *f = fopen(cfg->ra_cfg, "r");
+    while (f && fgets(ln, sizeof ln, f)) if (!strncmp(ln, "savestate_directory", 19)) { char *q = strchr(ln, '"'); if (q) { snprintf(dir, sizeof dir, "%s", q + 1); dir[strcspn(dir, "\"\r\n")] = 0; } }
+    if (f) fclose(f);
+    if (!dir[0]) return 1;
+    DIR *d = opendir(dir); if (!d) return 1;
+    struct dirent *e; int found = 0;
+    while (!found && (e = readdir(d))) {
+        if (e->d_name[0] == '.') continue;
+        char p[600]; snprintf(p, sizeof p, "%s/%.250s", dir, e->d_name); struct stat st; if (stat(p, &st)) continue;
+        if (S_ISDIR(st.st_mode)) {
+            DIR *d2 = opendir(p); struct dirent *e2;
+            while (d2 && !found && (e2 = readdir(d2))) { char p2[900]; snprintf(p2, sizeof p2, "%s/%.250s", p, e2->d_name); struct stat s2; if (strstr(e2->d_name, ".state") && !stat(p2, &s2) && s2.st_mtime >= since) found = 1; }
+            if (d2) closedir(d2);
+        } else if (strstr(e->d_name, ".state") && st.st_mtime >= since) found = 1;
+    }
+    closedir(d); return found;
+}
 /* OnionOS keeps the command that started the current game in cmd_to_run.sh: that is the best way to start it again */
 static int resume_script(const Cfg *cfg) {
     char p[300], dir[120], buf[1500]; cfg_path(p, sizeof p, "resume.sh");
@@ -637,7 +658,14 @@ static void reply_jump(void) {
     if (resume_script(&g_rcfg) < 0) { unlink(p); reply_end(); popup_retroarch(&g_rcfg, "Cannot reopen the game - not switching"); return; }
     logf_("reply: jumping to the chat with %s", g_reply_to);
     popup_retroarch(&g_rcfg, "Saving - opening chat...");
+    time_t t0 = time(NULL) - 1;
     ra_send(&g_rcfg, "SAVE_STATE"); usleep(g_rcfg.force_ra ? 100000 : 1200000);
+    if (!fresh_state_exists(&g_rcfg, t0)) {                       /* hardcore mode (or no room): closing the game now would lose where you are */
+        logf_("reply: no save state was written, staying in the game");
+        unlink(p); char rp[300]; cfg_path(rp, sizeof rp, "resume.sh"); unlink(rp);
+        popup_retroarch(&g_rcfg, "Cannot save here (hardcore mode?) - not switching");
+        reply_end(); return;
+    }
     /* OnionOS "quick switch": whatever is in cmd_to_run.sh when the game ends is started next, if /tmp/quick_switch exists.
      * Replace the file atomically (the running game's script is still being read from the old one). */
     char nw[160]; snprintf(nw, sizeof nw, "%s.new", g_rcfg.app_cmd_file);

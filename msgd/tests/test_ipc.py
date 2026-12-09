@@ -403,6 +403,22 @@ class TestReplyFromGame(Base):
         self.assertTrue(os.path.exists(self.tmp.name + "/quick_switch"))     # OnionOS quick switch: run cmd_to_run.sh next
         self.assertNotIn("PAUSE_TOGGLE", self.ra_log)
 
+    async def test_no_save_state_means_stay_in_the_game(self):
+        os.mkdir(self.tmp.name + "/states")                               # RetroArch writes nothing here (hardcore mode)
+        with open(self.tmp.name + "/ra.cfg", "w") as f:
+            f.write('savestate_directory = "%s/states"\n' % self.tmp.name)
+        with open(self.cfg, "a") as f:
+            f.write("ra_cfg=%s/ra.cfg\n" % self.tmp.name)
+        al = await self.setup_friends()
+        await al.send({"t": "send", "to": "dev", "text": "hardcore"})
+        await self.wait_banner(lambda l: l.startswith("alice|hardcore"))
+        await self.press("L", "R")
+        await self.wait_ra(lambda m: m == "SAVE_STATE")
+        await self.wait_ra(lambda m: m.startswith("SHOW_MSG Cannot save"))
+        await asyncio.sleep(0.5)
+        self.assertNotIn("QUIT", self.ra_log)
+        self.assertFalse(os.path.exists(self.dir + "/open_chat"))
+
     async def test_one_press_of_the_chord_is_not_enough(self):
         al = await self.setup_friends()
         await al.send({"t": "send", "to": "dev", "text": "hey"})
