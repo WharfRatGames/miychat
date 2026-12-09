@@ -186,7 +186,7 @@ static void s_draw(SDL_Surface *s) {
             text_draw(s, F.s20b, 30, ry + 9, "Font", C_INK); const char *v = ui_font_label(ui_font_current());
             text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + 9, v, C_INK);
         } else if (i == NT + 2) {
-            text_draw(s, F.s20b, 30, ry + 9, "Recovery email", C_INK); const char *v = M.has_email ? "set" : "not set";
+            text_draw(s, F.s20b, 30, ry + 9, "Recovery email", C_INK); char ef[100]; if (M.has_email && M.email[0]) ui_fit(F.s20b, M.email, SCR_W - 60 - text_width(F.s20b, "Recovery email") - 16, ef, sizeof ef); else snprintf(ef, sizeof ef, "%s", M.has_email ? "set" : "not set"); const char *v = ef;
             text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + 9, v, M.has_email ? 0x1f8a2c : C_RED);
         } else if (i == NT + 3) {
             text_draw(s, F.s20b, 30, ry + 9, "Check for updates", C_INK);
