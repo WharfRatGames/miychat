@@ -55,7 +55,7 @@ static void step(int dir) {                              /* move the selection t
     int si = sel_item(); for (int i = si + dir; i >= 0 && i < g_nitem; i += dir) if (g_item[i].f >= 0) { snprintf(g_seluser, sizeof g_seluser, "%s", M.f[g_item[i].f].user); return; }
     if (dir > 0) g_bar = 0;
 }
-static void bar_run(int i) { if (i == 2) app_push(M.ra_user[0] ? &scr_ra : &scr_settings, M.user); else app_push(i == 0 ? &scr_addfriend : &scr_settings, NULL); }
+static void bar_run(int i) { if (i == 2) app_push(&scr_profile, M.user); else app_push(i == 0 ? &scr_addfriend : &scr_settings, NULL); }
 static void enter(void *arg) { (void)arg; clamp(); }
 
 static void key(int b) {
@@ -88,7 +88,7 @@ static void key(int b) {
 }
 
 static void draw_bar(SDL_Surface *s) {
-    static const char *const lab[NBAR] = { "+ Add friend|+ Add", "Settings", "My RetroAchievements|My RA" }; const char *tag[NBAR] = { NULL, NULL, NULL }; char nb[8];
+    static const char *const lab[NBAR] = { "+ Add friend|+ Add", "Settings", "My profile|Profile" }; const char *tag[NBAR] = { NULL, NULL, NULL }; char nb[8];
     if (M.ni) { snprintf(nb, sizeof nb, "%d", M.ni > 99 ? 99 : M.ni); tag[0] = nb; }
     if (O.state == OTA_AVAILABLE) tag[1] = "NEW";
     ui_actionbar(s, lab, tag, NBAR, g_bar);
@@ -170,21 +170,30 @@ static void event(const J *ev) { (void)ev; clamp(); }
 const Screen scr_friends = { "friends", enter, draw, key, event };
 
 /* ---------- a friend's profile: what they play now and lately ---------- */
-static char g_pu[20] = ""; static int g_psel = 0;
+static char g_pu[20] = ""; static int g_psel = 0, g_pra = 0;      /* g_pra: focus is on the RetroAchievements panel, not the buttons */
+static int p_self(void) { return !strcmp(g_pu, M.user); }
+static int p_has_ra(void) { if (p_self()) return 1; const Friend *f = model_friend(g_pu); return f && f->ra; }
 static const Friend *pfriend(void) { return model_friend(g_pu); }
-static void p_enter(void *arg) { snprintf(g_pu, sizeof g_pu, "%s", arg ? (const char *)arg : ""); g_psel = 0; }
-static void p_run(int i) { if (i == 0) app_push(&scr_chat, g_pu); else if (i == 1) app_push(&scr_quick, g_pu); else if (i == 2) app_push(&scr_sendmenu, g_pu); else app_push(&scr_ra, g_pu); }
-static int p_n(void) { const Friend *f = model_friend(g_pu); return f && f->ra ? 4 : 3; }
+static void p_enter(void *arg) { snprintf(g_pu, sizeof g_pu, "%s", arg ? (const char *)arg : ""); g_psel = 0; g_pra = p_self(); }
+static void p_run(int i) { if (i == 0) app_push(&scr_chat, g_pu); else if (i == 1) app_push(&scr_quick, g_pu); else app_push(&scr_sendmenu, g_pu); }
+static void p_open_ra(void) { if (p_self() && !M.ra_user[0]) app_push(&scr_settings, NULL); else app_push(&scr_ra, g_pu); }
+static int p_n(void) { return 3; }
 static void p_next(int dir) { for (int i = 0; i < M.nf; i++) if (!strcmp(M.f[i].user, g_pu)) { int j = i + dir; if (j >= 0 && j < M.nf) snprintf(g_pu, sizeof g_pu, "%s", M.f[j].user); return; } }
 static void p_key(int b) {
+    if (b == B_B) { app_pop(); return; }
+    if (b == B_MENU) { app_quit(); return; }
+    if (p_self()) { if (b == B_A) p_open_ra(); return; }
+    if (g_pra) {
+        if (b == B_A) p_open_ra(); else if (b == B_DOWN) g_pra = 0; else if (b == B_L) p_next(-1); else if (b == B_R) p_next(1);
+        return;
+    }
     switch (b) {
     case B_LEFT: if (g_psel > 0) g_psel--; break;
     case B_RIGHT: if (g_psel < p_n() - 1) g_psel++; break;
+    case B_UP: if (p_has_ra()) g_pra = 1; break;
     case B_A: p_run(g_psel); break;
     case B_L: p_next(-1); break;
     case B_R: p_next(1); break;
-    case B_B: app_pop(); break;
-    case B_MENU: app_quit(); break;
     }
 }
 static const char *sys_long(const char *s) {
@@ -193,8 +202,24 @@ static const char *sys_long(const char *s) {
     for (unsigned i = 0; i < sizeof T / sizeof *T; i++) if (!strcmp(s, T[i].a)) return T[i].b;
     return s;
 }
+static void p_ra_panel(SDL_Surface *s, int y) {
+    int x = 12, w = SCR_W - 24, on = g_pra || p_self();
+    gfx_box(s, x - (on ? 4 : 0), y - (on ? 4 : 0), w + (on ? 8 : 0), 54 + (on ? 8 : 0), 3, on ? C_WHITE : C_INK, on ? C_WHITE : C_PANEL, 0);
+    gfx_box(s, x, y, w, 54, 3, C_INK, on ? C_GREEN : C_PANEL, 3);
+    text_draw(s, F.s20b, x + 16, y + 6, "RetroAchievements", C_INK);
+    const char *sub = p_self() ? (M.ra_user[0] ? M.ra_user : "not linked - open Settings to link") : "recently played and earned";
+    char fit[96]; ui_fit(F.s16, sub, w - 60, fit, sizeof fit); text_draw(s, F.s16, x + 16, y + 30, fit, on ? C_INK : C_SUB);
+    text_draw(s, F.s20b, x + w - 28, y + 14, ">", C_INK);
+}
 static void p_draw(SDL_Surface *s) {
     ui_background(s); const Friend *f = pfriend();
+    if (p_self()) {
+        ui_title(s, M.user, "you");
+        int x = 12, w = SCR_W - 24, y = TITLE_H + 10;
+        gfx_box(s, x, y, w, 70, 3, C_INK, C_PANEL, 3); text_draw(s, F.s16, x + 16, y + 8, "YOUR PROFILE", C_SUB);
+        text_draw(s, F.s20b, x + 16, y + 32, M.state[0] && !strcmp(M.state, "connected") ? "Online" : "Offline", C_INK);
+        p_ra_panel(s, y + 82); ui_hints(s, "A|Open;B|Back"); return;
+    }
     if (!f) { ui_title(s, "Friend", ""); ui_hints(s, "B|Back"); return; }
     char right[32]; if (f->online) snprintf(right, sizeof right, "online"); else fmt_ago(f->last_seen, right);
     ui_title(s, f->display[0] ? f->display : f->user, right);
@@ -218,8 +243,9 @@ static void p_draw(SDL_Surface *s) {
         ui_fit(F.s16, f->recent[i].game, w - 32 - text_width(F.s16, ago) - 16, fit, sizeof fit);
         text_draw(s, F.s16, x + 16, ry + 3, fit, C_INK); text_draw(s, F.s16, x + w - 16 - text_width(F.s16, ago), ry + 3, ago, C_SUB);
     }
-    static const char *const lab[4] = { "Chat", "Quick reply|Quick", "Send file|File", "RetroAchievements|RA" };
-    ui_actionbar(s, lab, NULL, p_n(), g_psel);
-    ui_hints(s, "A|Choose;Left/Right|Move;B|Back;L/R|Next friend");
+    static const char *const lab[3] = { "Chat", "Quick reply|Quick", "Send file|File" };
+    if (p_has_ra()) p_ra_panel(s, BAR_Y - 70);
+    ui_actionbar(s, lab, NULL, p_n(), g_pra ? -1 : g_psel);
+    ui_hints(s, g_pra ? "A|Open;Down|Buttons;B|Back;L/R|Next friend" : p_has_ra() ? "A|Choose;Left/Right|Move;Up|RetroAchievements;B|Back" : "A|Choose;Left/Right|Move;B|Back;L/R|Next friend");
 }
 const Screen scr_profile = { "profile", p_enter, p_draw, p_key, NULL };

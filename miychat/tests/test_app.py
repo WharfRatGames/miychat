@@ -117,7 +117,14 @@ class TestApp(AppBase):
         await c.send({"t": "signup", "user": "crumbo", "pass": "secret123"})
         while (await c.recv())["t"] != "auth_ok": pass
         await c.send({"t": "set_ra", "user": "CrumboRA"}); await self.until(c, "ra_set")
-        script = LOGIN.replace("shot friends_empty", "key down\nkey down\nkey down\nkey down\nkey down\nkey right\nkey a\nexpect screen settings\n" + "key down\n" * 12 + "shot ra_settings_row\nkey x\nexpect screen ra\nwait 1500\nshot ra_page\nkey b\nexpect screen settings\nkey b\nexpect screen friends\nkey down\nkey right\nkey right\nkey a\nexpect screen ra\nwait 800\nshot ra_from_bar")
+        b = await self.user("beyoo")                                   # a friend with a linked RA name
+        await b.send({"t": "set_ra", "user": "BeyooRA"}); await self.until(b, "ra_set")
+        await b.send({"t": "friend_req", "user": "crumbo"}); await self.until(c, "friend_req")
+        await c.send({"t": "friend_ok", "user": "beyoo"}); await self.until(b, "friends")
+        script = LOGIN.replace("expect screen friends\nshot friends_empty",
+            "expect screen friends\nwait 800\nkey right\nexpect screen profile\nkey up\nshot ra_friend_profile\nkey a\nexpect screen ra\nwait 1000\nshot ra_friend_page\nkey b\nkey b\nexpect screen friends\n"
+            "key down\nkey right\nkey right\nkey a\nexpect screen profile\nshot ra_self_profile\nkey a\nexpect screen ra\nwait 1000\nshot ra_page\nkey b\nkey b\nexpect screen friends\n"
+            "key y\nkey y\nkey y\nkey y\nkey right\nexpect screen settings\n" + "key down\n" * 12 + "shot ra_settings_row")
         rc, out, err = await self.run_app(script)
         self.assertEqual(rc, 0, err + out)
 
