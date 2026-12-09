@@ -61,7 +61,8 @@ static void logf_(const char *fmt, ...) {
 typedef struct {
     char user[64], token[128], host[128], path[64];
     int port, tls, popups, vibe, dnd, quiet_start, quiet_end;   /* minutes since midnight, -1 = off */
-    int vibe_gpio, vibe_active_low, ra_port, force_ra, reply, reply_window, p2p, p2p_timeout;
+    int vibe_gpio, vibe_active_low, ra_port, force_ra, reply, reply_window, p2p, p2p_timeout, resume_slot;
+    char app_cmd[200], app_cmd_file[100];
     char ra_host[64];
 } Cfg;
 
@@ -76,7 +77,8 @@ static void cfg_load(Cfg *c) {
     memset(c, 0, sizeof *c);
     strcpy(c->host, "example.invalid"); strcpy(c->path, "/miychat/ws"); strcpy(c->ra_host, "127.0.0.1");
     c->port = 443; c->tls = 1; c->popups = 1; c->vibe = 1; c->quiet_start = c->quiet_end = -1;
-    c->vibe_gpio = 48; c->vibe_active_low = 1; c->ra_port = 55355; c->reply = 1; c->reply_window = 15; c->p2p = 1; c->p2p_timeout = 10;
+    c->vibe_gpio = 48; c->vibe_active_low = 1; c->ra_port = 55355; c->reply = 1; c->reply_window = 15; c->p2p = 1; c->p2p_timeout = 10; c->resume_slot = 0;
+    snprintf(c->app_cmd, sizeof c->app_cmd, "sh /mnt/SDCARD/App/Miychat/launch.sh"); snprintf(c->app_cmd_file, sizeof c->app_cmd_file, "/tmp/cmd_to_run.sh");
     char p[300], line[256]; cfg_path(p, sizeof p, "config");
     FILE *f = fopen(p, "r"); if (!f) return;
     while (fgets(line, sizeof line, f)) {
@@ -97,6 +99,8 @@ static void cfg_load(Cfg *c) {
         else if (!strcmp(k, "vibe_gpio")) c->vibe_gpio = atoi(v);
         else if (!strcmp(k, "vibe_active_low")) c->vibe_active_low = atoi(v);
         else if (!strcmp(k, "ra_port")) c->ra_port = atoi(v);
+        else if (!strcmp(k, "resume_slot")) c->resume_slot = atoi(v);
+        else if (!strcmp(k, "app_cmd_file")) snprintf(c->app_cmd_file, sizeof c->app_cmd_file, "%s", v);
         else if (!strcmp(k, "force_retroarch")) c->force_ra = atoi(v);
         else if (!strcmp(k, "reply")) c->reply = atoi(v);
         else if (!strcmp(k, "p2p")) c->p2p = atoi(v);
@@ -423,20 +427,6 @@ static void ra_send(const Cfg *cfg, const char *cmd) {          /* one RetroArch
 static void popup_retroarch(const Cfg *cfg, const char *text) {
     char buf[MAX_TEXT + 16]; snprintf(buf, sizeof buf, "SHOW_MSG %s", text); ra_send(cfg, buf);
 }
-/* GET_STATUS -> 1 playing, 0 paused, -1 no answer */
-static int ra_status(const Cfg *cfg) {
-    int s = socket(AF_INET, SOCK_DGRAM, 0); if (s < 0) return -1;
-    struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(cfg->ra_port) };
-    inet_pton(AF_INET, cfg->ra_host, &a.sin_addr);
-    struct timeval tv = { 0, 400000 }; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
-    sendto(s, "GET_STATUS", 10, 0, (struct sockaddr *)&a, sizeof a);
-    char b[200]; int n = recv(s, b, sizeof b - 1, 0); close(s);
-    if (n <= 0) return -1; b[n] = 0;
-    if (strstr(b, "PAUSED")) return 0;
-    if (strstr(b, "PLAYING")) return 1;
-    return -1;
-}
-
 /* RetroArch's font is ASCII: map anything else to '?', drop control chars, shorten */
 static void ra_text(char *out, size_t cap, const char *from, const char *text) {
     size_t n = 0; char tmp[MAX_TEXT];
@@ -449,74 +439,71 @@ static void ra_text(char *out, size_t cap, const char *from, const char *text) {
     out[n] = 0;
 }
 
-/* ---------- reply from inside a game: press L+R after a pop-up, pick A/B/Y (X cancels) ----------
- * ARMED for reply_window seconds after a pop-up (watching the buttons), REPLYING while the list is up. */
-#define KEY_BTN_A 57
-#define KEY_BTN_B 29
-#define KEY_BTN_X 42
-#define KEY_BTN_Y 56
+/* ---------- from inside a game: press L+R twice after a pop-up to save the game and open that chat ---------- */
 #define KEY_BTN_L 18
 #define KEY_BTN_R 20
 #define KEY_BTN_MENU 1
-typedef enum { R_IDLE, R_ARMED, R_REPLYING } RState;
+typedef enum { R_IDLE, R_ARMED } RState;
 static long long mono_ms(void);
 static Conn *g_conn; static int g_authed;                      /* defined with the IPC code below */
 static RState g_rs = R_IDLE;
-static int g_evfd = -1, g_kl = 0, g_kr = 0, g_both = 0, g_paused = 0, g_grabbed = 0;
+static int g_evfd = -1, g_kl = 0, g_kr = 0, g_both = 0;
 static long long g_chord_at = 0;                                 /* when the first L+R press happened (it must be pressed twice) */
-static long long g_rs_deadline = 0, g_rs_show = 0;
+static long long g_rs_deadline = 0;
 static char g_reply_to[40];
 static Cfg g_rcfg;
-static char g_quick[3][64];
 
-static void quick_load(void) {
-    static const char *const def[3] = { "brb", "gg!", "on my way" }; int n = 0;
-    char p[300], line[200]; cfg_path(p, sizeof p, "quick.txt");
-    FILE *f = fopen(p, "r");
-    while (f && n < 3 && fgets(line, sizeof line, f)) { line[strcspn(line, "\r\n")] = 0; if (line[0]) snprintf(g_quick[n++], sizeof g_quick[0], "%s", line); }
-    if (f) fclose(f);
-    while (n < 3) { snprintf(g_quick[n], sizeof g_quick[0], "%s", def[n]); n++; }
-}
-static void reply_end(void) {                                   /* always leaves the game running and the buttons free */
-    if (g_evfd >= 0) { if (g_grabbed) ioctl(g_evfd, EVIOCGRAB, 0); close(g_evfd); }
-    g_evfd = -1; g_grabbed = 0; g_kl = g_kr = g_both = 0; g_chord_at = 0;
-    if (g_paused) { ra_send(&g_rcfg, "PAUSE_TOGGLE"); g_paused = 0; }
-    g_rs = R_IDLE;
-}
-static void reply_show_list(void) {
-    char who[40]; ra_text(who, sizeof who, g_reply_to, ""); who[strcspn(who, ":")] = 0;
-    char l[200], q[3][24]; for (int i = 0; i < 3; i++) { char t[64]; ra_text(t, sizeof t, "", g_quick[i]); const char *x = t[0] == ':' ? t + 1 : t; while (*x == ' ') x++; snprintf(q[i], sizeof q[i], "%.20s", x); }
-    snprintf(l, sizeof l, "Reply to %s:  A %s   B %s   Y %s   X cancel", who, q[0], q[1], q[2]);
-    popup_retroarch(&g_rcfg, l);
+static void reply_end(void) {                                   /* leaves the buttons free again */
+    if (g_evfd >= 0) close(g_evfd);
+    g_evfd = -1; g_kl = g_kr = g_both = 0; g_chord_at = 0; g_rs = R_IDLE;
 }
 static void reply_arm(const Cfg *cfg, const char *from) {
     if (!cfg->reply) return;
-    if (g_rs == R_REPLYING) return;                              /* don't change the target mid-reply */
     if (g_rs == R_IDLE) {
         const char *dev = getenv("MIYCHAT_EVDEV"); if (!dev) dev = "/dev/input/event0";
         g_evfd = open(dev, O_RDONLY | O_NONBLOCK); if (g_evfd < 0) { logf_("reply: cannot open %s", dev); return; }
-        g_kl = g_kr = g_both = 0; g_chord_at = 0; quick_load();
+        g_kl = g_kr = g_both = 0; g_chord_at = 0;
     }
     g_rcfg = *cfg; snprintf(g_reply_to, sizeof g_reply_to, "%s", from);
     g_rs = R_ARMED; g_rs_deadline = mono_ms() + (long long)cfg->reply_window * 1000;
 }
-static void reply_start(void) {
-    int st = ra_status(&g_rcfg);
-    if (st != 0) { ra_send(&g_rcfg, "PAUSE_TOGGLE"); g_paused = 1; }   /* playing (or unknown): pause it */
-    if (st != 1) { g_grabbed = ioctl(g_evfd, EVIOCGRAB, 1) == 0; }     /* already paused/unknown: keep the buttons away from RetroArch's menu */
-    g_rs = R_REPLYING; g_rs_deadline = mono_ms() + 20000; g_rs_show = mono_ms() + 2000;
-    reply_show_list();
+/* the running RetroArch's command line, as a shell command that starts the same game again from its saved state */
+static int resume_script(const Cfg *cfg) {
+    char p[300]; cfg_path(p, sizeof p, "resume.sh");
+    FILE *o = fopen(p, "w"); if (!o) return -1;
+    DIR *d = opendir("/proc"); struct dirent *e; int found = 0;
+    while (d && !found && (e = readdir(d))) {
+        if (!isdigit((unsigned char)e->d_name[0])) continue;
+        char q[300], comm[32] = ""; snprintf(q, sizeof q, "/proc/%s/comm", e->d_name);
+        FILE *f = fopen(q, "r"); if (!f) continue;
+        if (fgets(comm, sizeof comm, f)) found = strstr(comm, "retroarch") || !strncmp(comm, "ra32", 4);
+        fclose(f); if (!found) continue;
+        snprintf(q, sizeof q, "/proc/%s/cwd", e->d_name); char cwd[300]; ssize_t n = readlink(q, cwd, sizeof cwd - 1);
+        if (n > 0) { cwd[n] = 0; fprintf(o, "cd '%s'\n", cwd); }
+        snprintf(q, sizeof q, "/proc/%s/cmdline", e->d_name); f = fopen(q, "r");
+        static char cl[4096]; size_t m = f ? fread(cl, 1, sizeof cl - 1, f) : 0; if (f) fclose(f); cl[m] = 0;
+        fputs("exec", o);
+        for (size_t i = 0; i < m; i += strlen(cl + i) + 1) {
+            fputs(" '", o); for (const char *c = cl + i; *c; c++) { if (*c == '\'') fputs("'\\''", o); else fputc(*c, o); } fputc('\'', o);
+        }
+        fprintf(o, " -e %d\n", cfg->resume_slot);                 /* load the state saved a moment ago */
+    }
+    if (d) closedir(d);
+    fclose(o); if (!found && !cfg->force_ra) unlink(p);
+    return found || cfg->force_ra ? 0 : -1;
 }
-static void reply_choose(int i) {
-    char t[160];
-    if (g_conn && g_authed) {
-        char et[200], eu[100], out[400]; jesc_buf(et, sizeof et, g_quick[i]); jesc_buf(eu, sizeof eu, g_reply_to);
-        snprintf(out, sizeof out, "{\"t\":\"send\",\"to\":\"%s\",\"text\":\"%s\"}", eu, et);
-        if (ws_send(g_conn, 1, out, strlen(out)) < 0) snprintf(t, sizeof t, "Not sent - connection lost");
-        else { char w[60], x[80]; ra_text(w, sizeof w, g_reply_to, ""); w[strcspn(w, ":")] = 0; ra_text(x, sizeof x, "", g_quick[i]); snprintf(t, sizeof t, "Sent to %s:%s", w, x + 1); }
-    } else snprintf(t, sizeof t, "Offline - not sent");
-    logf_("reply to %s: %s", g_reply_to, g_quick[i]);
-    reply_end(); popup_retroarch(&g_rcfg, t);
+/* L+R twice: save the game, close it, open Miychat in this chat; leaving the app starts the game again (launch.sh) */
+static void reply_jump(void) {
+    char p[300]; cfg_path(p, sizeof p, "open_chat");
+    FILE *f = fopen(p, "w"); if (f) { fputs(g_reply_to, f); fclose(f); }
+    if (resume_script(&g_rcfg) < 0) { unlink(p); reply_end(); popup_retroarch(&g_rcfg, "Cannot reopen the game - not switching"); return; }
+    logf_("reply: jumping to the chat with %s", g_reply_to);
+    popup_retroarch(&g_rcfg, "Saving - opening chat...");
+    ra_send(&g_rcfg, "SAVE_STATE"); usleep(g_rcfg.force_ra ? 100000 : 1200000);
+    ra_send(&g_rcfg, "QUIT");
+    FILE *c = fopen(g_rcfg.app_cmd_file, "w");                    /* OnionOS runs this after the game exits */
+    if (c) { fprintf(c, "%s\n", g_rcfg.app_cmd); fclose(c); }
+    reply_end();
 }
 static void reply_events(void) {
     struct input_event ev[16]; ssize_t n;
@@ -524,34 +511,21 @@ static void reply_events(void) {
         for (size_t k = 0; g_evfd >= 0 && k < (size_t)n / sizeof ev[0]; k++) {
             if (ev[k].type != EV_KEY) continue;
             int code = ev[k].code, down = ev[k].value == 1, up = ev[k].value == 0;
-            if (g_rs == R_ARMED) {
-                if (code == KEY_BTN_L) g_kl = down ? 1 : up ? 0 : g_kl;
-                if (code == KEY_BTN_R) g_kr = down ? 1 : up ? 0 : g_kr;
-                int both = g_kl && g_kr;
-                if (both && !g_both) {                                   /* a fresh L+R press */
-                    long long now = mono_ms();
-                    if (g_chord_at && now - g_chord_at <= 1500) { g_chord_at = 0; g_both = both; reply_start(); continue; }
-                    g_chord_at = now;
-                }
-                g_both = both;
-            } else if (g_rs == R_REPLYING && down) {
-                if (code == KEY_BTN_A) reply_choose(0);
-                else if (code == KEY_BTN_B) reply_choose(1);
-                else if (code == KEY_BTN_Y) reply_choose(2);
-                else if (code == KEY_BTN_X || code == KEY_BTN_MENU) { reply_end(); popup_retroarch(&g_rcfg, "Reply cancelled"); }
+            if (code == KEY_BTN_L) g_kl = down ? 1 : up ? 0 : g_kl;
+            if (code == KEY_BTN_R) g_kr = down ? 1 : up ? 0 : g_kr;
+            int both = g_kl && g_kr;
+            if (both && !g_both) {                                       /* a fresh L+R press */
+                long long now = mono_ms();
+                if (g_chord_at && now - g_chord_at <= 1500) { g_chord_at = 0; g_both = both; reply_jump(); continue; }
+                g_chord_at = now;
             }
+            g_both = both;
         }
     }
     if (n == 0 && g_evfd >= 0) reply_end();                       /* device closed under us */
 }
 static void reply_tick(void) {
-    if (g_rs == R_IDLE) return;
-    long long now = mono_ms();
-    if (g_rs == R_ARMED && now > g_rs_deadline) { reply_end(); return; }
-    if (g_rs == R_REPLYING) {
-        if (now > g_rs_deadline) { reply_end(); popup_retroarch(&g_rcfg, "Reply cancelled"); return; }
-        if (now >= g_rs_show) { g_rs_show = now + 2000; reply_show_list(); }
-    }
+    if (g_rs == R_ARMED && mono_ms() > g_rs_deadline) reply_end();
 }
 
 /* apps_n() is defined with the IPC code below */
@@ -561,7 +535,7 @@ static void notify(const Cfg *cfg, const char *from, const char *text) {
     if (cfg->dnd || in_quiet_hours(cfg)) return;
     if (cfg->popups && retroarch_running(cfg)) {
         char t[160]; ra_text(t, sizeof t, from, text);
-        if (cfg->reply) strncat(t, "  [L+R twice to reply]", sizeof t - strlen(t) - 1);
+        if (cfg->reply) strncat(t, "  [L+R twice: chat]", sizeof t - strlen(t) - 1);
         popup_retroarch(cfg, t); reply_arm(cfg, from);
     }
     if (cfg->vibe) vibrate(cfg);

@@ -33,6 +33,12 @@ while :; do
   ./miychat 2> miychat.log
   [ $? = 42 ] || break                  # 42 = "restart me" (after an update)
 done
+# L+R twice in a game: the helper saved the game and closed it; start it again from that save
+if [ -f $D/resume.sh ]; then
+  cp $D/resume.sh /tmp/miychat_resume.sh; rm -f $D/resume.sh
+  [ $STARTED = 1 ] && ! grep -q '^receive=1' $D/config 2>/dev/null && pkill -x msgd 2>/dev/null
+  exec sh /tmp/miychat_resume.sh
+fi
 # receive is off and we started the helper just for this visit: stop it again
 if [ $STARTED = 1 ] && ! grep -q '^receive=1' $D/config 2>/dev/null; then
   pkill -x msgd 2>/dev/null

@@ -23,12 +23,25 @@ void app_reset(const Screen *s, void *arg) { g_depth = 0; app_push(s, arg); }
 void app_key(int b) { const Screen *t = app_top(); if (t && t->key) t->key(b); g_dirty = 1; }
 void app_draw(SDL_Surface *s) { const Screen *t = app_top(); if (t) t->draw(s); }
 
+static void open_chat_request(void);
 void app_event(const J *ev) {
     int changed = model_apply(ev);
     const char *t = j_str(ev, "t", "");
     if (!strcmp(t, "status") || !strcmp(t, "auth_ok")) app_route();
+    else if (!strcmp(t, "friends")) open_chat_request();
     const Screen *top = app_top(); if (top && top->event) top->event(ev);
     if (changed) g_dirty = 1;
+}
+
+/* msgd (L+R twice in a game) leaves the friend's name in open_chat: go straight to that chat, once */
+static void open_chat_request(void) {
+    static char who[48]; const char *dir = getenv("MIYCHAT_DIR"); char p[300];
+    if (app_top() != &scr_friends || !M.nf) return;
+    snprintf(p, sizeof p, "%s/open_chat", dir ? dir : "/mnt/SDCARD/.miychat");
+    FILE *f = fopen(p, "r"); if (!f) return;
+    who[0] = 0; if (fgets(who, sizeof who, f)) who[strcspn(who, "\r\n")] = 0;
+    fclose(f); remove(p);
+    for (int i = 0; i < M.nf; i++) if (!strcmp(M.f[i].user, who)) { app_push(&scr_chat, M.f[i].user); return; }
 }
 
 /* login screen when msgd says we're not logged in; friends once we are (never steals focus from the keyboard etc.) */
@@ -37,6 +50,7 @@ void app_route(void) {
     if (!M.msgd_up) { if (top != &scr_nohelper) app_reset(&scr_nohelper, NULL); return; }
     if (!strcmp(M.state, "not_logged_in")) { if (top != &scr_login && top != &scr_signup && top != &scr_reset && top != &scr_kbd) app_reset(&scr_login, NULL); return; }
     if (top == &scr_login || top == &scr_signup || top == &scr_reset || top == &scr_nohelper) app_reset(&scr_friends, NULL);
+    open_chat_request();
 }
 
 const char *fmt_clock(long long ts, char out[16]) {

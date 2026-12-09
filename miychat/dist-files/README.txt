@@ -27,8 +27,8 @@ SETTINGS (Y on the friends list)
 
 REPLYING FROM A GAME
   When a message pops up over a RetroArch game, press L + R together twice (a quick double press) within 15 seconds.
-  The game pauses and shows  A brb   B gg!   Y on my way   X cancel.  Press A, B or Y to send
-  that reply (the first three lines of your quick replies), or X to cancel. The game then resumes.
+  The game is saved and closed, Miychat opens straight in that chat, and when you leave Miychat
+  the game starts again from where you were.
   Turn it off with Settings > Reply from games.
 
 SENDING FILES
