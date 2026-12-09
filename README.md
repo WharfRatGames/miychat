@@ -85,3 +85,5 @@ Bundled under the SIL Open Font License: Share Tech Mono, VT323, Jersey 10, Jers
 ## Disclaimer
 
 Miychat is a messenger and a way to move files between your own devices and your friends'. **You are responsible for everything you send and receive.** Only share files you have the legal right to share - for example your own save games and save states, and ROMs you own or are otherwise allowed to copy. Do not use Miychat to share copyrighted material without permission or anything else that is illegal where you live. The Miychat authors do not host, review or distribute user files, take no responsibility for what users share, and provide the software as is, with no warranty. Receivers must always accept a file before it is saved, and should only accept files from people they trust.
+
+Credits: the message chime is "bell-chime-alert" by plasterbrain (freesound.org, sound 419493).

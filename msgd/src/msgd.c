@@ -63,7 +63,7 @@ typedef struct {
     int port, tls, popups, vibe, dnd, quiet_start, quiet_end;   /* minutes since midnight, -1 = off */
     int vibe_gpio, vibe_active_low, ra_port, force_ra, reply, reply_window, p2p, p2p_timeout, resume_slot;
     char app_cmd[200], app_cmd_file[100], quick_flag[100], ra_cfg[160];
-    int icon, icon_x, icon_y, online_alerts, alert_gap;                           /* the unread-message icon on the OnionOS menu */
+    int icon, icon_x, icon_y, online_alerts, alert_gap, sound;                           /* the unread-message icon on the OnionOS menu */
     char ra_host[64], activity[16];     /* what friends may see: everything / game / online / invisible */
 } Cfg;
 
@@ -76,7 +76,7 @@ static int parse_hhmm(const char *v) {
 
 static void cfg_load(Cfg *c) {
     memset(c, 0, sizeof *c);
-    c->host[0] = 0; strcpy(c->path, "/miychat/ws"); strcpy(c->ra_host, "127.0.0.1"); strcpy(c->activity, "everything"); c->alert_gap = 60; c->icon = 1; c->icon_x = 420; c->icon_y = 8;
+    c->host[0] = 0; strcpy(c->path, "/miychat/ws"); strcpy(c->ra_host, "127.0.0.1"); strcpy(c->activity, "everything"); c->alert_gap = 60; c->sound = 1; c->icon = 1; c->icon_x = 420; c->icon_y = 8;
     c->port = 443; c->tls = 1; c->popups = 1; c->vibe = 1; c->quiet_start = c->quiet_end = -1;
     c->vibe_gpio = 48; c->vibe_active_low = 1; c->ra_port = 55355; c->reply = 1; c->reply_window = 15; c->p2p = 1; c->p2p_timeout = 10; c->resume_slot = 0;
     snprintf(c->app_cmd, sizeof c->app_cmd, "sh /mnt/SDCARD/App/Miychat/launch.sh"); snprintf(c->app_cmd_file, sizeof c->app_cmd_file, "/mnt/SDCARD/.tmp_update/cmd_to_run.sh"); snprintf(c->quick_flag, sizeof c->quick_flag, "/tmp/quick_switch"); snprintf(c->ra_cfg, sizeof c->ra_cfg, "/mnt/SDCARD/RetroArch/.retroarch/retroarch.cfg");
@@ -94,6 +94,7 @@ static void cfg_load(Cfg *c) {
         else if (!strcmp(k, "ra_host")) snprintf(c->ra_host, sizeof c->ra_host, "%s", v);
         else if (!strcmp(k, "activity")) { if (!strcmp(v, "everything") || !strcmp(v, "game") || !strcmp(v, "online") || !strcmp(v, "invisible")) snprintf(c->activity, sizeof c->activity, "%s", v); }
         else if (!strcmp(k, "icon")) c->icon = atoi(v);
+        else if (!strcmp(k, "sound")) c->sound = atoi(v);
         else if (!strcmp(k, "online_alerts")) c->online_alerts = atoi(v);
         else if (!strcmp(k, "alert_gap")) c->alert_gap = atoi(v);
         else if (!strcmp(k, "icon_x")) c->icon_x = atoi(v);
@@ -428,6 +429,25 @@ static void vibrate(const Cfg *cfg) {
     snprintf(p, sizeof p, "%s/value", dir);
     const char *on = cfg->vibe_active_low ? "0" : "1", *off = cfg->vibe_active_low ? "1" : "0";
     gpio_write(p, on); usleep(90000); gpio_write(p, off); usleep(90000); gpio_write(p, on); usleep(90000); gpio_write(p, off);
+}
+
+/* the message chime: ffplay (shipped with OnionOS) plays App/Miychat/chime.wav; started detached so nothing waits for it */
+static void chime(const Cfg *cfg) {
+    if (!cfg->sound) return;
+    const char *tl = getenv("MIYCHAT_BANNER_LOG");
+    if (tl) { FILE *f = fopen(tl, "a"); if (f) { fputs("SOUND\n", f); fclose(f); } return; }
+    char wav[300]; snprintf(wav, sizeof wav, "%s/../App/Miychat/chime.wav", g_dir);
+    struct stat st; if (stat(wav, &st)) return;
+    pid_t p = fork(); if (p < 0) return;
+    if (p == 0) {
+        if (fork() != 0) _exit(0);                                  /* detach: the grandchild plays, init reaps it */
+        int nul = open("/dev/null", O_RDWR); if (nul >= 0) { dup2(nul, 0); dup2(nul, 1); dup2(nul, 2); }
+        setenv("LD_LIBRARY_PATH", "/mnt/SDCARD/miyoo/lib:/mnt/SDCARD/.tmp_update/lib:/lib:/config/lib:/customer/lib", 1);
+        setenv("LD_PRELOAD", "/mnt/SDCARD/miyoo/lib/libpadsp.so", 1);   /* sound goes through the OnionOS audio server, as for games */
+        execl("/mnt/SDCARD/.tmp_update/bin/ffplay", "ffplay", "-nodisp", "-autoexit", "-t", "3", "-loglevel", "quiet", wav, (char *)NULL);
+        _exit(0);
+    }
+    waitpid(p, NULL, 0);
 }
 
 static void ra_send(const Cfg *cfg, const char *cmd) {          /* one RetroArch network command (UDP) */
@@ -779,6 +799,7 @@ static void notify_as(const Cfg *cfg, const char *label, const char *from, const
         if (ra) reply_arm(cfg, from);
     }
     if (cfg->vibe) vibrate(cfg);
+    if (!strcmp(label, "NEW MESSAGE")) chime(cfg);
 }
 
 /* ---------- inbox ---------- */

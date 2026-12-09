@@ -82,7 +82,7 @@ const Screen scr_addfriend = { "addfriend", a_enter, a_draw, a_key, NULL };
 
 /* ---------- settings ---------- */
 typedef struct { const char *label, *key; int def; } Tog;
-static const Tog TOGS[] = { { "Receive messages", "receive", 1 }, { "Pop-ups over games", "popups", 1 }, { "Reply from games", "reply", 1 }, { "Vibration", "vibe", 1 }, { "Do not disturb", "dnd", 0 }, { "Unread icon on menu", "icon", 1 }, { "Friend online alerts", "online_alerts", 0 } };
+static const Tog TOGS[] = { { "Receive messages", "receive", 1 }, { "Pop-ups over games", "popups", 1 }, { "Reply from games", "reply", 1 }, { "Vibration", "vibe", 1 }, { "Do not disturb", "dnd", 0 }, { "Unread icon on menu", "icon", 1 }, { "Message sound", "sound", 1 }, { "Friend online alerts", "online_alerts", 0 } };
 #define NT ((int)(sizeof TOGS / sizeof *TOGS))
 static int g_ssel = 0;      /* 0..NT-1 toggles, NT activity, NT+1 font, NT+2 email, NT+3 updates, NT+4 log out */
 static void s_email(const char *t, int ok, void *ud) { (void)ud; if (!ok) return; char e[200], line[300]; j_escape(e, sizeof e, t); snprintf(line, sizeof line, "{\"t\":\"set_email\",\"email\":\"%s\"}", e); ipc_send(line); }
@@ -171,7 +171,7 @@ static void s_key(int b) {
 }
 static void s_draw(SDL_Surface *s) {
     ui_background(s); ui_title(s, "Settings", M.user);
-    int y = TITLE_H + 8, rowh = 30;
+    int y = TITLE_H + 8, rowh = 27;
     ui_list_frame(s, 12, y, SCR_W - 24, (NT + 5) * rowh + 6);
     for (int i = 0; i <= NT + 4; i++) {
         int ry = y + 3 + i * rowh, sel = i == g_ssel;

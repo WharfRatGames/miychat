@@ -317,6 +317,21 @@ class TestFileOfferBanner(Base):
         self.assertTrue(line.endswith("|FILE OFFER"), line)
 
 
+class TestMessageSound(Base):
+    async def test_chime_on_a_new_message(self):
+        a, _ = await self.logged_in_app()
+        al = await self.alice()
+        await al.send({"t": "friend_req", "user": "dev"})
+        await a.until("friend_req")
+        await a.send({"t": "friend_ok", "user": "alice"})
+        await self.until(al, "friend_ok")
+        a.close()
+        await asyncio.sleep(0.5)
+        await al.send({"t": "send", "to": "dev", "text": "hello"})
+        await self.wait_banner(lambda l: l.startswith("alice|hello"))
+        self.assertIn("SOUND", open(self.blog).read())
+
+
 class TestOnlineAlerts(Base):
     async def setup_pair(self):
         a, _ = await self.logged_in_app()

@@ -69,3 +69,5 @@ NOTES
 REMOVE
   Delete App/Miychat, .miychat and .tmp_update/startup/msgd.sh from the card.
   (.miychat holds your saved login; deleting it logs you out.)
+
+Credits: the message chime is "bell-chime-alert" by plasterbrain (freesound.org, sound 419493).
