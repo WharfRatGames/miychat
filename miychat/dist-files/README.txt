@@ -25,6 +25,11 @@ SETTINGS (Y on the friends list)
   Receive messages   ON keeps the helper running in the background (pop-ups while you play)
   Pop-ups, Reply from games, Vibration, Do not disturb, Font (11 to choose from), Recovery email, Check for updates, Log out
 
+POP-UPS
+  Over a RetroArch game the message shows as RetroArch text. On any other screen (the OnionOS menu, other
+  emulators, other apps) a banner is drawn across the top of the screen for about 5 seconds.
+  Turn both off with Settings > Pop-ups over games.
+
 REPLYING FROM A GAME
   When a message pops up over a RetroArch game, press L + R together twice (a quick double press) within 15 seconds.
   The game is saved and closed, Miychat opens straight in that chat, and when you leave Miychat

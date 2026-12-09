@@ -439,6 +439,74 @@ static void ra_text(char *out, size_t cap, const char *from, const char *text) {
     out[n] = 0;
 }
 
+
+/* ---------- banner: a pop-up message drawn straight onto the screen (any app, not just RetroArch) ----------
+ * /dev/fb0 on the Miyoo Mini is three 640x480 pages (BGRA) and the panel is mounted upside down.
+ * A short-lived child process keeps drawing the banner on whichever page is showing, then puts back what was under it
+ * (only pixels still showing our banner, so anything the foreground program drew meanwhile is left alone). */
+#include <linux/fb.h>
+#include <sys/wait.h>
+#include <sys/mman.h>
+#include "banner_font.h"
+static long long mono_ms(void);
+#define BN_H 36
+static pid_t g_banner = 0;
+static void banner_child(const char *text, int ms) {
+    const char *dev = getenv("MIYCHAT_FB"); if (!dev) dev = "/dev/fb0";
+    int fd = open(dev, O_RDWR); if (fd < 0) _exit(1);
+    struct fb_var_screeninfo v; struct fb_fix_screeninfo fx;
+    if (ioctl(fd, FBIOGET_VSCREENINFO, &v) || ioctl(fd, FBIOGET_FSCREENINFO, &fx)) _exit(2);
+    int W = 640, H = 480, bpp = v.bits_per_pixel / 8; size_t stride = fx.line_length;
+    if (bpp != 4 || (int)v.xres < W || (int)v.yres < H) _exit(3);
+    int pages = (int)(v.yres_virtual / v.yres); if (pages < 1) pages = 1; if (pages > 4) pages = 4;
+    size_t len = stride * v.yres_virtual;
+    unsigned char *fb = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0); if (fb == MAP_FAILED) _exit(4);
+    /* the banner as the viewer sees it (top of the screen), then turned 180 degrees into the panel's layout */
+    static unsigned int img[640 * BN_H], rot[640 * BN_H];
+    for (int i = 0; i < W * BN_H; i++) img[i] = 0xFF14183C;
+    for (int x = 0; x < W; x++) img[x] = img[(BN_H - 1) * W + x] = img[W + x] = 0xFF78FFA0;
+    for (int y = 0; y < BN_H; y++) img[y * W] = img[y * W + W - 1] = 0xFF78FFA0;
+    int n = (int)strlen(text), maxc = (W - 20) / BF_W; if (n > maxc) n = maxc;
+    for (int i = 0; i < n; i++) {
+        int g = (unsigned char)text[i]; if (g < 32 || g > 126) g = '?';
+        for (int y = 0; y < BF_H; y++) { unsigned short r = bf_rows[(g - 32) * BF_H + y];
+            for (int x = 0; x < BF_W; x++) if (r & (1 << (BF_W - 1 - x))) img[(8 + y) * W + 10 + i * BF_W + x] = 0xFFFFFFFF; }
+    }
+    for (int y = 0; y < BN_H; y++) for (int x = 0; x < W; x++) rot[(BN_H - 1 - y) * W + (W - 1 - x)] = img[y * W + x];
+    int row0 = H - BN_H;                                          /* the panel's last rows are the viewer's top */
+    size_t band = (size_t)W * 4;
+    unsigned char *save[4] = { 0 }; int saved[4] = { 0 };
+    for (int p = 0; p < pages; p++) save[p] = malloc(band * BN_H);
+    long long end = mono_ms() + ms;
+    while (mono_ms() < end) {
+        if (ioctl(fd, FBIOGET_VSCREENINFO, &v) == 0) {
+            int p = (int)(v.yoffset / v.yres); if (p >= pages) p = 0;
+            unsigned char *base = fb + ((size_t)p * v.yres + row0) * stride;
+            if (!saved[p]) { for (int y = 0; y < BN_H; y++) memcpy(save[p] + y * band, base + y * stride, band); saved[p] = 1; }
+            for (int y = 0; y < BN_H; y++) memcpy(base + y * stride, rot + y * W, band);
+        }
+        usleep(15000);
+    }
+    for (int p = 0; p < pages; p++) {                              /* put back what was underneath */
+        if (!saved[p]) continue;
+        unsigned char *base = fb + ((size_t)p * v.yres + row0) * stride;
+        for (int y = 0; y < BN_H; y++) for (int x = 0; x < W; x++) {
+            unsigned int cur; memcpy(&cur, base + y * stride + x * 4, 4);
+            if (cur == rot[y * W + x]) memcpy(base + y * stride + x * 4, save[p] + y * band + x * 4, 4);
+        }
+    }
+    _exit(0);
+}
+static void banner_show(const Cfg *cfg, const char *text, int ms) {
+    (void)cfg;
+    if (g_banner > 0) { kill(g_banner, SIGKILL); waitpid(g_banner, NULL, 0); g_banner = 0; }
+    char t[100]; snprintf(t, sizeof t, "%s", text);
+    pid_t p = fork(); if (p < 0) return;
+    if (p == 0) { signal(SIGTERM, SIG_DFL); banner_child(t, ms); }
+    g_banner = p;
+}
+static void banner_reap(void) { if (g_banner > 0 && waitpid(g_banner, NULL, WNOHANG) == g_banner) g_banner = 0; }
+
 /* ---------- from inside a game: press L+R twice after a pop-up to save the game and open that chat ---------- */
 #define KEY_BTN_L 18
 #define KEY_BTN_R 20
@@ -525,6 +593,7 @@ static void reply_events(void) {
     if (n == 0 && g_evfd >= 0) reply_end();                       /* device closed under us */
 }
 static void reply_tick(void) {
+    banner_reap();
     if (g_rs == R_ARMED && mono_ms() > g_rs_deadline) reply_end();
 }
 
@@ -537,6 +606,8 @@ static void notify(const Cfg *cfg, const char *from, const char *text) {
         char t[160]; ra_text(t, sizeof t, from, text);
         if (cfg->reply) strncat(t, "  [L+R twice: chat]", sizeof t - strlen(t) - 1);
         popup_retroarch(cfg, t); reply_arm(cfg, from);
+    } else if (cfg->popups) {                                  /* any other screen (menu, other emulators...): draw our own banner */
+        char t[160]; ra_text(t, sizeof t, from, text); banner_show(cfg, t, 5000);
     }
     if (cfg->vibe) vibrate(cfg);
 }
@@ -817,6 +888,7 @@ int main(int argc, char **argv) {
     if (psa_crypto_init() != PSA_SUCCESS) { fprintf(stderr, "psa init failed\n"); return 1; }
     if (argc >= 4 && (!strcmp(argv[1], "login") || !strcmp(argv[1], "signup"))) return cmd_auth(argv[1], argv[2], argv[3]);
     if (argc >= 2 && !strcmp(argv[1], "vibetest")) { Cfg c; cfg_load(&c); vibrate(&c); return 0; }
+    if (argc >= 3 && !strcmp(argv[1], "bannertest")) { Cfg c; cfg_load(&c); banner_child(argv[2], argc > 3 ? atoi(argv[3]) : 4000); return 0; }
     if (argc >= 3 && !strcmp(argv[1], "popuptest")) { Cfg c; cfg_load(&c); c.force_ra = 1; char t[160]; ra_text(t, sizeof t, "test", argv[2]); popup_retroarch(&c, t); return 0; }
     mkdir(g_dir, 0700);
     int io = ipc_open();
@@ -838,6 +910,7 @@ int main(int argc, char **argv) {
         ipc_idle(backoff * 1000);
         backoff = backoff * 2 > 120 ? 120 : backoff * 2;
     }
+    if (g_banner > 0) kill(g_banner, SIGKILL);
     xfer_shutdown();
     reply_end();
     unlink(g_sock);
