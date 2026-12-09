@@ -480,7 +480,7 @@ static int bn_text(unsigned int *img, const BGlyph *g, const unsigned char *pool
     (void)asc; return x;
 }
 static int bn_width(const BGlyph *g, const char *t) { int w = 0; for (; *t; t++) { int c = (unsigned char)*t; if (c < 32 || c > 126) c = '?'; w += g[c - 32].adv; } return w; }
-static void banner_child(const char *who, const char *msg, int ms) {
+static void banner_child(const char *who, const char *msg, const char *hint, int ms) {
     const char *dev = getenv("MIYCHAT_FB"); if (!dev) dev = "/dev/fb0";
     int fd = open(dev, O_RDWR); if (fd < 0) _exit(1);
     struct fb_var_screeninfo v; struct fb_fix_screeninfo fx;
@@ -498,7 +498,8 @@ static void banner_child(const char *who, const char *msg, int ms) {
         inmask[y * BN_W + x] = (unsigned char)o; img[y * BN_W + x] = !o ? 0 : i ? 0xFF1E1E1E : 0xFFFF9628;      /* BGRA: dark grey card, orange border */
     }
     const unsigned int ORANGE = 0xFFFF9628, GREY = 0xFF969696, WHITE = 0xFFFFFFFF;
-    bn_text(img, bf12_g, bf12_pool, BF12_ASC, 16, 24, "NEW MESSAGE", GREY, BN_W);
+    char head[80]; snprintf(head, sizeof head, hint && hint[0] ? "NEW MESSAGE  -  %s" : "NEW MESSAGE", hint ? hint : "");
+    bn_text(img, bf12_g, bf12_pool, BF12_ASC, 16, 24, head, GREY, BN_W - 100);
     int mw = bn_width(bf12_g, "MIYCHAT"); bn_text(img, bf12_g, bf12_pool, BF12_ASC, BN_W - 16 - mw, 24, "MIYCHAT", ORANGE, BN_W);
     char lab[64]; snprintf(lab, sizeof lab, "%.40s:", who);
     int x = bn_text(img, bf20_g, bf20_pool, BF20_ASC, 16, 56, lab, ORANGE, BN_W - 16) + bn_width(bf20_g, " ");
@@ -542,12 +543,14 @@ static void banner_child(const char *who, const char *msg, int ms) {
         }
     _exit(0);
 }
-static void banner_show(const Cfg *cfg, const char *from, const char *text, int ms) {
+static void banner_show(const Cfg *cfg, const char *from, const char *text, const char *hint, int ms) {
     (void)cfg;
+    const char *tl = getenv("MIYCHAT_BANNER_LOG");                  /* tests: record the banner instead of drawing it */
+    if (tl) { FILE *f = fopen(tl, "a"); if (f) { fprintf(f, "%s|%s|%s\n", from, text, hint ? hint : ""); fclose(f); } return; }
     if (g_banner > 0) { kill(g_banner, SIGTERM); waitpid(g_banner, NULL, 0); g_banner = 0; }
-    char w[48], t[200]; snprintf(w, sizeof w, "%s", from); snprintf(t, sizeof t, "%s", text);
+    char w[48], t[200], h[60]; snprintf(w, sizeof w, "%s", from); snprintf(t, sizeof t, "%s", text); snprintf(h, sizeof h, "%s", hint ? hint : "");
     pid_t p = fork(); if (p < 0) return;
-    if (p == 0) banner_child(w, t, ms);
+    if (p == 0) banner_child(w, t, h, ms);
     g_banner = p;
 }
 static void banner_reap(void) { if (g_banner > 0 && waitpid(g_banner, NULL, WNOHANG) == g_banner) g_banner = 0; }
@@ -647,12 +650,11 @@ static int apps_n(void);
 static void notify(const Cfg *cfg, const char *from, const char *text) {
     if (apps_n() > 0) return;                                  /* the app is open: no pop-up or buzz */
     if (cfg->dnd || in_quiet_hours(cfg)) return;
-    if (cfg->popups && retroarch_running(cfg)) {
-        char t[160]; ra_text(t, sizeof t, from, text);
-        if (cfg->reply) strncat(t, "  [L+R twice: chat]", sizeof t - strlen(t) - 1);
-        popup_retroarch(cfg, t); reply_arm(cfg, from);
-    } else if (cfg->popups) {                                  /* any other screen (menu, other emulators...): draw our own banner */
-        char w[48], t[160]; ra_text(w, sizeof w, from, ""); w[strcspn(w, ":")] = 0; ra_text(t, sizeof t, "", text); banner_show(cfg, w, t[0] == ':' ? t + (t[1] == ' ' ? 2 : 1) : t, 5000);
+    if (cfg->popups) {                                         /* the same banner on every screen, RetroArch included */
+        int ra = retroarch_running(cfg);
+        char w[48], t[160]; ra_text(w, sizeof w, from, ""); w[strcspn(w, ":")] = 0; ra_text(t, sizeof t, "", text);
+        banner_show(cfg, w, t[0] == ':' ? t + (t[1] == ' ' ? 2 : 1) : t, ra && cfg->reply ? "L+R twice to reply" : "", 5000);
+        if (ra) reply_arm(cfg, from);
     }
     if (cfg->vibe) vibrate(cfg);
 }
@@ -933,7 +935,7 @@ int main(int argc, char **argv) {
     if (psa_crypto_init() != PSA_SUCCESS) { fprintf(stderr, "psa init failed\n"); return 1; }
     if (argc >= 4 && (!strcmp(argv[1], "login") || !strcmp(argv[1], "signup"))) return cmd_auth(argv[1], argv[2], argv[3]);
     if (argc >= 2 && !strcmp(argv[1], "vibetest")) { Cfg c; cfg_load(&c); vibrate(&c); return 0; }
-    if (argc >= 3 && !strcmp(argv[1], "bannertest")) { Cfg c; cfg_load(&c); banner_child(argv[2], argc > 3 ? argv[3] : "", argc > 4 ? atoi(argv[4]) : 4000); return 0; }
+    if (argc >= 3 && !strcmp(argv[1], "bannertest")) { Cfg c; cfg_load(&c); banner_child(argv[2], argc > 3 ? argv[3] : "", argc > 5 ? argv[5] : "", argc > 4 ? atoi(argv[4]) : 4000); return 0; }
     if (argc >= 3 && !strcmp(argv[1], "popuptest")) { Cfg c; cfg_load(&c); c.force_ra = 1; char t[160]; ra_text(t, sizeof t, "test", argv[2]); popup_retroarch(&c, t); return 0; }
     mkdir(g_dir, 0700);
     int io = ipc_open();

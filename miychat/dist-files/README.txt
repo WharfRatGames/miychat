@@ -28,9 +28,8 @@ SETTINGS (Y on the friends list)
   Pop-ups, Reply from games, Vibration, Do not disturb, Font (11 to choose from), Recovery email, Check for updates, Log out
 
 POP-UPS
-  Over a RetroArch game the message shows as RetroArch text. On any other screen (the OnionOS menu, other
-  emulators, other apps) a small "NEW MESSAGE" card is drawn at the top of the screen for about 5 seconds.
-  Turn both off with Settings > Pop-ups over games.
+  A message shows as a small "NEW MESSAGE" card at the top of the screen, over games, the OnionOS menu and other apps,
+  for about 5 seconds (and the Miyoo buzzes if Vibration is on). Turn both off with Settings > Pop-ups over games / Vibration.
 
 REPLYING FROM A GAME
   When a message pops up over a RetroArch game, press L + R together twice (a quick double press) within 15 seconds.
@@ -51,7 +50,6 @@ UPDATES
   checks by itself when it starts). Only releases signed by the Miychat author install.
 
 NOTES
-  - Pop-ups show over RetroArch games; on other screens a small message card is drawn at the top.
   - Only plain text up to 200 characters; emoji show as ?.
 
 REMOVE

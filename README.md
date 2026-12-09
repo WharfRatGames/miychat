@@ -7,7 +7,7 @@ Retro pixel look, made for a 640x480 screen and a D-pad.
 ## Features
 
 - **Friends-only chat.** Sign up with a username and password, add friends by name, and talk in simple text conversations with delivery and read ticks.
-- **Message pop-ups on any screen.** Over a RetroArch game you get RetroArch's own message plus a buzz. On any other screen (the OnionOS menu, other emulators, ports) a small "NEW MESSAGE" card is drawn at the top of the screen and puts the picture back when it goes away.
+- **Message pop-ups on any screen.** A small "NEW MESSAGE" card is drawn at the top of the screen over RetroArch, the OnionOS menu, other emulators and ports, with a buzz if vibration is on. It puts the picture back when it goes away.
 - **Reply from a game.** Press **L + R** twice after a pop-up: the game is saved and closed, Miychat opens in that chat, and the game starts again from where you left it when you leave the app.
 - **File sharing.** Send saves, states, ROMs or any file to a friend. They get an offer in the chat and must accept before anything moves. Files go directly from Miyoo to Miyoo (no size limit); if that fails, a server relay can be used after asking. The receiver picks the folder and what to do if the name already exists.
 - **D-pad friendly.** Friends and chats have a bar of buttons at the bottom (Add friend, Settings / Write, Quick reply, Send file) alongside the X / Y shortcuts. Quick replies are editable.

@@ -77,7 +77,8 @@ class Base(unittest.IsolatedAsyncioTestCase):
         with open(self.cfg, "w") as f:
             f.write("host=127.0.0.1\nport=%d\ntls=0\nvibe=0\nforce_retroarch=1\nreply=0\nra_port=%d\n"
                     % (self.srv.port, self.udp.getsockname()[1]))
-        self.env = dict(os.environ, MIYCHAT_DIR=self.dir, MIYCHAT_SOCK=self.sock)
+        self.blog = t + "/banner.log"
+        self.env = dict(os.environ, MIYCHAT_DIR=self.dir, MIYCHAT_SOCK=self.sock, MIYCHAT_BANNER_LOG=self.blog)
         self.procs, self.clients, self.apps = [], [], []
 
     async def asyncTearDown(self):
@@ -133,6 +134,16 @@ class Base(unittest.IsolatedAsyncioTestCase):
         with open(self.cfg) as f:
             return dict(l.rstrip("\n").split("=", 1) for l in f if "=" in l)
 
+    async def wait_banner(self, pred, timeout=5):
+        end = time.time() + timeout
+        while time.time() < end:
+            if os.path.exists(self.blog):
+                for l in open(self.blog).read().splitlines():
+                    if pred(l):
+                        return l
+            await asyncio.sleep(0.05)
+        self.fail("no banner; log: %r" % (open(self.blog).read() if os.path.exists(self.blog) else None))
+
     async def udp_recv(self, timeout):
         self.udp.settimeout(timeout)
         try:
@@ -185,13 +196,14 @@ class TestIPC(Base):
         m = await a.until("msg")
         self.assertEqual((m["from"], m["text"]), ("alice", "hi dev"))
         self.assertIsNone(await self.udp_recv(1.5))
+        self.assertFalse(os.path.exists(self.blog))
         with open(self.dir + "/inbox.jsonl") as f:
             self.assertIn("hi dev", f.read())
         # app closes -> pop-up works again
         a.close()
         await asyncio.sleep(0.5)
         await al.send({"t": "send", "to": "dev", "text": "popup now"})
-        self.assertEqual(await self.udp_recv(4), b"SHOW_MSG alice: popup now")
+        await self.wait_banner(lambda l: l == "alice|popup now|L+R twice to reply" or l == "alice|popup now|")
 
     async def test_app_attaching_mid_session_gets_status_and_fresh_roster(self):
         a, _ = await self.logged_in_app()
@@ -367,14 +379,14 @@ class TestReplyFromGame(Base):
 
     async def popup_and_chord(self, al, text="want to play?"):
         await al.send({"t": "send", "to": "dev", "text": text})
-        await self.wait_ra(lambda m: m.startswith("SHOW_MSG alice: " + text))
+        await self.wait_banner(lambda l: l.startswith("alice|" + text))
         await self.press("L", "R")
 
     async def test_double_chord_saves_quits_and_opens_the_chat(self):
         al = await self.setup_friends()
         await al.send({"t": "send", "to": "dev", "text": "want to play?"})
-        hint = await self.wait_ra(lambda m: m.startswith("SHOW_MSG alice: want to play?"))
-        self.assertTrue(hint.endswith("[L+R twice: chat]"), hint)
+        line = await self.wait_banner(lambda l: l.startswith("alice|want to play?"))
+        self.assertEqual(line, "alice|want to play?|L+R twice to reply")
         await self.press("L", "R")
         await self.wait_ra(lambda m: m == "SAVE_STATE")
         await self.wait_ra(lambda m: m == "QUIT")
@@ -387,7 +399,7 @@ class TestReplyFromGame(Base):
     async def test_one_press_of_the_chord_is_not_enough(self):
         al = await self.setup_friends()
         await al.send({"t": "send", "to": "dev", "text": "hey"})
-        await self.wait_ra(lambda m: m.startswith("SHOW_MSG alice: hey"))
+        await self.wait_banner(lambda l: l.startswith("alice|hey"))
         for _ in range(100):
             try:
                 self.ev = os.open(self.fifo, os.O_WRONLY | os.O_NONBLOCK)
@@ -409,7 +421,7 @@ class TestReplyFromGame(Base):
             f.write("reply_window=3\n")
         al = await self.setup_friends()
         await al.send({"t": "send", "to": "dev", "text": "late"})
-        await self.wait_ra(lambda m: m.startswith("SHOW_MSG alice: late"))
+        await self.wait_banner(lambda l: l.startswith("alice|late"))
         await asyncio.sleep(4)
         with self.assertRaises(OSError):                 # msgd closed the button device again
             for _ in range(20):
@@ -423,8 +435,8 @@ class TestReplyFromGame(Base):
             f.write("reply=0\n")
         al = await self.setup_friends()
         await al.send({"t": "send", "to": "dev", "text": "plain"})
-        m = await self.wait_ra(lambda m: m.startswith("SHOW_MSG alice: plain"))
-        self.assertEqual(m, "SHOW_MSG alice: plain")
+        m = await self.wait_banner(lambda l: l.startswith("alice|plain"))
+        self.assertEqual(m, "alice|plain|")
         with self.assertRaises(OSError):
             os.open(self.fifo, os.O_WRONLY | os.O_NONBLOCK)
 
