@@ -12,7 +12,7 @@ static int g_top = 0, g_bar = -1;                       /* g_bar: -1 = the list 
 static int g_sort = 0;                                  /* 0 online first, 1 playing first, 2 unread first, 3 A-Z */
 static char g_seluser[20] = "";                         /* the selected friend (by name, so a re-sort keeps it) */
 static const char *const SORTS[] = { "online first", "playing first", "unread first", "A-Z" };
-#define NBAR 2
+#define NBAR 3
 
 typedef struct { int f; const char *head; } Item;       /* f >= 0: friend M.f[f]; f < 0: a section header */
 static Item g_item[MAX_FRIENDS * 2 + 8]; static int g_nitem;
@@ -55,7 +55,7 @@ static void step(int dir) {                              /* move the selection t
     int si = sel_item(); for (int i = si + dir; i >= 0 && i < g_nitem; i += dir) if (g_item[i].f >= 0) { snprintf(g_seluser, sizeof g_seluser, "%s", M.f[g_item[i].f].user); return; }
     if (dir > 0) g_bar = 0;
 }
-static void bar_run(int i) { app_push(i == 0 ? &scr_addfriend : &scr_settings, NULL); }
+static void bar_run(int i) { if (i == 2) app_push(M.ra_user[0] ? &scr_ra : &scr_settings, M.user); else app_push(i == 0 ? &scr_addfriend : &scr_settings, NULL); }
 static void enter(void *arg) { (void)arg; clamp(); }
 
 static void key(int b) {
@@ -88,7 +88,7 @@ static void key(int b) {
 }
 
 static void draw_bar(SDL_Surface *s) {
-    static const char *const lab[NBAR] = { "+ Add friend|+ Add", "Settings" }; const char *tag[NBAR] = { NULL, NULL }; char nb[8];
+    static const char *const lab[NBAR] = { "+ Add friend|+ Add", "Settings", "My RetroAchievements|My RA" }; const char *tag[NBAR] = { NULL, NULL, NULL }; char nb[8];
     if (M.ni) { snprintf(nb, sizeof nb, "%d", M.ni > 99 ? 99 : M.ni); tag[0] = nb; }
     if (O.state == OTA_AVAILABLE) tag[1] = "NEW";
     ui_actionbar(s, lab, tag, NBAR, g_bar);

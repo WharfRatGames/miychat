@@ -117,7 +117,7 @@ class TestApp(AppBase):
         await c.send({"t": "signup", "user": "crumbo", "pass": "secret123"})
         while (await c.recv())["t"] != "auth_ok": pass
         await c.send({"t": "set_ra", "user": "CrumboRA"}); await self.until(c, "ra_set")
-        script = LOGIN.replace("shot friends_empty", "key down\nkey down\nkey down\nkey down\nkey down\nkey right\nkey a\nexpect screen settings\n" + "key down\n" * 12 + "shot ra_settings_row\nkey x\nexpect screen ra\nwait 1500\nshot ra_page\nkey b\nexpect screen settings")
+        script = LOGIN.replace("shot friends_empty", "key down\nkey down\nkey down\nkey down\nkey down\nkey right\nkey a\nexpect screen settings\n" + "key down\n" * 12 + "shot ra_settings_row\nkey x\nexpect screen ra\nwait 1500\nshot ra_page\nkey b\nexpect screen settings\nkey b\nexpect screen friends\nkey down\nkey right\nkey right\nkey a\nexpect screen ra\nwait 800\nshot ra_from_bar")
         rc, out, err = await self.run_app(script)
         self.assertEqual(rc, 0, err + out)
 
