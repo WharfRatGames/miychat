@@ -921,7 +921,7 @@ static void anon_exchange(App *a, const char *line) {
     free(pl); conn_close(&c);
 }
 
-static const char *const FORWARD[] = { "set_email", "send", "history", "friend_req", "friend_ok", "friend_rm", "block", "read", "presence_set", "roster", NULL };
+static const char *const FORWARD[] = { "set_email", "send", "history", "friend_req", "friend_ok", "friend_rm", "block", "read", "presence_set", "roster", "set_ra", "ra_get", "ra_badge", NULL };
 
 static void handle_app_line(App *a, char *line) {
     if (line[0] != '{') return;

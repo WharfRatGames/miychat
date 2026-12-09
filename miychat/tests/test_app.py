@@ -109,6 +109,18 @@ class TestApp(AppBase):
         self.assertEqual(rc, 0, err)
         self.assertEqual(self.srv.db.execute("select name,email from users").fetchall(), [("crumbo", "crumbo@example.com")])
 
+    async def test_ra_page_from_settings(self):
+        sys.path.insert(0, os.path.join(ROOT, "..", "server", "tests"))
+        from test_server import FakeRA
+        self.srv.ra = FakeRA()
+        c = await WSClient.connect(self.url); self.clients.append(c)
+        await c.send({"t": "signup", "user": "crumbo", "pass": "secret123"})
+        while (await c.recv())["t"] != "auth_ok": pass
+        await c.send({"t": "set_ra", "user": "CrumboRA"}); await self.until(c, "ra_set")
+        script = LOGIN.replace("shot friends_empty", "key down\nkey down\nkey down\nkey down\nkey down\nkey right\nkey a\nexpect screen settings\n" + "key down\n" * 12 + "shot ra_settings_row\nkey x\nexpect screen ra\nwait 1500\nshot ra_page\nkey b\nexpect screen settings")
+        rc, out, err = await self.run_app(script)
+        self.assertEqual(rc, 0, err + out)
+
     async def test_bad_password_shows_error_and_stays_on_login(self):
         await self.user("crumbo")
         rc, out, err = await self.run_app(LOGIN.replace("expect screen friends\nshot friends_empty", "wait 1500\nexpect screen login\nshot bad_login"))

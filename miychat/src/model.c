@@ -47,7 +47,7 @@ static void apply_roster(const J *ev) {
         Friend *f = &M.f[M.nf++]; memset(f, 0, sizeof *f);
         snprintf(f->user, sizeof f->user, "%s", j_str(c, "user", "")); snprintf(f->display, sizeof f->display, "%s", j_str(c, "display", f->user));
         read_activity(f, c);
-        f->online = j_bool(c, "online", 0); f->last_seen = j_int(c, "last_seen", 0);
+        f->ra = j_bool(c, "ra", 0); f->online = j_bool(c, "online", 0); f->last_seen = j_int(c, "last_seen", 0);
         for (int i = 0; i < nold; i++) if (!strcmp(old[i].user, f->user)) { f->unread = old[i].unread; snprintf(f->preview, sizeof f->preview, "%s", old[i].preview); f->preview_ts = old[i].preview_ts; }
     }
     for (const J *c = j_get(ev, "incoming") ? j_get(ev, "incoming")->child : NULL; c && M.ni < MAX_REQ; c = c->next) if (c->t == J_STR) snprintf(M.incoming[M.ni++], 20, "%s", c->s);
@@ -133,12 +133,13 @@ int model_apply(const J *ev) {
         snprintf(M.state, sizeof M.state, "%s", j_str(ev, "state", "offline")); snprintf(M.user, sizeof M.user, "%s", j_str(ev, "user", ""));
         M.msgd_up = 1; if (strcmp(M.state, "not_logged_in")) M.busy = 0;
     } else if (!strcmp(t, "auth_ok")) { snprintf(M.user, sizeof M.user, "%s", j_str(ev, "user", M.user)); M.busy = 0; }
-    else if (!strcmp(t, "hello") || !strcmp(t, "friends")) { apply_roster(ev); if (j_get(ev, "has_email")) { M.has_email = j_bool(ev, "has_email", 0); snprintf(M.email, sizeof M.email, "%s", j_str(ev, "email", "")); } }
+    else if (!strcmp(t, "hello") || !strcmp(t, "friends")) { apply_roster(ev); if (j_get(ev, "ra_user")) snprintf(M.ra_user, sizeof M.ra_user, "%s", j_str(ev, "ra_user", "")); if (j_get(ev, "has_email")) { M.has_email = j_bool(ev, "has_email", 0); snprintf(M.email, sizeof M.email, "%s", j_str(ev, "email", "")); } }
     else if (!strncmp(t, "file_", 5)) { if (!apply_file(t, ev)) return 0; }
+    else if (!strcmp(t, "ra_set")) snprintf(M.ra_user, sizeof M.ra_user, "%s", j_str(ev, "user", ""));
     else if (!strcmp(t, "email_set")) { M.has_email = j_bool(ev, "has_email", 0); snprintf(M.email, sizeof M.email, "%s", j_str(ev, "email", "")); }
     else if (!strcmp(t, "presence")) {
         Friend *f = model_friend(j_str(ev, "user", ""));
-        if (f) { f->online = j_bool(ev, "online", 0); f->last_seen = j_int(ev, "last_seen", f->last_seen); read_activity(f, ev); }
+        if (f) { f->ra = j_bool(ev, "ra", 0); f->online = j_bool(ev, "online", 0); f->last_seen = j_int(ev, "last_seen", f->last_seen); read_activity(f, ev); }
     } else if (!strcmp(t, "msg")) {
         const char *from = j_str(ev, "from", ""); Conv *c = model_conv(from); Msg m; memset(&m, 0, sizeof m);
         m.id = j_int(ev, "id", 0); snprintf(m.from, sizeof m.from, "%s", from); snprintf(m.text, sizeof m.text, "%s", j_str(ev, "text", "")); m.ts = j_int(ev, "ts", 0); m.state = 3;

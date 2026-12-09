@@ -173,12 +173,13 @@ const Screen scr_friends = { "friends", enter, draw, key, event };
 static char g_pu[20] = ""; static int g_psel = 0;
 static const Friend *pfriend(void) { return model_friend(g_pu); }
 static void p_enter(void *arg) { snprintf(g_pu, sizeof g_pu, "%s", arg ? (const char *)arg : ""); g_psel = 0; }
-static void p_run(int i) { if (i == 0) app_push(&scr_chat, g_pu); else if (i == 1) app_push(&scr_quick, g_pu); else app_push(&scr_sendmenu, g_pu); }
+static void p_run(int i) { if (i == 0) app_push(&scr_chat, g_pu); else if (i == 1) app_push(&scr_quick, g_pu); else if (i == 2) app_push(&scr_sendmenu, g_pu); else app_push(&scr_ra, g_pu); }
+static int p_n(void) { const Friend *f = model_friend(g_pu); return f && f->ra ? 4 : 3; }
 static void p_next(int dir) { for (int i = 0; i < M.nf; i++) if (!strcmp(M.f[i].user, g_pu)) { int j = i + dir; if (j >= 0 && j < M.nf) snprintf(g_pu, sizeof g_pu, "%s", M.f[j].user); return; } }
 static void p_key(int b) {
     switch (b) {
     case B_LEFT: if (g_psel > 0) g_psel--; break;
-    case B_RIGHT: if (g_psel < 2) g_psel++; break;
+    case B_RIGHT: if (g_psel < p_n() - 1) g_psel++; break;
     case B_A: p_run(g_psel); break;
     case B_L: p_next(-1); break;
     case B_R: p_next(1); break;
@@ -217,8 +218,8 @@ static void p_draw(SDL_Surface *s) {
         ui_fit(F.s16, f->recent[i].game, w - 32 - text_width(F.s16, ago) - 16, fit, sizeof fit);
         text_draw(s, F.s16, x + 16, ry + 3, fit, C_INK); text_draw(s, F.s16, x + w - 16 - text_width(F.s16, ago), ry + 3, ago, C_SUB);
     }
-    static const char *const lab[3] = { "Chat", "Quick reply|Quick", "Send file|File" };
-    ui_actionbar(s, lab, NULL, 3, g_psel);
+    static const char *const lab[4] = { "Chat", "Quick reply|Quick", "Send file|File", "RetroAchievements|RA" };
+    ui_actionbar(s, lab, NULL, p_n(), g_psel);
     ui_hints(s, "A|Choose;Left/Right|Move;B|Back;L/R|Next friend");
 }
 const Screen scr_profile = { "profile", p_enter, p_draw, p_key, NULL };

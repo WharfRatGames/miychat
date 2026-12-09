@@ -8,7 +8,7 @@
 #define MAX_MSGS 200
 
 typedef struct { char game[64], system[16]; long long ts; } Played;
-typedef struct { char user[20], display[24], playing[64], system[16]; int online, unread, nrecent; long long last_seen, since; char preview[64]; long long preview_ts; Played recent[3]; } Friend;
+typedef struct { char user[20], display[24], playing[64], system[16]; int online, unread, nrecent, ra; long long last_seen, since; char preview[64]; long long preview_ts; Played recent[3]; } Friend;
 typedef struct { long long id; char from[20], text[256]; long long ts; int mine, state, cid; } Msg;   /* state: 0 sending, 1 sent, 2 delivered, 3 read */
 typedef struct { char with[20]; Msg msgs[MAX_MSGS]; int n; int loaded; } Conv;
 
@@ -25,6 +25,7 @@ typedef struct {
     char outgoing[MAX_REQ][20]; int no;
     char err_code[32], err_msg[100]; long long err_seq;   /* last server error; err_seq bumps on each new one */
     char email[100];                                /* that email address (only ever sent to the account owner) */
+    char ra_user[40];                               /* my linked RetroAchievements name, "" if none */
     int has_email;                                  /* account has a recovery email on the server */
     char notice[80];                                /* one-shot message for the login screen (e.g. password changed) */
     int busy;                                       /* a login/signup request is in flight */

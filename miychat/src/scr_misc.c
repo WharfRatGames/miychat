@@ -86,6 +86,7 @@ static const Tog TOGS[] = { { "Receive messages", "receive", 1 }, { "Pop-ups ove
 #define NT ((int)(sizeof TOGS / sizeof *TOGS))
 static int g_ssel = 0;      /* 0..NT-1 toggles, NT activity, NT+1 font, NT+2 email, NT+3 updates, NT+4 log out */
 static void s_email(const char *t, int ok, void *ud) { (void)ud; if (!ok) return; char e[200], line[300]; j_escape(e, sizeof e, t); snprintf(line, sizeof line, "{\"t\":\"set_email\",\"email\":\"%s\"}", e); ipc_send(line); }
+static void s_ra(const char *t, int ok, void *ud) { (void)ud; if (!ok) return; char e[80], line[140]; j_escape(e, sizeof e, t); snprintf(line, sizeof line, "{\"t\":\"set_ra\",\"user\":\"%s\"}", e); ipc_send(line); }
 static void s_toggle(int i) {
     int v = !cfg_get_int(TOGS[i].key, TOGS[i].def); cfg_set_val(TOGS[i].key, v ? "1" : "0");
     if (i == 0) { if (!v) ipc_send("{\"t\":\"quit\"}"); else { const char *sh = getenv("MC_START_MSGD"); if (sh) { if (system(sh)) {} } } }
@@ -156,24 +157,26 @@ const Screen scr_activity = { "activity", ac_enter, ac_draw, ac_key, NULL };
 static void s_key(int b) {
     switch (b) {
     case B_UP: if (g_ssel > 0) g_ssel--; break;
-    case B_DOWN: if (g_ssel < NT + 4) g_ssel++; break;
+    case B_DOWN: if (g_ssel < NT + 5) g_ssel++; break;
     case B_A: case B_LEFT: case B_RIGHT:
         if (g_ssel < NT) s_toggle(g_ssel);
         else if (g_ssel == NT) { if (b == B_A) app_push(&scr_activity, NULL); }
         else if (g_ssel == NT + 1) { int n = ui_font_count(); if (n) ui_set_font((ui_font_current() + (b == B_LEFT ? n - 1 : 1)) % n); }
         else if (g_ssel == NT + 2) { if (b == B_A) { KbdArg a = { "Recovery email (empty removes it)", "Save", "", 90, 0, s_email, NULL }; kbd_open(&a); } }
         else if (g_ssel == NT + 3) { if (b == B_A) app_push(&scr_update, NULL); }
+        else if (g_ssel == NT + 4) { if (b == B_A) { KbdArg a = { "RetroAchievements name (empty unlinks)", "Link", "", 32, 0, s_ra, NULL }; snprintf(a.text, sizeof a.text, "%s", M.ra_user); kbd_open(&a); } }
         else if (b == B_A) app_push(&scr_logout, NULL);
         break;
+    case B_X: if (g_ssel == NT + 4 && M.ra_user[0]) app_push(&scr_ra, M.user); break;
     case B_B: app_pop(); break;
     case B_MENU: app_quit(); break;
     }
 }
 static void s_draw(SDL_Surface *s) {
     ui_background(s); ui_title(s, "Settings", M.user);
-    int y = TITLE_H + 8, rowh = 27;
-    ui_list_frame(s, 12, y, SCR_W - 24, (NT + 5) * rowh + 6);
-    for (int i = 0; i <= NT + 4; i++) {
+    int y = TITLE_H + 8, rowh = 25;
+    ui_list_frame(s, 12, y, SCR_W - 24, (NT + 6) * rowh + 6);
+    for (int i = 0; i <= NT + 5; i++) {
         int ry = y + 3 + i * rowh, sel = i == g_ssel;
         if (sel) { gfx_rect(s, 15, ry, SCR_W - 30, rowh, C_GREEN); gfx_rect(s, 15, ry, SCR_W - 30, 3, C_INK); gfx_rect(s, 15, ry + rowh - 3, SCR_W - 30, 3, C_INK); }
         if (i < NT) {
@@ -193,9 +196,12 @@ static void s_draw(SDL_Surface *s) {
             const char *v = O.state == OTA_AVAILABLE ? "NEW!" : O.state == OTA_READY ? "restart" : NULL; char vb[40];
             if (!v) { snprintf(vb, sizeof vb, "v%s", O.cur); v = vb; }
             text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + 5, v, O.state == OTA_AVAILABLE || O.state == OTA_READY ? 0x1f8a2c : C_SUB);
-        } else text_draw(s, F.s20b, 30, ry + 5, "Log out", C_RED);
+        } else if (i == NT + 4) {
+            text_draw(s, F.s20b, 30, ry + 4, "RetroAchievements", C_INK); const char *v = M.ra_user[0] ? M.ra_user : "not linked";
+            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + 4, v, g_ssel == NT + 4 ? C_INK : M.ra_user[0] ? 0x1f8a2c : C_SUB);
+        } else text_draw(s, F.s20b, 30, ry + 4, "Log out", C_RED);
     }
-    if (g_ssel == 2) { char fit[120]; ui_fit(F.s16, "Hardcore achievements: the game restarts from power on", SCR_W - 24, fit, sizeof fit); text_draw_shadow(s, F.s16b, 12, y + (NT + 5) * rowh + 10, fit, C_WHITE, C_INK); }
-    ui_hints(s, g_ssel == NT + 1 ? "A|Next font;B|Back" : "A|Change;B|Back");
+    if (g_ssel == 2) { char fit[120]; ui_fit(F.s16, "Hardcore achievements: the game restarts from power on", SCR_W - 24, fit, sizeof fit); text_draw_shadow(s, F.s16b, 12, y + (NT + 6) * rowh + 10, fit, C_WHITE, C_INK); }
+    ui_hints(s, g_ssel == NT + 1 ? "A|Next font;B|Back" : g_ssel == NT + 4 && M.ra_user[0] ? "A|Link;X|View mine;B|Back" : "A|Change;B|Back");
 }
 const Screen scr_settings = { "settings", NULL, s_draw, s_key, NULL };
