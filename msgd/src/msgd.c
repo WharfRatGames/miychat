@@ -701,7 +701,7 @@ static void reply_jump(void) {
     int hc = hardcore_on(&g_rcfg);
     if (hc && !g_warned) {                                        /* first time: warn, the game cannot come back where it was */
         g_warned = 1; g_rs_deadline = mono_ms() + (long long)g_rcfg.reply_window * 1000;
-        banner_show(&g_rcfg, "Hardcore mode", "Progress since your last save will be lost", "L+R twice again to leave the game", 8000);
+        banner_show(&g_rcfg, "Hardcore mode", "The game restarts from power on - progress is lost", "L+R twice again to leave the game", 8000);
         return;
     }
     char p[300]; cfg_path(p, sizeof p, "open_chat");

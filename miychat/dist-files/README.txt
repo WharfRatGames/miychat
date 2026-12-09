@@ -43,7 +43,7 @@ REPLYING FROM A GAME
   the game starts again from where you were.
   Turn it off with Settings > Reply from games.
   NOT ADVISED WITH HARDCORE ACHIEVEMENTS: hardcore mode blocks loading save states, so the game cannot be
-  put back where you left it - it restarts from its last in-game save and the progress since is lost.
+  put back where you left it - it starts again from power on and the progress since your last in-game save is lost.
   Miychat warns first (press L + R twice again to confirm). For hardcore play, switch Reply from games off.
 
 SENDING FILES
