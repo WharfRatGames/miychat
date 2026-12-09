@@ -317,6 +317,49 @@ class TestFileOfferBanner(Base):
         self.assertTrue(line.endswith("|FILE OFFER"), line)
 
 
+class TestUnreadIcon(Base):
+    async def befriend(self):
+        a, _ = await self.logged_in_app()
+        al = await self.alice()
+        await al.send({"t": "friend_req", "user": "dev"})
+        await a.until("friend_req")
+        await a.send({"t": "friend_ok", "user": "alice"})
+        await self.until(al, "friend_ok")
+        a.close()
+        await asyncio.sleep(0.5)
+        return al
+
+    def icon_lines(self):
+        return [l for l in open(self.blog).read().splitlines() if l.startswith("ICON|")] if os.path.exists(self.blog) else []
+
+    async def test_icon_counts_unread_until_the_app_is_opened(self):
+        al = await self.befriend()
+        await al.send({"t": "send", "to": "dev", "text": "one", "cid": 1})
+        await self.wait_banner(lambda l: l == "ICON|1", 6)
+        await al.send({"t": "send", "to": "dev", "text": "two", "cid": 2})
+        await self.wait_banner(lambda l: l == "ICON|2", 6)
+        a = await self.app()                                    # opening Miychat = seen
+        await a.until_state("connected")
+        a.close()
+        await asyncio.sleep(2.5)
+        n = len(self.icon_lines())
+        await al.send({"t": "send", "to": "dev", "text": "three", "cid": 3})
+        for _ in range(60):
+            if len(self.icon_lines()) > n:
+                break
+            await asyncio.sleep(0.1)
+        self.assertEqual(self.icon_lines()[n:], ["ICON|1"])
+
+    async def test_icon_can_be_switched_off(self):
+        with open(self.cfg, "a") as f:
+            f.write("icon=0\n")
+        al = await self.befriend()
+        await al.send({"t": "send", "to": "dev", "text": "one", "cid": 1})
+        await self.wait_banner(lambda l: l.startswith("alice|one"))
+        await asyncio.sleep(3)
+        self.assertEqual(self.icon_lines(), [])
+
+
 class TestActivity(Base):
     """msgd tells friends what game is running (fake RetroArch answers GET_STATUS)."""
     async def asyncSetUp(self):

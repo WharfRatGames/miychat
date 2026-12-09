@@ -63,6 +63,7 @@ typedef struct {
     int port, tls, popups, vibe, dnd, quiet_start, quiet_end;   /* minutes since midnight, -1 = off */
     int vibe_gpio, vibe_active_low, ra_port, force_ra, reply, reply_window, p2p, p2p_timeout, resume_slot;
     char app_cmd[200], app_cmd_file[100], quick_flag[100], ra_cfg[160];
+    int icon, icon_x, icon_y;                           /* the unread-message icon on the OnionOS menu */
     char ra_host[64], activity[16];     /* what friends may see: everything / game / online / invisible */
 } Cfg;
 
@@ -75,7 +76,7 @@ static int parse_hhmm(const char *v) {
 
 static void cfg_load(Cfg *c) {
     memset(c, 0, sizeof *c);
-    c->host[0] = 0; strcpy(c->path, "/miychat/ws"); strcpy(c->ra_host, "127.0.0.1"); strcpy(c->activity, "everything");
+    c->host[0] = 0; strcpy(c->path, "/miychat/ws"); strcpy(c->ra_host, "127.0.0.1"); strcpy(c->activity, "everything"); c->icon = 1; c->icon_x = 470; c->icon_y = 8;
     c->port = 443; c->tls = 1; c->popups = 1; c->vibe = 1; c->quiet_start = c->quiet_end = -1;
     c->vibe_gpio = 48; c->vibe_active_low = 1; c->ra_port = 55355; c->reply = 1; c->reply_window = 15; c->p2p = 1; c->p2p_timeout = 10; c->resume_slot = 0;
     snprintf(c->app_cmd, sizeof c->app_cmd, "sh /mnt/SDCARD/App/Miychat/launch.sh"); snprintf(c->app_cmd_file, sizeof c->app_cmd_file, "/mnt/SDCARD/.tmp_update/cmd_to_run.sh"); snprintf(c->quick_flag, sizeof c->quick_flag, "/tmp/quick_switch"); snprintf(c->ra_cfg, sizeof c->ra_cfg, "/mnt/SDCARD/RetroArch/.retroarch/retroarch.cfg");
@@ -92,6 +93,9 @@ static void cfg_load(Cfg *c) {
         else if (!strcmp(k, "path")) snprintf(c->path, sizeof c->path, "%s", v);
         else if (!strcmp(k, "ra_host")) snprintf(c->ra_host, sizeof c->ra_host, "%s", v);
         else if (!strcmp(k, "activity")) { if (!strcmp(v, "everything") || !strcmp(v, "game") || !strcmp(v, "online") || !strcmp(v, "invisible")) snprintf(c->activity, sizeof c->activity, "%s", v); }
+        else if (!strcmp(k, "icon")) c->icon = atoi(v);
+        else if (!strcmp(k, "icon_x")) c->icon_x = atoi(v);
+        else if (!strcmp(k, "icon_y")) c->icon_y = atoi(v);
         else if (!strcmp(k, "port")) c->port = atoi(v);
         else if (!strcmp(k, "tls")) c->tls = atoi(v);
         else if (!strcmp(k, "popups")) c->popups = atoi(v);
@@ -480,21 +484,22 @@ static int bn_inside(int x, int y, int inset) {                  /* inside the c
     if (cx < 0 || cy < 0) return 1;
     return cx * cx + cy * cy <= r * r;
 }
-static int bn_text(unsigned int *img, const BGlyph *g, const unsigned char *pool, int asc, int x, int base, const char *t, unsigned int col, int maxx) {
+static int bn_text_ex(unsigned int *img, int IMW, int IMH, const BGlyph *g, const unsigned char *pool, int asc, int x, int base, const char *t, unsigned int col, int maxx) {
     for (; *t; t++) {
         int c = (unsigned char)*t; if (c < 32 || c > 126) c = '?';
         const BGlyph *q = &g[c - 32]; if (x + q->adv > maxx) break;
         for (int yy = 0; yy < q->h; yy++) for (int xx = 0; xx < q->w; xx++) {
-            int px = x + q->xo + xx, py = base + q->yo + yy; if (px < 0 || py < 0 || px >= BN_W || py >= BN_H) continue;
+            int px = x + q->xo + xx, py = base + q->yo + yy; if (px < 0 || py < 0 || px >= IMW || py >= IMH) continue;
             unsigned a = pool[q->off + yy * q->w + xx]; if (!a) continue;
-            unsigned int d = img[py * BN_W + px], o = 0xFF000000;
+            unsigned int d = img[py * IMW + px], o = 0xFF000000;
             for (int sh = 0; sh < 24; sh += 8) { unsigned dc = (d >> sh) & 255, sc = (col >> sh) & 255; o |= ((dc * (255 - a) + sc * a) / 255) << sh; }
-            img[py * BN_W + px] = o;
+            img[py * IMW + px] = o;
         }
         x += q->adv;
     }
     (void)asc; return x;
 }
+static int bn_text(unsigned int *img, const BGlyph *g, const unsigned char *pool, int asc, int x, int base, const char *t, unsigned int col, int maxx) { return bn_text_ex(img, BN_W, BN_H, g, pool, asc, x, base, t, col, maxx); }
 static int bn_width(const BGlyph *g, const char *t) { int w = 0; for (; *t; t++) { int c = (unsigned char)*t; if (c < 32 || c > 126) c = '?'; w += g[c - 32].adv; } return w; }
 static const char *g_bn_label = "NEW MESSAGE";           /* the small caption on the card: FILE OFFER for a friend sending a file */
 static void banner_child(const char *who, const char *msg, const char *hint, int ms) {
@@ -838,6 +843,7 @@ static int ipc_open(void) {
 
 static void request_roster(void) { if (g_conn && g_authed) ws_send(g_conn, 1, "{\"t\":\"roster\"}", 14); }
 
+static void inbox_mark_seen(void); static void icon_stop(void);
 static void ipc_accept(void) {
     int fd = accept(g_listen, NULL, NULL); if (fd < 0) return;
     fcntl(fd, F_SETFL, O_NONBLOCK);
@@ -845,6 +851,7 @@ static void ipc_accept(void) {
         g_apps[i].fd = fd; g_apps[i].len = 0;
         char l[300]; status_line(l, sizeof l); app_send(&g_apps[i], l);
         xfer_app_attached(&g_apps[i]);
+        inbox_mark_seen(); icon_stop();
         request_roster();                                           /* fresh friends/presence for the new app */
         return;
     }
@@ -939,6 +946,103 @@ static void app_read(App *a) {
 }
 
 /* wait up to ms for the server socket (wsfd, may be -1) or any app activity */
+/* ---------- unread icon: a small envelope with a count next to the battery while the OnionOS menu shows ---------- */
+#define IC_W 60
+#define IC_H 34
+static pid_t g_icon = 0; static int g_icon_n = 0, g_icon_mui = 0; static long long g_icon_at = 0;
+static int main_ui_pid(void) {                                   /* pid of the OnionOS menu (MainUI), 0 if it is not running (a game or an app is) */
+    DIR *d = opendir("/proc"); if (!d) return 0; struct dirent *e; int found = 0;
+    while (!found && (e = readdir(d))) {
+        if (!isdigit((unsigned char)e->d_name[0])) continue;
+        char p[64], comm[32] = ""; snprintf(p, sizeof p, "/proc/%s/comm", e->d_name);
+        FILE *f = fopen(p, "r"); if (!f) continue;
+        if (fgets(comm, sizeof comm, f) && !strncmp(comm, "MainUI", 6)) found = atoi(e->d_name);
+        fclose(f);
+    }
+    closedir(d); return found;
+}
+static void inbox_seen_path(char *o, size_t n) { cfg_path(o, n, "seen"); }
+static void inbox_mark_seen(void) {                              /* the app was opened: everything so far counts as seen */
+    char p[300]; inbox_seen_path(p, sizeof p); FILE *f = fopen(p, "w"); if (f) { fprintf(f, "%lld\n", inbox_last_id()); fclose(f); }
+}
+static int inbox_unread(void) {
+    char p[300], line[1024]; long long seen = 0; inbox_seen_path(p, sizeof p);
+    FILE *f = fopen(p, "r"); if (f) { if (fscanf(f, "%lld", &seen) != 1) seen = 0; fclose(f); } else { inbox_mark_seen(); return 0; }       /* first run: whatever is already there counts as seen */
+    cfg_path(p, sizeof p, "inbox.jsonl"); int n = 0; f = fopen(p, "r"); if (!f) return 0;
+    while (fgets(line, sizeof line, f)) { long long id; if (jint(line, "id", &id) && id > seen) n++; }
+    fclose(f); return n;
+}
+static void icon_child(int count, int mui, int vx, int vy) {
+    const char *dev = getenv("MIYCHAT_FB"); if (!dev) dev = "/dev/fb0";
+    int fd = open(dev, O_RDWR); if (fd < 0) _exit(1);
+    struct fb_var_screeninfo v; struct fb_fix_screeninfo fx;
+    if (ioctl(fd, FBIOGET_VSCREENINFO, &v) || ioctl(fd, FBIOGET_FSCREENINFO, &fx)) _exit(2);
+    int W = 640, H = 480, bpp = v.bits_per_pixel / 8; size_t stride = fx.line_length;
+    if (bpp != 4 || (int)v.xres < W || (int)v.yres < H) _exit(3);
+    int pages = (int)(v.yres_virtual / v.yres); if (pages < 1) pages = 1; if (pages > 4) pages = 4;
+    unsigned char *fb = mmap(NULL, stride * v.yres_virtual, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0); if (fb == MAP_FAILED) _exit(4);
+    static const char *const ENV[11] = { "################", "#wwwwwwwwwwwwww#", "#ww#wwwwwwww#ww#", "#www#wwwwww#www#", "#wwww#wwww#wwww#", "#wwwww#ww#wwwww#", "#wwwwww##wwwwww#",
+        "#wwwwwwwwwwwwww#", "#wwwwwwwwwwwwww#", "#wwwwwwwwwwwwww#", "################" };
+    static unsigned int img[IC_W * IC_H], rot[IC_W * IC_H]; static unsigned char op[IC_W * IC_H]; static int xs[IC_H], xe[IC_H];
+    const unsigned int INK = 0xFF1E1E1E, CREAM = 0xFFF4F4FA & 0, ORANGE = 0xFFFF9628; (void)CREAM;
+    const unsigned int PAPER = 0xFFE4F4FA;                          /* BGRA of the cream paper colour (R=250 G=244 B=228) */
+    for (int j = 0; j < 11; j++) for (int i = 0; i < 16; i++) for (int dy = 0; dy < 2; dy++) for (int dx = 0; dx < 2; dx++) {
+        int x = i * 2 + dx, y = 10 + j * 2 + dy; img[y * IC_W + x] = ENV[j][i] == '#' ? INK : PAPER; op[y * IC_W + x] = 1;
+    }
+    char t[8]; snprintf(t, sizeof t, "%s", count > 9 ? "9+" : "0"); if (count <= 9) snprintf(t, sizeof t, "%d", count);
+    int tw = bn_width(bf12_g, t), bw = tw + 12, bx1 = IC_W - 1, bx0 = bx1 - bw, by0 = 0, by1 = 19;
+    for (int y = by0; y <= by1; y++) for (int x = bx0; x <= bx1; x++) {
+        int rx = x - bx0, ry = y - by0, w = bx1 - bx0 + 1, h = by1 - by0 + 1, r = 6;
+        int cx = rx < r ? r - rx - 1 : rx >= w - r ? rx - (w - r) : -1, cy = ry < r ? r - ry - 1 : ry >= h - r ? ry - (h - r) : -1;
+        if (cx >= 0 && cy >= 0 && cx * cx + cy * cy > r * r) continue;
+        int edge = rx < 2 || ry < 2 || rx >= w - 2 || ry >= h - 2;
+        img[y * IC_W + x] = edge ? INK : ORANGE; op[y * IC_W + x] = 1;
+    }
+    bn_text_ex(img, IC_W, IC_H, bf12_g, bf12_pool, BF12_ASC, bx0 + 6, 14, t, INK, IC_W);
+    for (int y = 0; y < IC_H; y++) for (int x = 0; x < IC_W; x++) { int o = (IC_H - 1 - y) * IC_W + (IC_W - 1 - x); rot[o] = img[y * IC_W + x]; }
+    static unsigned char ropq[IC_W * IC_H];
+    for (int y = 0; y < IC_H; y++) for (int x = 0; x < IC_W; x++) ropq[(IC_H - 1 - y) * IC_W + (IC_W - 1 - x)] = op[y * IC_W + x];
+    for (int y = 0; y < IC_H; y++) { xs[y] = IC_W; xe[y] = 0; for (int x = 0; x < IC_W; x++) if (ropq[y * IC_W + x]) { if (x < xs[y]) xs[y] = x; xe[y] = x + 1; } }
+    int row0 = H - vy - IC_H, col0 = W - vx - IC_W;
+    unsigned char *save[4] = { 0 }, *top[4];
+    for (int p = 0; p < pages; p++) { save[p] = malloc((size_t)IC_W * 4 * IC_H); top[p] = fb + ((size_t)p * v.yres + row0) * stride + (size_t)col0 * 4; }
+    for (int p = 0; p < pages; p++) for (int y = 0; y < IC_H; y++) memcpy(save[p] + (size_t)y * IC_W * 4, top[p] + y * stride, (size_t)IC_W * 4);
+    if (nice(19)) {}
+    signal(SIGTERM, bn_term);
+    int rows[3] = { 0, IC_H / 2, IC_H - 1 };
+    while (!g_bn_stop) {
+        int bad = 0;
+        for (int p = 0; p < pages && !bad; p++) for (int k = 0; k < 3 && !bad; k++) {
+            int y = rows[k]; if (xe[y] <= xs[y]) continue;
+            bad = memcmp(top[p] + y * stride + xs[y] * 4, rot + y * IC_W + xs[y], (size_t)(xe[y] - xs[y]) * 4) != 0;
+        }
+        if (bad) for (int p = 0; p < pages; p++) for (int y = 0; y < IC_H; y++) if (xe[y] > xs[y]) memcpy(top[p] + y * stride + xs[y] * 4, rot + y * IC_W + xs[y], (size_t)(xe[y] - xs[y]) * 4);
+        if (mui > 0 && kill(mui, 0)) break;                          /* the menu is gone (a game starts): stop drawing at once */
+        usleep(6000);
+    }
+    for (int p = 0; p < pages; p++)                                  /* put back what was underneath (only where it still shows our icon) */
+        for (int y = 0; y < IC_H; y++) for (int x = xs[y]; x < xe[y]; x++) {
+            unsigned int cur; memcpy(&cur, top[p] + y * stride + x * 4, 4);
+            if (cur == rot[y * IC_W + x] && ropq[y * IC_W + x]) memcpy(top[p] + y * stride + x * 4, save[p] + ((size_t)y * IC_W + x) * 4, 4);
+        }
+    _exit(0);
+}
+static void icon_stop(void) { if (g_icon > 0) { kill(g_icon, SIGTERM); waitpid(g_icon, NULL, 0); g_icon = 0; } }
+static void icon_tick(void) {                                    /* about every 1.5 s: show, update or remove the icon */
+    long long now = mono_ms(); if (now < g_icon_at) return; g_icon_at = now + 1500;
+    if (g_icon > 0 && waitpid(g_icon, NULL, WNOHANG) == g_icon) g_icon = 0;
+    Cfg c; cfg_load(&c); int n = 0, mui = 0;
+    if (c.icon && apps_n() == 0 && g_banner == 0) { n = inbox_unread(); if (n > 0) { mui = main_ui_pid(); if (!mui && !c.force_ra) n = 0; if (retroarch_running(&c) && !c.force_ra) n = 0; } }
+    if (n <= 0) { icon_stop(); g_icon_n = 0; return; }
+    if (g_icon > 0 && g_icon_n == n && g_icon_mui == mui) return;
+    const char *tl = getenv("MIYCHAT_BANNER_LOG");                  /* tests: record instead of drawing */
+    icon_stop(); g_icon_n = n; g_icon_mui = mui;
+    if (tl) { FILE *f = fopen(tl, "a"); if (f) { fprintf(f, "ICON|%d\n", n); fclose(f); } return; }
+    pid_t p = fork(); if (p < 0) return;
+    if (p == 0) icon_child(n, mui, c.icon_x, c.icon_y);
+    g_icon = p;
+}
+
 static void ipc_poll(int ms, int wsfd, int *ws_ready) {
     struct pollfd p[3 + MAX_APPS]; int map[3 + MAX_APPS], n = 0;
     if (g_rs != R_IDLE && ms > 100) ms = 100;
@@ -948,8 +1052,8 @@ static void ipc_poll(int ms, int wsfd, int *ws_ready) {
     if (g_listen >= 0) { p[n].fd = g_listen; p[n].events = POLLIN; p[n].revents = 0; map[n++] = -1; }
     for (int i = 0; i < MAX_APPS; i++) if (g_apps[i].fd >= 0) { p[n].fd = g_apps[i].fd; p[n].events = POLLIN; p[n].revents = 0; map[n++] = i; }
     if (ws_ready) *ws_ready = 0;
-    if (n == 0) { usleep(ms * 1000); xfer_tick(); return; }
-    if (poll(p, n, ms) <= 0) { reply_tick(); xfer_tick(); return; }
+    if (n == 0) { usleep(ms * 1000); xfer_tick(); icon_tick(); return; }
+    if (poll(p, n, ms) <= 0) { reply_tick(); xfer_tick(); icon_tick(); return; }
     for (int k = 0; k < n; k++) {
         if (!p[k].revents) continue;
         if (map[k] == -3) reply_events();
@@ -959,6 +1063,7 @@ static void ipc_poll(int ms, int wsfd, int *ws_ready) {
     }
     reply_tick();
     xfer_tick();
+    icon_tick();
 }
 
 /* serve the app for up to ms (no server session); returns 1 early if the login changed */
