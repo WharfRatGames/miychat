@@ -255,6 +255,45 @@ class TestDecisions(XBase):
         self.assertEqual((await self.b.app.until("file_failed", 5))["reason"], "no_such_transfer")
 
 
+class TestFileTypes(XBase):
+    """only saves, save states and ROMs - and the bytes must look like one (no pictures/music/programs renamed)"""
+    async def fails(self, path):
+        await self.a.app.send({"t": "file_send", "to": "bob", "path": path, "cid": 9})
+        return (await self.a.app.until("file_failed", 5))["reason"]
+
+    def zip_of(self, rel, names):
+        import io, zipfile
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w") as z:
+            for n in names: z.writestr(n, os.urandom(200))
+        return self.a.write(rel, b.getvalue())
+
+    async def test_wrong_extensions_are_refused(self):
+        for n in ("Saves/pic.png", "Saves/song.mp3", "Saves/notes.txt", "Saves/clip.mp4", "Saves/noext", "Saves/tool.sh", "Saves/arc.7z"):
+            self.assertEqual(await self.fails(self.a.write(n, os.urandom(300))), "bad_type", n)
+
+    async def test_media_renamed_to_a_save_or_rom_is_refused(self):
+        fakes = {"Saves/a.srm": b"\x89PNG\r\n\x1a\n" + os.urandom(100), "Roms/b.gba": b"\xff\xd8\xff\xe0" + os.urandom(100), "Roms/c.nes": b"ID3\x03" + os.urandom(100),
+                 "Saves/d.state": b"RIFF" + os.urandom(4) + b"WAVE" + os.urandom(50), "Roms/e.sfc": os.urandom(4) + b"ftypmp42" + os.urandom(50), "Roms/f.bin": b"MZ" + os.urandom(100),
+                 "Roms/g.zip": b"GIF89a" + os.urandom(100), "Roms/h.gb": b"%PDF-1.4" + os.urandom(100), "Roms/i.chd": os.urandom(100), "Roms/j.cue": b"FILE\x00\x00" + os.urandom(20)}
+        for n, d in fakes.items():
+            self.assertEqual(await self.fails(self.a.write(n, d)), "not_a_rom", n)
+
+    async def test_zip_must_hold_only_roms(self):
+        self.assertEqual(await self.fails(self.zip_of("Roms/x.zip", ["game.gba", "cover.jpg"])), "not_a_rom")
+        self.assertEqual(await self.fails(self.zip_of("Roms/y.zip", ["clip.mp4"])), "not_a_rom")
+        self.assertEqual(await self.fails(self.zip_of("Roms/z.zip", ["inner.zip"])), "not_a_rom")
+        self.assertEqual(await self.fails(self.a.write("Roms/q.gba", self.zip_of("Roms/tmp.zip", ["game.gba"]) and open(self.a.root + "/Roms/tmp.zip", "rb").read())), "not_a_rom")   # a zip named .gba
+
+    async def test_real_saves_states_and_roms_go_through(self):
+        for n, d in (("Saves/Zelda.srm", os.urandom(500)), ("States/Zelda.state1", b"RASTATE" + os.urandom(300)), ("Roms/Game.gba", os.urandom(1000)),
+                     ("Roms/Disc.cue", b'FILE "Disc.bin" BINARY\n  TRACK 01 MODE1/2352\n'), ("Roms/Game.rom", os.urandom(400))):
+            off = await self.offer(self.a.write(n, d), cid=7)
+            self.assertEqual(off["name"], n.split("/")[1])
+        off = await self.offer(self.zip_of("Roms/Ok.zip", ["Game.gba", "dir/"]), cid=8)
+        self.assertEqual(off["name"], "Ok.zip")
+
+
 class TestSendChecks(XBase):
     async def fails(self, path, to="bob"):
         await self.a.app.send({"t": "file_send", "to": to, "path": path, "cid": 9})

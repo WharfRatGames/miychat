@@ -48,7 +48,7 @@ static void why(const char *reason, char *o, int cap) {
         { "no_space", "Not enough space on the SD card" }, { "empty", "The file is empty" }, { "offline", "You are offline" }, { "not_friends", "You are not friends" },
         { "bad_checksum", "The file got damaged - discarded" }, { "timeout", "The connection timed out" }, { "cancelled", "Cancelled" }, { "too_big", "Too big for the server (max 128 MB)" },
         { "busy", "Too many transfers at once" }, { "write_error", "Could not write the file" }, { "read_error", "Could not read the file" },
-        { "bad_name", "That file name isn't allowed" }, { "no_such_transfer", "That transfer has expired" } };
+        { "bad_name", "That file name isn't allowed" }, { "bad_type", "Only saves, save states and ROMs can be sent" }, { "not_a_rom", "That file isn't really a save or ROM" }, { "no_such_transfer", "That transfer has expired" } };
     for (unsigned i = 0; i < sizeof t / sizeof *t; i++) if (!strcmp(reason, t[i].r)) { snprintf(o, cap, "%s", t[i].m); return; }
     snprintf(o, cap, "Failed (%s)", reason[0] ? reason : "unknown");
 }
@@ -72,7 +72,8 @@ static int count_in(const char *path) {
 static int ent_cmp(const void *a, const void *b) {
     const Ent *x = a, *y = b; if (x->dir != y->dir) return y->dir - x->dir; return strcasecmp(x->name, y->name);
 }
-static void list_dir(const char *path, int folders_only) {
+static int send_ok(const char *name);                                    /* only saves, save states and ROMs may be sent */
+static void list_dir(const char *path, int folders_only, int send_only) {
     g_ne = 0; DIR *d = opendir(path); if (!d) return;
     int at_root = !strcmp(path, sd_root()) || (strlen(path) == strlen(sd_root()) + 1 && path[strlen(path) - 1] == '/');
     struct dirent *e;
@@ -82,7 +83,7 @@ static void list_dir(const char *path, int folders_only) {
         char full[PATH_MAX]; join(full, sizeof full, path, n); struct stat st; if (stat(full, &st)) continue;
         Ent *x = &g_e[g_ne];
         if (S_ISDIR(st.st_mode)) { x->dir = 1; x->n = count_in(full); }
-        else if (S_ISREG(st.st_mode) && !folders_only) x->dir = 0;
+        else if (S_ISREG(st.st_mode) && !folders_only && (!send_only || send_ok(n))) x->dir = 0;
         else continue;
         snprintf(x->name, sizeof x->name, "%s", n); x->size = st.st_size; x->mtime = st.st_mtime; g_ne++;
     }
@@ -93,7 +94,7 @@ static int count_tree(const char *path, int depth, int *budget) {      /* files 
     while ((e = readdir(d)) && *budget > 0) {
         if (e->d_name[0] == '.') continue; (*budget)--;
         char full[PATH_MAX]; join(full, sizeof full, path, e->d_name); struct stat st; if (stat(full, &st)) continue;
-        if (S_ISREG(st.st_mode)) n++; else if (S_ISDIR(st.st_mode) && depth > 0) n += count_tree(full, depth - 1, budget);
+        if (S_ISREG(st.st_mode)) { if (send_ok(e->d_name)) n++; } else if (S_ISDIR(st.st_mode) && depth > 0) n += count_tree(full, depth - 1, budget);
     }
     closedir(d); return n;
 }
@@ -115,7 +116,9 @@ static int ext_in(const char *e, const char *list) {              /* list: space
     return 0;
 }
 #define SAVE_EXTS "srm sav sa1 sa2 eep fla mcr mcd nvram rtc bsv dsv"
-#define ROM_EXTS "gba gb gbc nes fds sfc smc fig swc md gen smd bin gg sms pce sgx 32x a26 a78 lnx ws wsc ngp ngc nds n64 z64 v64 cue iso chd pbp zip 7z col int vb"
+#define ROM_EXTS "rom gba gb gbc nes fds sfc smc fig swc md gen smd bin gg sms pce sgx 32x a26 a78 lnx ws wsc ngp ngc nds n64 z64 v64 cue iso chd pbp zip col int vb"
+static int is_state_ext(const char *e);
+static int send_ok(const char *name) { const char *e = ext_of(name); return ext_in(e, SAVE_EXTS) || ext_in(e, ROM_EXTS) || is_state_ext(e); }
 static int is_state_ext(const char *e) { return !strncasecmp(e, "state", 5) || (strlen(e) == 3 && !strncasecmp(e, "st", 2) && isdigit((unsigned char)e[2])); }
 
 static void best_sub(const char *base, const char *ext, int depth, char *best, int *best_n, int *budget) {   /* folder holding the most files of this type */
@@ -211,32 +214,30 @@ static void m_draw(SDL_Surface *s) {
 const Screen scr_sendmenu = { "sendmenu", m_enter, m_draw, m_key, NULL };
 
 /* ---------- what kind of file ---------- */
-static char g_catdir[4][PATH_MAX]; static int g_catn[4], g_csel = 0;
+static char g_catdir[3][PATH_MAX]; static int g_catn[3], g_csel = 0;
 static void c_enter(void *arg) {
-    (void)arg; g_csel = 0; saves_dir(g_catdir[0], PATH_MAX); states_dir(g_catdir[1], PATH_MAX); roms_dir(g_catdir[2], PATH_MAX); snprintf(g_catdir[3], PATH_MAX, "%s", sd_root());
+    (void)arg; g_csel = 0; saves_dir(g_catdir[0], PATH_MAX); states_dir(g_catdir[1], PATH_MAX); roms_dir(g_catdir[2], PATH_MAX);
     for (int i = 0; i < 3; i++) { int budget = 2500; g_catn[i] = count_tree(g_catdir[i], 4, &budget); if (budget <= 0) g_catn[i] = -1; }
-    g_catn[3] = -2;
 }
 static void c_key(int b) {
     switch (b) {
     case B_UP: if (g_csel > 0) g_csel--; break;
-    case B_DOWN: if (g_csel < 3) g_csel++; break;
+    case B_DOWN: if (g_csel < 2) g_csel++; break;
     case B_A: browse_start(BR_SEND, g_catdir[g_csel], g_catdir[g_csel], g_peer); break;
     case B_B: app_pop(); break;
     case B_MENU: app_quit(); break;
     }
 }
 static void c_draw(SDL_Surface *s) {
-    static const char *const lab[4] = { "Save games", "Save states", "ROMs", "Other files" };
+    static const char *const lab[3] = { "Save games", "Save states", "ROMs" };
     ui_background(s); ui_title(s, "Send a file", g_peer);
-    const int X = 12, W = SCR_W - 24, RH = 60; ui_list_frame(s, X, LIST_Y, W, 4 * RH + 6);
-    for (int i = 0; i < 4; i++) {
-        int ry = LIST_Y + 3 + i * RH; row_bg(s, X + 3, ry, W - 6, RH, i == g_csel, i < 3); char sub[100], p[100]; pretty(g_catdir[i], p, sizeof p);
-        if (i == 3) snprintf(sub, sizeof sub, "anything else on the card");
-        else if (g_catn[i] < 0) snprintf(sub, sizeof sub, "%s - lots of files", p); else snprintf(sub, sizeof sub, "%s - %d file%s", p, g_catn[i], g_catn[i] == 1 ? "" : "s");
+    const int X = 12, W = SCR_W - 24, RH = 60; ui_list_frame(s, X, LIST_Y, W, 3 * RH + 6);
+    for (int i = 0; i < 3; i++) {
+        int ry = LIST_Y + 3 + i * RH; row_bg(s, X + 3, ry, W - 6, RH, i == g_csel, i < 2); char sub[100], p[100]; pretty(g_catdir[i], p, sizeof p);
+        if (g_catn[i] < 0) snprintf(sub, sizeof sub, "%s - lots of files", p); else snprintf(sub, sizeof sub, "%s - %d file%s", p, g_catn[i], g_catn[i] == 1 ? "" : "s");
         text_draw(s, F.s20b, X + 20, ry + 6, lab[i], C_INK); text_draw(s, F.s16, X + 20, ry + 32, sub, i == g_csel ? C_INK : C_SUB);
     }
-    wrapped(s, F.s16, 16, LIST_Y + 4 * RH + 18, SCR_W - 32, "Files go straight to your friend's Miyoo whenever the networks allow it.", C_INK, 0);
+    wrapped(s, F.s16, 16, LIST_Y + 3 * RH + 18, SCR_W - 32, "Only saves, save states and ROMs can be sent. Files go straight to your friend's Miyoo whenever the networks allow it.", C_INK, 0);
     ui_hints(s, "A|Open;B|Back");
 }
 const Screen scr_sendcat = { "sendcat", c_enter, c_draw, c_key, NULL };
@@ -247,7 +248,7 @@ static struct { int fresh, mode; char start[PATH_MAX], base[PATH_MAX], peer[20];
 static char g_dir[PATH_MAX];                          /* the folder chosen for an incoming file */
 static int g_dir_set = 0;                             /* the browser set g_dir (the "Where to put it" screen picks it up) */
 
-static void b_load(void) { list_dir(B.cur, B.mode == BR_FOLDER); B.up = strcmp(B.cur, B.base) != 0; }
+static void b_load(void) { list_dir(B.cur, B.mode == BR_FOLDER, B.mode == BR_SEND); B.up = strcmp(B.cur, B.base) != 0; }
 static int b_rows(void) { return g_ne + B.up; }
 static int b_vis(void) { return (SCR_H - HINTS_H - LIST_Y - 14 - (B.mode == BR_FOLDER ? 22 : 0)) / 50; }
 static void b_clamp(void) {

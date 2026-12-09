@@ -47,7 +47,10 @@ REPLYING FROM A GAME
   Miychat warns first (press L + R twice again to confirm). For hardcore play, switch Reply from games off.
 
 SENDING FILES
-  In a chat press X > Send a file... and pick a save, a save state, a ROM or any other file.
+  In a chat press X > Send a file... and pick a save, a save state or a ROM.
+  Only those can be sent: save files (.srm .sav ...), save states (.state, .state1 ...) and ROMs (.gba .nes .sfc .zip ...).
+  Miychat also looks inside: a picture, song, video or program renamed to a save/ROM name is refused, and a .zip
+  must contain only ROMs.
   Your friend gets an offer in the chat and must press A (Accept) before anything is sent. They choose
   the folder (a sensible one is suggested), and if the name already exists they pick Keep both / Replace.
   Files go straight from Miyoo to Miyoo with no size limit. If a direct connection is not possible you

@@ -61,6 +61,65 @@ static int name_ok(const char *n) {
     for (const char *p = n; *p; p++) if ((unsigned char)*p < 32 || *p == 127 || strchr("/\\:*?\"<>|", *p)) return 0;
     return 1;
 }
+
+/* ---------- what may be sent: saves, save states and ROMs - and the content has to look like one ---------- */
+#define OK_SAVE_EXTS " srm sav sa1 sa2 eep fla mcr mcd nvram rtc bsv dsv "
+#define OK_ROM_EXTS " rom gba gb gbc nes fds sfc smc fig swc md gen smd bin gg sms pce sgx 32x a26 a78 lnx ws wsc ngp ngc nds n64 z64 v64 cue iso chd pbp zip col int vb "
+static int ext_listed(const char *ext, const char *list) {              /* ext without the dot */
+    char k[40]; size_t n = strlen(ext); if (!n || n > 12) return 0;
+    k[0] = ' '; for (size_t i = 0; i < n; i++) k[i + 1] = (char)tolower((unsigned char)ext[i]); k[n + 1] = ' '; k[n + 2] = 0;
+    return strstr(list, k) != NULL;
+}
+static int type_ok_name(const char *name) {
+    const char *d = strrchr(name, '.'); if (!d || d == name) return 0; const char *e = d + 1;
+    if (ext_listed(e, OK_SAVE_EXTS) || ext_listed(e, OK_ROM_EXTS)) return 1;
+    if (!strncasecmp(e, "state", 5) || (strlen(e) == 3 && !strncasecmp(e, "st", 2) && isdigit((unsigned char)e[2]))) return 1;
+    return 0;
+}
+/* a zip is fine only if everything inside looks like a ROM or save (read from its central directory) */
+static int zip_content_ok(int fd, long long size) {
+    uint8_t tail[66000]; long long n = size < (long long)sizeof tail ? size : (long long)sizeof tail;
+    if (pread(fd, tail, n, size - n) != n) return 0;
+    long long e = -1; for (long long i = n - 22; i >= 0; i--) if (tail[i] == 'P' && tail[i + 1] == 'K' && tail[i + 2] == 5 && tail[i + 3] == 6) { e = i; break; }
+    if (e < 0) return 0;
+    uint32_t count = tail[e + 10] | (tail[e + 11] << 8), cdsize = get32(tail + e + 12), cdoff = get32(tail + e + 16);
+    if (cdsize > 4u * 1024 * 1024 || (long long)cdoff + cdsize > size || count == 0 || count > 20000) return 0;
+    uint8_t *cd = malloc(cdsize); if (!cd) return 0;
+    int ok = pread(fd, cd, cdsize, cdoff) == (ssize_t)cdsize; size_t p = 0; int files = 0;
+    for (uint32_t i = 0; ok && i < count; i++) {
+        if (p + 46 > cdsize || get32(cd + p) != 0x02014b50) { ok = 0; break; }
+        size_t nl = cd[p + 28] | (cd[p + 29] << 8), xl = cd[p + 30] | (cd[p + 31] << 8), cl = cd[p + 32] | (cd[p + 33] << 8);
+        if (p + 46 + nl + xl + cl > cdsize) { ok = 0; break; }
+        char nm[300]; size_t m = nl < sizeof nm - 1 ? nl : sizeof nm - 1; memcpy(nm, cd + p + 46, m); nm[m] = 0;
+        if (m && nm[m - 1] != '/') {                                       /* a file, not a folder entry */
+            const char *d = strrchr(nm, '.'); const char *ext = d ? d + 1 : "";
+            if (!d || !(ext_listed(ext, OK_ROM_EXTS) || ext_listed(ext, OK_SAVE_EXTS)) || ext_listed(ext, " zip ")) ok = 0;
+            files++;
+        }
+        p += 46 + nl + xl + cl;
+    }
+    free(cd); return ok && files > 0;
+}
+/* 1 = fine, 0 = not what its name says (pictures, music, video, programs, documents renamed to a save/ROM name) */
+static int content_ok(const char *path, const char *name) {
+    int fd = open(path, O_RDONLY); if (fd < 0) return 0;
+    struct stat st; if (fstat(fd, &st)) { close(fd); return 0; }
+    uint8_t b[4096]; ssize_t n = pread(fd, b, sizeof b, 0); int ok = n >= 4;
+    #define SIG(off, str, len) (n >= (off) + (len) && !memcmp(b + (off), str, len))
+    if (ok && (SIG(0, "\x89PNG", 4) || SIG(0, "\xff\xd8\xff", 3) || SIG(0, "GIF8", 4) || SIG(0, "RIFF", 4) || SIG(0, "RIFX", 4) || SIG(0, "OggS", 4) || SIG(0, "fLaC", 4) || SIG(0, "ID3", 3) ||
+        SIG(4, "ftyp", 4) || SIG(0, "\x1a\x45\xdf\xa3", 4) || SIG(0, "%PDF", 4) || SIG(0, "MZ", 2) || SIG(0, "\x7f""ELF", 4) || SIG(0, "II*\0", 4) || SIG(0, "MM\0*", 4) ||
+        SIG(0, "MThd", 4) || SIG(0, "\0\0\1\xba", 4) || SIG(0, "\0\0\1\xb3", 4) || SIG(0, "wOFF", 4) || SIG(0, "{\\rtf", 5) || SIG(0, "<?xml", 5) || SIG(0, "<html", 5) || SIG(0, "<!DOC", 5) ||
+        SIG(0, "7z\xbc\xaf", 4) || SIG(0, "Rar!", 4) || SIG(0, "\x1f\x8b", 2) || SIG(0, "BZh", 3) || SIG(0, "\xfd""7zXZ", 5) || SIG(0, "SQLite", 6) ||
+        (n >= 6 && SIG(0, "BM", 2) && b[2] + (b[3] << 8) + (b[4] << 16) + ((uint32_t)b[5] << 24) == (uint32_t)st.st_size))) ok = 0;
+    const char *d = strrchr(name, '.'); const char *ext = d ? d + 1 : "";
+    int is_zip = n >= 4 && SIG(0, "PK\3\4", 4);
+    if (ok && (is_zip || SIG(0, "PK\5\6", 4))) ok = !strcasecmp(ext, "zip") && zip_content_ok(fd, st.st_size);   /* a zip must be named .zip and hold only ROMs/saves */
+    else if (ok && !strcasecmp(ext, "zip")) ok = 0;                                                      /* named .zip but not a zip */
+    if (ok && !strcasecmp(ext, "cue")) { for (ssize_t i = 0; i < n; i++) if (!b[i]) { ok = 0; break; } }    /* a cue sheet is text */
+    if (ok && !strcasecmp(ext, "chd")) ok = SIG(0, "MComprHD", 8);
+    #undef SIG
+    close(fd); return ok;
+}
 /* is path (already resolved) inside the SD root and not in a system or hidden folder? */
 static int path_allowed(const char *real) {
     char root[PATH_MAX]; if (!realpath(xroot(), root)) return 0;
@@ -174,6 +233,8 @@ static void begin_send(App *a, char *line) {
     if (strlen(real) > 390) FSEND_ERR("bad_path");
     if (st.st_size <= 0) FSEND_ERR("empty");
     const char *nm = strrchr(real, '/'); nm = nm ? nm + 1 : real; if (!name_ok(nm)) FSEND_ERR("bad_name");
+    if (!type_ok_name(nm)) FSEND_ERR("bad_type");
+    if (!content_ok(real, nm)) FSEND_ERR("not_a_rom");
     Xf *x = xf_new(); if (!x) FSEND_ERR("busy");
     x->out = 1; x->cid = (int)cid ? (int)cid : ++g_xseq; snprintf(x->peer, sizeof x->peer, "%s", to); snprintf(x->name, sizeof x->name, "%s", nm);
     snprintf(x->src, sizeof x->src, "%s", real); x->size = st.st_size;
@@ -346,11 +407,12 @@ static void rx_hash_advance(Xf *x) {
 /* every byte is here: compare the hash, then move the file into place */
 static void finish_receive(Xf *x, int direct) {
     uint8_t h[32]; char hex[65]; mbedtls_sha256_context c; mbedtls_sha256_init(&c); mbedtls_sha256_clone(&c, &x->sha_ctx); mbedtls_sha256_finish(&c, h); mbedtls_sha256_free(&c); hexs(h, 32, hex);
-    int ok = !strcmp(hex, x->sha);
+    int ok = !strcmp(hex, x->sha); int bad_type = 0;
+    if (ok && !content_ok(x->part, x->name)) { ok = 0; bad_type = 1; unlink(x->part); }          /* looks like a picture, song, program... not a save or ROM: throw it away */
     if (ok) { if (pick_dest(x) < 0 && x->mode == 0) ok = 0; }
     if (ok) { close(x->fd); x->fd = -1; if (rename(x->part, x->dest)) { ok = 0; } }
     if (direct) { uint8_t b = ok ? 1 : 0, p[5 + 1 + 16]; int l = pkt_seal(x, PK_FINACK, ++x->ack_ctr, &b, 1, p); for (int i = 0; i < 3; i++) udp_send(x, p, l, &x->addr); }
-    if (!ok) { xf_fail(x, !strcmp(hex, x->sha) ? "write_error" : "bad_checksum", direct ? 0 : 1); return; }
+    if (!ok) { xf_fail(x, bad_type ? "not_a_rom" : !strcmp(hex, x->sha) ? "write_error" : "bad_checksum", direct ? 0 : 1); return; }
     char ex[40], ep[640]; jesc_buf(ex, sizeof ex, x->xid); jesc_buf(ep, sizeof ep, x->dest);
     xf_progress(x, x->size, direct ? "direct" : "server", 1);
     xf_event("{\"t\":\"file_done\",\"xid\":\"%s\",\"dir\":\"in\",\"mode\":\"%s\",\"path\":\"%s\"}", ex, direct ? "direct" : "server", ep);
@@ -397,7 +459,7 @@ static void on_server(const char *t, char *pl) {
     if (!strcmp(t, "file_offer")) {                                     /* a friend wants to send us something */
         if (xf_by_xid(xid)) return;
         char from[40] = "", name[120] = "", sha[80] = ""; long long size = 0; jstr(pl, "from", from, sizeof from); jstr(pl, "name", name, sizeof name); jstr(pl, "sha256", sha, sizeof sha); jint(pl, "size", &size);
-        if (!name_ok(name) || size <= 0 || strlen(sha) != 64) { ws_json("{\"t\":\"file_decline\",\"xid\":\"%s\"}", xid); return; }
+        if (!name_ok(name) || !type_ok_name(name) || size <= 0 || strlen(sha) != 64) { ws_json("{\"t\":\"file_decline\",\"xid\":\"%s\"}", xid); return; }
         Xf *x = xf_new(); if (!x) { ws_json("{\"t\":\"file_decline\",\"xid\":\"%s\"}", xid); return; }
         snprintf(x->xid, sizeof x->xid, "%s", xid); snprintf(x->peer, sizeof x->peer, "%s", from); snprintf(x->name, sizeof x->name, "%s", name); snprintf(x->sha, sizeof x->sha, "%s", sha);
         x->size = size; x->st = X_OFFERED_IN; x->t_state = mono_ms();
