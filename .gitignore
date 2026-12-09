@@ -16,3 +16,4 @@ msgd/src/certs.h
 *.pyc
 __pycache__/
 release/
+server/
