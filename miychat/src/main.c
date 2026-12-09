@@ -39,11 +39,15 @@ static void pump_ipc(void) {
 static void demo(void) {   /* the same fake data as the approved mockups, for screenshot tests */
     model_init(); M.msgd_up = 1; snprintf(M.state, sizeof M.state, "connected"); snprintf(M.user, sizeof M.user, "crumbo");
     static const struct { const char *u, *playing; int online, unread; long long seen; const char *prev; } fr[] = {
-        { "Finkleroy", "Mario Tennis", 1, 2, 0, "rematch after this level?" }, { "retro_rae", "", 1, 0, 0, "gg, rematch tmrw?" }, { "bigmike", "", 1, 1, 0, "you up?" },
+        { "Finkleroy", "Mario Tennis", 1, 2, 0, "rematch after this level?" }, { "retro_rae", "Super Metroid", 1, 0, 0, "gg, rematch tmrw?" }, { "bigmike", "", 1, 1, 0, "you up?" },
         { "sleepyjo", "", 0, 0, 1, "" }, { "pixelpat", "", 0, 0, 1, "" } };
     time_t now = time(NULL);
     for (int i = 0; i < 5; i++) { Friend *f = &M.f[M.nf++]; snprintf(f->user, 20, "%s", fr[i].u); snprintf(f->display, 24, "%s", fr[i].u); snprintf(f->playing, 64, "%s", fr[i].playing);
-        f->online = fr[i].online; f->unread = fr[i].unread; snprintf(f->preview, 64, "%s", fr[i].prev); f->last_seen = i == 3 ? now - 7200 : i == 4 ? now - 100000 : 0; }
+        f->online = fr[i].online; f->unread = fr[i].unread; snprintf(f->preview, 64, "%s", fr[i].prev); f->last_seen = i == 3 ? now - 7200 : i == 4 ? now - 100000 : 0;
+        if (i == 0) { snprintf(f->system, 16, "GBC"); f->since = now - 24 * 60; snprintf(f->recent[0].game, 64, "Zelda - Minish Cap"); snprintf(f->recent[0].system, 16, "GBA"); f->recent[0].ts = now - 86400;
+            snprintf(f->recent[1].game, 64, "Metroid Fusion"); snprintf(f->recent[1].system, 16, "GBA"); f->recent[1].ts = now - 172800; snprintf(f->recent[2].game, 64, "Kirby Nightmare in Dreamland"); snprintf(f->recent[2].system, 16, "GBA"); f->recent[2].ts = now - 4 * 86400; f->nrecent = 3; }
+        if (i == 1) { snprintf(f->system, 16, "SNES"); f->since = now - 65 * 60; }
+        if (i == 3) { snprintf(f->recent[0].game, 64, "Tetris"); f->recent[0].ts = now - 7200; f->nrecent = 1; } }
     snprintf(M.incoming[M.ni++], 20, "zoomer99"); snprintf(M.incoming[M.ni++], 20, "noobslayer");
     Conv *c = model_conv("Finkleroy"); c->loaded = 1;
     static const struct { const char *t; int mine, st; } m[] = { { "you up?", 0, 3 }, { "yep, one sec", 1, 3 }, { "rematch?", 0, 3 }, { "playing Zelda, brb", 1, 1 }, { "k, ping me when done :)", 0, 3 } };

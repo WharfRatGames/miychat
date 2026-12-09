@@ -33,6 +33,8 @@ void app_draw(SDL_Surface *s);
 void app_route(void);                               /* choose login vs friends from the msgd state */
 
 const char *fmt_clock(long long ts, char out[16]);  /* "9:41 PM" */
+void fmt_dur(long long secs, char out[16]);
+void fmt_ago_short(long long ts, char out[24]);
 const char *fmt_ago(long long ts, char out[32]);    /* "last seen 2h ago" */
 
 enum { BR_SEND, BR_FOLDER };
@@ -47,7 +49,7 @@ void bar(SDL_Surface *s, int x, int y, int w, int h, long long done, long long t
 void signup_reset(void);
 void reset_open(const char *user);                  /* open the password-recovery flow */
 extern const Screen scr_sendmenu, scr_sendcat, scr_browse, scr_dest, scr_clash, scr_xfer;
-extern const Screen scr_login, scr_signup, scr_reset, scr_friends, scr_chat, scr_kbd, scr_quick, scr_addfriend, scr_settings, scr_logout, scr_update, scr_nohelper;
+extern const Screen scr_login, scr_signup, scr_reset, scr_friends, scr_chat, scr_kbd, scr_quick, scr_addfriend, scr_profile, scr_activity, scr_settings, scr_logout, scr_update, scr_nohelper;
 
 /* on-screen keyboard (modal). cb(text, ok, ud) runs when it closes. */
 typedef struct { const char *title; const char *ok_label; char text[256]; int maxlen; int password; void (*cb)(const char *text, int ok, void *ud); void *ud; } KbdArg;

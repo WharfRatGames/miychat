@@ -63,7 +63,7 @@ typedef struct {
     int port, tls, popups, vibe, dnd, quiet_start, quiet_end;   /* minutes since midnight, -1 = off */
     int vibe_gpio, vibe_active_low, ra_port, force_ra, reply, reply_window, p2p, p2p_timeout, resume_slot;
     char app_cmd[200], app_cmd_file[100], quick_flag[100], ra_cfg[160];
-    char ra_host[64];
+    char ra_host[64], activity[16];     /* what friends may see: everything / game / online / invisible */
 } Cfg;
 
 static void cfg_path(char *out, size_t n, const char *name) { snprintf(out, n, "%s/%s", g_dir, name); }
@@ -75,7 +75,7 @@ static int parse_hhmm(const char *v) {
 
 static void cfg_load(Cfg *c) {
     memset(c, 0, sizeof *c);
-    strcpy(c->host, "example.invalid"); strcpy(c->path, "/miychat/ws"); strcpy(c->ra_host, "127.0.0.1");
+    strcpy(c->host, "example.invalid"); strcpy(c->path, "/miychat/ws"); strcpy(c->ra_host, "127.0.0.1"); strcpy(c->activity, "everything");
     c->port = 443; c->tls = 1; c->popups = 1; c->vibe = 1; c->quiet_start = c->quiet_end = -1;
     c->vibe_gpio = 48; c->vibe_active_low = 1; c->ra_port = 55355; c->reply = 1; c->reply_window = 15; c->p2p = 1; c->p2p_timeout = 10; c->resume_slot = 0;
     snprintf(c->app_cmd, sizeof c->app_cmd, "sh /mnt/SDCARD/App/Miychat/launch.sh"); snprintf(c->app_cmd_file, sizeof c->app_cmd_file, "/mnt/SDCARD/.tmp_update/cmd_to_run.sh"); snprintf(c->quick_flag, sizeof c->quick_flag, "/tmp/quick_switch"); snprintf(c->ra_cfg, sizeof c->ra_cfg, "/mnt/SDCARD/RetroArch/.retroarch/retroarch.cfg");
@@ -89,6 +89,7 @@ static void cfg_load(Cfg *c) {
         else if (!strcmp(k, "host")) snprintf(c->host, sizeof c->host, "%s", v);
         else if (!strcmp(k, "path")) snprintf(c->path, sizeof c->path, "%s", v);
         else if (!strcmp(k, "ra_host")) snprintf(c->ra_host, sizeof c->ra_host, "%s", v);
+        else if (!strcmp(k, "activity")) { if (!strcmp(v, "everything") || !strcmp(v, "game") || !strcmp(v, "online") || !strcmp(v, "invisible")) snprintf(c->activity, sizeof c->activity, "%s", v); }
         else if (!strcmp(k, "port")) c->port = atoi(v);
         else if (!strcmp(k, "tls")) c->tls = atoi(v);
         else if (!strcmp(k, "popups")) c->popups = atoi(v);
@@ -965,6 +966,56 @@ static int ipc_idle(int ms) {
 /* ---------- session ---------- */
 typedef enum { S_RETRY, S_BADAUTH, S_BANNED, S_LOGOUT } SessEnd;
 
+
+/* ---------- what friends see: the game that is running ---------- */
+/* GET_STATUS answers "GET_STATUS PLAYING nes,Blades of Steel (USA),crc32=2e7b26cc" (or PAUSED); anything else = no game */
+static int ra_game(const Cfg *cfg, char *game, size_t gn, char *sys, size_t sn) {
+    game[0] = sys[0] = 0;
+    int s = socket(AF_INET, SOCK_DGRAM, 0); if (s < 0) return 0;
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(cfg->ra_port) };
+    inet_pton(AF_INET, cfg->ra_host, &a.sin_addr);
+    struct timeval tv = { 0, 400000 }; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    sendto(s, "GET_STATUS", 10, 0, (struct sockaddr *)&a, sizeof a);
+    char b[400]; int n = recv(s, b, sizeof b - 1, 0); close(s);
+    if (n <= 0) return 0;
+    b[n] = 0;
+    char *p = b + 10; while (*p == ' ') p++;
+    if (!strncmp(p, "PLAYING ", 8)) p += 8; else if (!strncmp(p, "PAUSED ", 7)) p += 7; else return 0;
+    char *c1 = strchr(p, ','); if (!c1) return 0;
+    *c1 = 0; char *name = c1 + 1, *crc = strstr(name, ",crc32="); if (crc) *crc = 0;
+    name[strcspn(name, "\r\n")] = 0;
+    static const struct { const char *id, *show; } M[] = { { "nes", "NES" }, { "fds", "FDS" }, { "snes", "SNES" }, { "gb", "GB" }, { "gbc", "GBC" }, { "gba", "GBA" },
+        { "md", "Genesis" }, { "genesis", "Genesis" }, { "megadrive", "Genesis" }, { "sms", "SMS" }, { "gg", "Game Gear" }, { "pce", "PC Engine" }, { "pcengine", "PC Engine" },
+        { "psx", "PS1" }, { "n64", "N64" }, { "ngp", "NGP" }, { "ngpc", "NGPC" }, { "ws", "WonderSwan" }, { "wsc", "WonderSwan" }, { "vb", "Virtual Boy" }, { "arcade", "Arcade" }, { "mame", "Arcade" }, { "fbneo", "Arcade" } };
+    snprintf(sys, sn, "%s", p);
+    for (size_t i = 0; i < sizeof M / sizeof M[0]; i++) if (!strcasecmp(p, M[i].id)) { snprintf(sys, sn, "%s", M[i].show); break; }
+    if (!strcmp(sys, p)) for (char *q = sys; *q; q++) *q = toupper((unsigned char)*q);
+    /* "Mario Tennis (U) [C][!]" -> "Mario Tennis": drop every (...) and [...] group */
+    char clean[96]; size_t o = 0; int depth = 0;
+    for (const char *q = name; *q && o < sizeof clean - 1; q++) {
+        if (*q == '(' || *q == '[') { depth++; continue; }
+        if ((*q == ')' || *q == ']') && depth > 0) { depth--; continue; }
+        if (!depth) clean[o++] = *q;
+    }
+    while (o > 0 && clean[o - 1] == ' ') o--; clean[o] = 0;
+    snprintf(game, gn, "%s", o ? clean : name);
+    return game[0] != 0;
+}
+
+/* tell the server what we are doing; only when it changed (or after a new login: force) */
+static void presence_tick(Conn *c, int force) {
+    static char last[300] = "";
+    if (force) last[0] = 0;
+    Cfg f; cfg_load(&f);
+    char game[96] = "", sys[16] = "", eg[200] = "", es[40] = "", out[500];
+    if (strcmp(f.activity, "invisible") && strcmp(f.activity, "online") && (f.force_ra || retroarch_running(&f))) ra_game(&f, game, sizeof game, sys, sizeof sys);
+    char key[300]; snprintf(key, sizeof key, "%s|%s|%s", f.activity, game, sys);
+    if (!strcmp(key, last)) return;
+    jesc_buf(eg, sizeof eg, game); jesc_buf(es, sizeof es, sys);
+    snprintf(out, sizeof out, "{\"t\":\"presence_set\",\"level\":\"%s\",\"playing\":\"%s\",\"system\":\"%s\"}", f.activity, eg, es);
+    if (ws_send(c, 1, out, strlen(out)) >= 0) snprintf(last, sizeof last, "%s", key);
+}
+
 static SessEnd session(const Cfg *cfg, long long *last_id) {
     Conn c;
     set_state("connecting");
@@ -975,7 +1026,7 @@ static SessEnd session(const Cfg *cfg, long long *last_id) {
     snprintf(out, sizeof out, "{\"t\":\"auth\",\"user\":\"%s\",\"token\":\"%s\"}", eu, et);
     if (ws_send(&c, 1, out, strlen(out)) < 0) { conn_close(&c); return S_RETRY; }
     g_conn = &c; g_authed = 0; g_end_session = 0; g_logout = 0;
-    long long last_rx = mono_ms(), ping_at = 0; int ping_out = 0; SessEnd end = S_RETRY;
+    long long last_rx = mono_ms(), ping_at = 0, pres_at = 0; int ping_out = 0; SessEnd end = S_RETRY;
     for (;;) {
         if (g_stop || g_end_session) break;
         int pending = c.tls && mbedtls_ssl_get_bytes_avail(&c.ssl) > 0, ready = 0;
@@ -994,7 +1045,7 @@ static SessEnd session(const Cfg *cfg, long long *last_id) {
                 char t[24] = ""; jstr(pl, "t", t, sizeof t);
                 if (strcmp(t, "pong") && strcmp(t, "auth_ok") && strncmp(t, "file_", 5)) apps_broadcast(pl);   /* the app sees everything else */
                 if (!strncmp(t, "file_", 5) || !strcmp(t, "error")) on_server(t, pl);
-                if (!strcmp(t, "auth_ok")) { g_authed = 1; set_state("connected"); logf_("authenticated as %s", cfg->user); }
+                if (!strcmp(t, "auth_ok")) { g_authed = 1; set_state("connected"); logf_("authenticated as %s", cfg->user); pres_at = 0; presence_tick(&c, 1); pres_at = mono_ms() + 10000; }
                 else if (!strcmp(t, "error")) {
                     char code[32] = ""; jstr(pl, "code", code, sizeof code); logf_("server error: %s", code);
                     if (!strcmp(code, "bad_token") || !strcmp(code, "bad_credentials")) { end = S_BADAUTH; free(pl); break; }
@@ -1013,6 +1064,7 @@ static SessEnd session(const Cfg *cfg, long long *last_id) {
                 free(pl);
             }
         }
+        if (g_authed && now >= pres_at) { presence_tick(&c, 0); pres_at = now + 10000; }
         if (ping_out) { if (now - ping_at > 20000) { logf_("no reply to ping, reconnecting"); break; } }
         else if (now - last_rx >= 30000) { if (ws_send(&c, 1, "{\"t\":\"ping\"}", 12) < 0) break; ping_out = 1; ping_at = now; }
     }

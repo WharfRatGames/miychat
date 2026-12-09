@@ -194,8 +194,61 @@ expect screen chat
         self.assertEqual(rc, 0, err + out)
 
     async def test_friends_shortcuts_still_work(self):
-        rc, out, err = await self.run_app("demo\nkey x\nexpect screen addfriend\nkey b\nkey y\nexpect screen settings\n")
+        rc, out, err = await self.run_app("demo\nkey x\nexpect screen addfriend\nkey b\nkey y\nexpect screen friends\n")
         self.assertEqual(rc, 0, err + out)
+
+    async def test_friends_activity_sort_and_profile(self):
+        rc, out, err = await self.run_app("""demo
+shot act_friends
+key y
+shot act_sort_playing
+key y
+shot act_sort_unread
+key y
+shot act_sort_az
+key y
+expect screen friends
+key right
+expect screen profile
+shot act_profile
+key a
+expect screen chat
+key b
+expect screen profile
+key right
+key a
+expect screen quick
+key b
+key b
+expect screen friends
+""")
+        self.assertEqual(rc, 0, err + out)
+
+    async def test_activity_setting_screen(self):
+        rc, out, err = await self.run_app("""demo
+key down
+key down
+key down
+key down
+key down
+key right
+key a
+expect screen settings
+key down
+key down
+key down
+key down
+key down
+key a
+expect screen activity
+shot act_setting
+key down
+key a
+key b
+shot act_settings_row
+""")
+        self.assertEqual(rc, 0, err + out)
+        self.assertIn("activity=game", open(self.dir + "/config").read())
 
     async def test_chat_bar_with_dpad(self):
         rc, out, err = await self.run_app("""demo

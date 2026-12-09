@@ -145,11 +145,15 @@ class Base(unittest.IsolatedAsyncioTestCase):
         self.fail("no banner; log: %r" % (open(self.blog).read() if os.path.exists(self.blog) else None))
 
     async def udp_recv(self, timeout):
-        self.udp.settimeout(timeout)
-        try:
-            return (await asyncio.to_thread(self.udp.recvfrom, 512))[0]
-        except socket.timeout:
-            return None
+        end = time.time() + timeout
+        while True:                                  # msgd polls GET_STATUS for the activity line: not what these tests look for
+            self.udp.settimeout(max(0.05, end - time.time()))
+            try:
+                d = (await asyncio.to_thread(self.udp.recvfrom, 512))[0]
+            except socket.timeout:
+                return None
+            if d != b"GET_STATUS" or time.time() >= end:
+                return d if d != b"GET_STATUS" else None
 
 
 class TestIPC(Base):
@@ -296,6 +300,57 @@ class TestRecoveryViaMsgd(Base):
         self.assertTrue(hello["has_email"])
         await a.send({"t": "set_email", "email": ""})
         self.assertFalse((await a.until("email_set"))["has_email"])
+
+
+class TestActivity(Base):
+    """msgd tells friends what game is running (fake RetroArch answers GET_STATUS)."""
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.reply = b"GET_STATUS PLAYING gbc,Mario Tennis (U) [C][!],crc32=2e7b26cc"
+        self.stop = False
+        self.udp.settimeout(0.1)
+        def ra():
+            while not self.stop:
+                try:
+                    d, addr = self.udp.recvfrom(512)
+                except (socket.timeout, OSError):
+                    continue
+                if d == b"GET_STATUS":
+                    self.udp.sendto(self.reply, addr)
+        self.th = threading.Thread(target=ra, daemon=True)
+        self.th.start()
+
+    async def asyncTearDown(self):
+        self.stop = True
+        self.th.join(2)
+        await super().asyncTearDown()
+
+    async def friends(self):
+        a, _ = await self.logged_in_app()
+        al = await self.alice()
+        await al.send({"t": "friend_req", "user": "dev"})
+        await a.until("friend_req")
+        await a.send({"t": "friend_ok", "user": "alice"})
+        await self.until(al, "friend_ok")
+        return a, al
+
+    async def test_game_name_and_system_reach_friends(self):
+        a, al = await self.friends()
+        await asyncio.sleep(1)
+        await al.send({"t": "roster"})
+        r = await self.until(al, "friends")
+        p = [f for f in r["friends"] if f["user"] == "dev"][0]
+        self.assertEqual((p["playing"], p["system"]), ("Mario Tennis", "GBC"))
+
+    async def test_online_only_hides_the_game(self):
+        with open(self.cfg, "a") as f:
+            f.write("activity=online\n")
+        a, al = await self.friends()
+        await asyncio.sleep(1.5)
+        await al.send({"t": "roster"})
+        r = await self.until(al, "friends")
+        d = [f for f in r["friends"] if f["user"] == "dev"][0]
+        self.assertEqual((d["online"], "playing" in d), (True, False))
 
 
 class TestReplyFromGame(Base):

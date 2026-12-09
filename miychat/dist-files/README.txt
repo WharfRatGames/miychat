@@ -20,12 +20,18 @@ CONTROLS
   D-pad move   A select/open   B back   L / R switch friend in a chat   Start confirm   Menu exit
   Friends and chats have a row of buttons at the bottom: press Down past the last friend (or the newest message)
   to reach it, Left/Right to pick (Add friend, Settings / Write, Quick reply, Send file), A to choose, Up to go back.
-  Shortcuts: X add friend or send a file, Y settings or quick replies, A in a chat writes a message.
+  Shortcuts: X add friend or send a file, A in a chat writes a message, Y quick replies (in a chat) or sort the friends list.
   On the keyboard: A types, B deletes, X space, Y shift, Start sends.
 
 SETTINGS (Y on the friends list)
   Receive messages   ON keeps the helper running in the background (pop-ups while you play)
   Pop-ups, Reply from games, Vibration, Do not disturb, Font (11 to choose from), Recovery email, Check for updates, Log out
+
+FRIEND ACTIVITY
+  The friends list shows who is online and which game they are playing (name, system, how long). Press Right on a
+  friend for their profile: what they play now and their last games. Y sorts the list (online / playing / unread / A-Z).
+  Settings > Who sees my games chooses what your friends see: Everything, Game only, Online only or Invisible.
+  The game name comes from RetroArch (the helper asks it every 10 seconds while a game is running).
 
 POP-UPS
   A message shows as a small "NEW MESSAGE" card at the top of the screen, over games, the OnionOS menu and other apps,

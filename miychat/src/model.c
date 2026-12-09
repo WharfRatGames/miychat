@@ -32,13 +32,21 @@ static void set_preview(Friend *f, const char *text, long long ts, int mine) {
     snprintf(f->preview, sizeof f->preview, "%s%.60s", mine ? "You: " : "", text); f->preview_ts = ts;
 }
 
+static void read_activity(Friend *f, const J *c) {      /* what the friend is playing and has played lately (the server only sends what they allow) */
+    snprintf(f->playing, sizeof f->playing, "%s", j_str(c, "playing", "")); snprintf(f->system, sizeof f->system, "%s", j_str(c, "system", "")); f->since = j_int(c, "since", 0);
+    f->nrecent = 0; const J *r = j_get(c, "recent");
+    for (const J *x = r ? r->child : NULL; x && f->nrecent < 3; x = x->next) {
+        Played *p = &f->recent[f->nrecent++]; snprintf(p->game, sizeof p->game, "%s", j_str(x, "game", "")); snprintf(p->system, sizeof p->system, "%s", j_str(x, "system", "")); p->ts = j_int(x, "ts", 0);
+    }
+}
+
 static void apply_roster(const J *ev) {
     Friend old[MAX_FRIENDS]; int nold = M.nf; memcpy(old, M.f, sizeof(Friend) * nold);
     M.nf = 0; M.ni = M.no = 0;
     for (const J *c = j_get(ev, "friends") ? j_get(ev, "friends")->child : NULL; c && M.nf < MAX_FRIENDS; c = c->next) {
         Friend *f = &M.f[M.nf++]; memset(f, 0, sizeof *f);
         snprintf(f->user, sizeof f->user, "%s", j_str(c, "user", "")); snprintf(f->display, sizeof f->display, "%s", j_str(c, "display", f->user));
-        snprintf(f->playing, sizeof f->playing, "%s", j_str(c, "playing", ""));
+        read_activity(f, c);
         f->online = j_bool(c, "online", 0); f->last_seen = j_int(c, "last_seen", 0);
         for (int i = 0; i < nold; i++) if (!strcmp(old[i].user, f->user)) { f->unread = old[i].unread; snprintf(f->preview, sizeof f->preview, "%s", old[i].preview); f->preview_ts = old[i].preview_ts; }
     }
@@ -130,7 +138,7 @@ int model_apply(const J *ev) {
     else if (!strcmp(t, "email_set")) M.has_email = j_bool(ev, "has_email", 0);
     else if (!strcmp(t, "presence")) {
         Friend *f = model_friend(j_str(ev, "user", ""));
-        if (f) { f->online = j_bool(ev, "online", 0); f->last_seen = j_int(ev, "last_seen", f->last_seen); snprintf(f->playing, sizeof f->playing, "%s", j_str(ev, "playing", "")); }
+        if (f) { f->online = j_bool(ev, "online", 0); f->last_seen = j_int(ev, "last_seen", f->last_seen); read_activity(f, ev); }
     } else if (!strcmp(t, "msg")) {
         const char *from = j_str(ev, "from", ""); Conv *c = model_conv(from); Msg m; memset(&m, 0, sizeof m);
         m.id = j_int(ev, "id", 0); snprintf(m.from, sizeof m.from, "%s", from); snprintf(m.text, sizeof m.text, "%s", j_str(ev, "text", "")); m.ts = j_int(ev, "ts", 0); m.state = 3;
