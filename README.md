@@ -12,6 +12,10 @@ Retro pixel look, made for a 640x480 screen and a D-pad.
   > **Not advised with RetroAchievements hardcore mode.** Hardcore mode blocks loading save states, so the game cannot be put back where you left it: it starts again from power on and all progress since your last in-game save is lost. Miychat warns you first (press L + R twice again to confirm), but it is best to turn off *Reply from games* (Settings) for hardcore play.
 - **File sharing.** Send saves, save states and ROMs to a friend (nothing else - pictures, music, video or programs are refused, even if renamed to look like a save or ROM; a .zip must hold only ROMs). They get an offer in the chat and must accept before anything moves. Files go directly from Miyoo to Miyoo (no size limit); if that fails, a server relay can be used after asking. The receiver picks the folder and what to do if the name already exists.
 - **D-pad friendly.** Friends and chats have a bar of buttons at the bottom (Add friend, Settings / Write, Quick reply, Send file) alongside the X / Y shortcuts. Quick replies are editable.
+- **Friend activity.** The friends list shows who is online and what they are playing (read from RetroArch), sorted online-first / playing-first / unread-first / A-Z, with a profile showing their recent games. You choose who sees your games: everything, game only, online only or invisible.
+- **Unread envelope on the menu.** A small envelope with a count sits next to the battery on the OnionOS menu while you have unread messages (Settings: *Unread icon on menu*).
+- **Friend online alerts.** Optional card ("Name is online" / "Name is playing Game") when a friend connects (Settings, off by default).
+- **Message sound.** A short chime with each message pop-up (Settings: *Message sound*), played through the OnionOS audio server.
 - **Local time.** Times show in your time zone even if the Miyoo's own clock is wrong.
 - **11 fonts** to choose from in Settings (Share Tech Mono by default).
 - **Over-the-air updates** from inside the app (Settings > Check for updates). Releases are signed; only the author's signed releases install.

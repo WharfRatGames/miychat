@@ -16,3 +16,12 @@ sealed with ChaCha20-Poly1305 (Monocypher), so the server only ever sees ciphert
 address the server saw (same port), with our own small windowed/acknowledged protocol. The receiver checks the SHA-256 from the offer before the file moves into
 place. Files can only be sent from, and saved to, folders on the SD card outside `App`, `miyoo`, `RetroArch`, `Emu` and hidden folders (`.miychat` holds your login).
 Config: `p2p=0` turns the direct path off (relay only), `p2p_timeout=10` seconds before asking about the relay.
+
+## Presence, banners, icon and sound
+
+- **Presence:** every 10 s the helper reads RetroArch's `GET_STATUS` over UDP and sends `presence_set {level,playing,system}` when it changes. Config `activity=everything|game|online|invisible`.
+- **Friend online alerts:** `online_alerts=1` shows a "FRIEND ONLINE" card (no colon) after a friend connects; it waits ~2 s to name the game; `alert_gap=60` seconds before a returning friend alerts again. Not shown while the app is open, in do-not-disturb or in quiet hours.
+- **Unread icon:** `icon=1` (default), `icon_x=420`, `icon_y=8`. Drawn straight into `/dev/fb0` on the OnionOS menu only; two helper processes (one woken by vsync with a higher priority, one spinning at the lowest priority) put it back after the menu redraws. "Seen" is the last inbox id read in the app (`.miychat/seen`).
+- **Message sound:** `sound=1` (default). Plays `App/Miychat/chime.wav` (48 kHz stereo, same as the Miyoo audio output - other rates leave the audio server at the wrong speed) with OnionOS's `ffplay` and `LD_PRELOAD=libpadsp.so`.
+- **Server address:** read from `App/Miychat/server` (`host=`, `path=`, `ota=`), added at release time, not in the source.
+- **Tests:** `MIYCHAT_BANNER_LOG=file` records banners (`from|text|hint[|label]`), `ICON|n` and `SOUND` lines instead of drawing/playing.
