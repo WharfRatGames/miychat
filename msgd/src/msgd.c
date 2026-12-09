@@ -63,7 +63,7 @@ typedef struct {
     int port, tls, popups, vibe, dnd, quiet_start, quiet_end;   /* minutes since midnight, -1 = off */
     int vibe_gpio, vibe_active_low, ra_port, force_ra, reply, reply_window, p2p, p2p_timeout, resume_slot;
     char app_cmd[200], app_cmd_file[100], quick_flag[100], ra_cfg[160];
-    int icon, icon_x, icon_y;                           /* the unread-message icon on the OnionOS menu */
+    int icon, icon_x, icon_y, online_alerts, alert_gap;                           /* the unread-message icon on the OnionOS menu */
     char ra_host[64], activity[16];     /* what friends may see: everything / game / online / invisible */
 } Cfg;
 
@@ -76,7 +76,7 @@ static int parse_hhmm(const char *v) {
 
 static void cfg_load(Cfg *c) {
     memset(c, 0, sizeof *c);
-    c->host[0] = 0; strcpy(c->path, "/miychat/ws"); strcpy(c->ra_host, "127.0.0.1"); strcpy(c->activity, "everything"); c->icon = 1; c->icon_x = 420; c->icon_y = 8;
+    c->host[0] = 0; strcpy(c->path, "/miychat/ws"); strcpy(c->ra_host, "127.0.0.1"); strcpy(c->activity, "everything"); c->alert_gap = 60; c->icon = 1; c->icon_x = 420; c->icon_y = 8;
     c->port = 443; c->tls = 1; c->popups = 1; c->vibe = 1; c->quiet_start = c->quiet_end = -1;
     c->vibe_gpio = 48; c->vibe_active_low = 1; c->ra_port = 55355; c->reply = 1; c->reply_window = 15; c->p2p = 1; c->p2p_timeout = 10; c->resume_slot = 0;
     snprintf(c->app_cmd, sizeof c->app_cmd, "sh /mnt/SDCARD/App/Miychat/launch.sh"); snprintf(c->app_cmd_file, sizeof c->app_cmd_file, "/mnt/SDCARD/.tmp_update/cmd_to_run.sh"); snprintf(c->quick_flag, sizeof c->quick_flag, "/tmp/quick_switch"); snprintf(c->ra_cfg, sizeof c->ra_cfg, "/mnt/SDCARD/RetroArch/.retroarch/retroarch.cfg");
@@ -94,6 +94,8 @@ static void cfg_load(Cfg *c) {
         else if (!strcmp(k, "ra_host")) snprintf(c->ra_host, sizeof c->ra_host, "%s", v);
         else if (!strcmp(k, "activity")) { if (!strcmp(v, "everything") || !strcmp(v, "game") || !strcmp(v, "online") || !strcmp(v, "invisible")) snprintf(c->activity, sizeof c->activity, "%s", v); }
         else if (!strcmp(k, "icon")) c->icon = atoi(v);
+        else if (!strcmp(k, "online_alerts")) c->online_alerts = atoi(v);
+        else if (!strcmp(k, "alert_gap")) c->alert_gap = atoi(v);
         else if (!strcmp(k, "icon_x")) c->icon_x = atoi(v);
         else if (!strcmp(k, "icon_y")) c->icon_y = atoi(v);
         else if (!strcmp(k, "port")) c->port = atoi(v);
@@ -501,6 +503,7 @@ static int bn_text_ex(unsigned int *img, int IMW, int IMH, const BGlyph *g, cons
 }
 static int bn_text(unsigned int *img, const BGlyph *g, const unsigned char *pool, int asc, int x, int base, const char *t, unsigned int col, int maxx) { return bn_text_ex(img, BN_W, BN_H, g, pool, asc, x, base, t, col, maxx); }
 static int bn_width(const BGlyph *g, const char *t) { int w = 0; for (; *t; t++) { int c = (unsigned char)*t; if (c < 32 || c > 126) c = '?'; w += g[c - 32].adv; } return w; }
+static int g_bn_colon = 1;                               /* "name:" before the text; alerts like "Finkleroy is online" have none */
 static const char *g_bn_label = "NEW MESSAGE";           /* the small caption on the card: FILE OFFER for a friend sending a file */
 static void banner_child(const char *who, const char *msg, const char *hint, int ms) {
     const char *dev = getenv("MIYCHAT_FB"); if (!dev) dev = "/dev/fb0";
@@ -523,7 +526,7 @@ static void banner_child(const char *who, const char *msg, const char *hint, int
     char head[80]; const char *cap = g_bn_label; snprintf(head, sizeof head, hint && hint[0] ? "%s  -  %s" : "%s", cap, hint ? hint : "");
     bn_text(img, bf12_g, bf12_pool, BF12_ASC, 16, 24, head, GREY, BN_W - 100);
     int mw = bn_width(bf12_g, "MIYCHAT"); bn_text(img, bf12_g, bf12_pool, BF12_ASC, BN_W - 16 - mw, 24, "MIYCHAT", ORANGE, BN_W);
-    char lab[64]; snprintf(lab, sizeof lab, "%.40s:", who);
+    char lab[64]; snprintf(lab, sizeof lab, g_bn_colon ? "%.40s:" : "%.40s", who);
     int x = bn_text(img, bf20_g, bf20_pool, BF20_ASC, 16, 56, lab, ORANGE, BN_W - 16) + bn_width(bf20_g, " ");
     char m[200]; snprintf(m, sizeof m, "%s", msg);
     if (x + bn_width(bf20_g, m) > BN_W - 16) {                     /* too long: cut it and add ... */
@@ -1037,7 +1040,9 @@ static void icon_child(int count, int mui, int vx, int vy) {
     _exit(0);
 }
 static void icon_stop(void) { if (g_icon > 0) { kill(-g_icon, SIGTERM); waitpid(g_icon, NULL, 0); g_icon = 0; } }
+static void presence_flush(int force);
 static void icon_tick(void) {                                    /* about every 1.5 s: show, update or remove the icon */
+    presence_flush(0);
     long long now = mono_ms(); if (now < g_icon_at) return; g_icon_at = now + 500;
     if (g_icon > 0 && waitpid(g_icon, NULL, WNOHANG) == g_icon) g_icon = 0;
     Cfg c; cfg_load(&c); int n = 0, mui = 0;
@@ -1109,10 +1114,13 @@ static int ra_game(const Cfg *cfg, char *game, size_t gn, char *sys, size_t sn) 
     name[strcspn(name, "\r\n")] = 0;
     static const struct { const char *id, *show; } M[] = { { "nes", "NES" }, { "fds", "FDS" }, { "snes", "SNES" }, { "gb", "GB" }, { "gbc", "GBC" }, { "gba", "GBA" },
         { "md", "Genesis" }, { "genesis", "Genesis" }, { "megadrive", "Genesis" }, { "sms", "SMS" }, { "gg", "Game Gear" }, { "pce", "PC Engine" }, { "pcengine", "PC Engine" },
-        { "psx", "PS1" }, { "n64", "N64" }, { "ngp", "NGP" }, { "ngpc", "NGPC" }, { "ws", "WonderSwan" }, { "wsc", "WonderSwan" }, { "vb", "Virtual Boy" }, { "arcade", "Arcade" }, { "mame", "Arcade" }, { "fbneo", "Arcade" } };
+        { "game_boy", "GB" }, { "game_boy_color", "GBC" }, { "game_boy_advance", "GBA" }, { "super_nes", "SNES" }, { "nintendo_64", "N64" }, { "playstation", "PS1" }, { "psx", "PS1" }, { "n64", "N64" }, { "ngp", "NGP" }, { "ngpc", "NGPC" }, { "ws", "WonderSwan" }, { "wsc", "WonderSwan" }, { "vb", "Virtual Boy" }, { "arcade", "Arcade" }, { "mame", "Arcade" }, { "fbneo", "Arcade" } };
     snprintf(sys, sn, "%s", p);
     for (size_t i = 0; i < sizeof M / sizeof M[0]; i++) if (!strcasecmp(p, M[i].id)) { snprintf(sys, sn, "%s", M[i].show); break; }
-    if (!strcmp(sys, p)) for (char *q = sys; *q; q++) *q = toupper((unsigned char)*q);
+    if (!strcmp(sys, p)) {                                          /* unknown id such as "game_boy_advance": "Game Boy Advance"; short ids ("fds") in capitals */
+        if (strchr(p, '_')) { int up = 1; for (char *q = sys; *q; q++) { if (*q == '_') { *q = ' '; up = 1; } else { *q = up ? toupper((unsigned char)*q) : tolower((unsigned char)*q); up = 0; } } }
+        else for (char *q = sys; *q; q++) *q = toupper((unsigned char)*q);
+    }
     /* "Mario Tennis (U) [C][!]" -> "Mario Tennis": drop every (...) and [...] group */
     char clean[96]; size_t o = 0; int depth = 0;
     for (const char *q = name; *q && o < sizeof clean - 1; q++) {
@@ -1139,6 +1147,62 @@ static void presence_tick(Conn *c, int force) {
     if (ws_send(c, 1, out, strlen(out)) >= 0) snprintf(last, sizeof last, "%s", key);
 }
 
+/* ---------- friend online alerts: "Finkleroy is online" (off unless Settings > Friend online alerts) ---------- */
+#define MAX_PF 64
+static struct { char name[24]; int online; long long off_ms; } g_pf[MAX_PF]; static int g_npf = 0, g_pf_known = 0;
+static int pf_slot(const char *name) {
+    for (int i = 0; i < g_npf; i++) if (!strcmp(g_pf[i].name, name)) return i;
+    if (g_npf >= MAX_PF) return -1;
+    snprintf(g_pf[g_npf].name, sizeof g_pf[g_npf].name, "%s", name); g_pf[g_npf].online = 0; g_pf[g_npf].off_ms = 0; return g_npf++;
+}
+static int jtrue(const char *obj, const char *key) { const char *p = jfind(obj, key); return p && !strncmp(p, "true", 4); }
+static void alert_online(const char *user, const char *display, const char *game) {
+    Cfg c; cfg_load(&c);
+    if (!c.online_alerts || !c.popups || apps_n() > 0 || c.dnd || in_quiet_hours(&c)) return;
+    banner_reap(); if (g_banner > 0) return;                       /* never push a message card away */
+    char w[48], t[160], m[140]; ra_text(w, sizeof w, display[0] ? display : user, ""); w[strcspn(w, ":")] = 0;
+    if (game[0]) { char gt[100]; ra_text(gt, sizeof gt, "", game); snprintf(m, sizeof m, "is playing %s", gt[0] == ':' ? gt + (gt[1] == ' ' ? 2 : 1) : gt); } else snprintf(m, sizeof m, "is online");
+    snprintf(t, sizeof t, "%s", m);
+    g_bn_label = "FRIEND ONLINE"; g_bn_colon = 0;
+    banner_show(&c, w, t, "", 3000);
+    g_bn_label = "NEW MESSAGE"; g_bn_colon = 1;
+}
+static struct { char user[24], disp[40]; long long due; } g_pend = { "", "", 0 };   /* an alert waits ~2 s so a game that is announced right after "online" is named in it */
+static void presence_flush(int force) {
+    if (!g_pend.user[0]) return;
+    if (!force && mono_ms() < g_pend.due) return;
+    char u[24], d[40]; snprintf(u, sizeof u, "%s", g_pend.user); snprintf(d, sizeof d, "%s", g_pend.disp); g_pend.user[0] = 0;
+    alert_online(u, d, "");
+}
+static void presence_update(const char *obj, int is_event) {      /* one friend: from the roster or a presence event */
+    char user[24] = "", disp[40] = "", game[100] = ""; jstr(obj, "user", user, sizeof user); if (!user[0]) return;
+    jstr(obj, "display", disp, sizeof disp); jstr(obj, "playing", game, sizeof game);
+    int on = jtrue(obj, "online"), i = pf_slot(user); if (i < 0) return;
+    long long now = mono_ms(); Cfg gc; cfg_load(&gc); int gap = gc.alert_gap;      /* a friend who drops and returns within this many seconds does not alert again */
+    if (is_event && g_pf_known && on && !g_pf[i].online && (g_pf[i].off_ms == 0 || now - g_pf[i].off_ms > 1000LL * gap)) {
+        presence_flush(1);
+        snprintf(g_pend.user, sizeof g_pend.user, "%s", user); snprintf(g_pend.disp, sizeof g_pend.disp, "%s", disp); g_pend.due = now + 2000;
+        if (game[0]) { g_pend.user[0] = 0; alert_online(user, disp, game); }
+    } else if (is_event && on && game[0] && !strcmp(g_pend.user, user)) {       /* the game came right after "online" */
+        g_pend.user[0] = 0; alert_online(user, disp, game);
+    }
+    if (!on && g_pf[i].online) { g_pf[i].off_ms = now; if (!strcmp(g_pend.user, user)) g_pend.user[0] = 0; }
+    g_pf[i].online = on;
+}
+static void presence_roster(const char *pl) {                      /* hello / friends: remember who is online now (no alerts for them) */
+    const char *p = strstr(pl, "\"friends\":"); if (!p) return;
+    p = strchr(p, '['); if (!p) return; p++;
+    int depth = 0, instr = 0; const char *start = NULL;
+    for (; *p; p++) {
+        if (instr) { if (*p == '\\' && p[1]) p++; else if (*p == '"') instr = 0; continue; }
+        if (*p == '"') { instr = 1; continue; }
+        if (*p == '{') { if (depth++ == 0) start = p; }
+        else if (*p == '}') { if (--depth == 0 && start) { size_t n = (size_t)(p - start + 1); char *o = malloc(n + 1); if (!o) return; memcpy(o, start, n); o[n] = 0; presence_update(o, 0); free(o); start = NULL; } }
+        else if (*p == ']' && depth == 0) break;
+    }
+    g_pf_known = 1;
+}
+
 static SessEnd session(const Cfg *cfg, long long *last_id) {
     Conn c;
     set_state("connecting");
@@ -1148,7 +1212,7 @@ static SessEnd session(const Cfg *cfg, long long *last_id) {
     jesc_buf(eu, sizeof eu, cfg->user); jesc_buf(et, sizeof et, cfg->token);
     snprintf(out, sizeof out, "{\"t\":\"auth\",\"user\":\"%s\",\"token\":\"%s\"}", eu, et);
     if (ws_send(&c, 1, out, strlen(out)) < 0) { conn_close(&c); return S_RETRY; }
-    g_conn = &c; g_authed = 0; g_end_session = 0; g_logout = 0;
+    g_conn = &c; g_authed = 0; g_end_session = 0; g_logout = 0; g_pf_known = 0;
     long long last_rx = mono_ms(), ping_at = 0, pres_at = 0; int ping_out = 0; SessEnd end = S_RETRY;
     for (;;) {
         if (g_stop || g_end_session) break;
@@ -1168,6 +1232,7 @@ static SessEnd session(const Cfg *cfg, long long *last_id) {
                 char t[24] = ""; jstr(pl, "t", t, sizeof t);
                 if (strcmp(t, "pong") && strcmp(t, "auth_ok") && strncmp(t, "file_", 5)) apps_broadcast(pl);   /* the app sees everything else */
                 if (!strncmp(t, "file_", 5) || !strcmp(t, "error")) on_server(t, pl);
+                if (!strcmp(t, "hello") || !strcmp(t, "friends")) presence_roster(pl); else if (!strcmp(t, "presence")) presence_update(pl, 1);
                 if (!strcmp(t, "auth_ok")) { g_authed = 1; set_state("connected"); logf_("authenticated as %s", cfg->user); pres_at = 0; presence_tick(&c, 1); pres_at = mono_ms() + 10000; }
                 else if (!strcmp(t, "error")) {
                     char code[32] = ""; jstr(pl, "code", code, sizeof code); logf_("server error: %s", code);

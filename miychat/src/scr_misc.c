@@ -82,7 +82,7 @@ const Screen scr_addfriend = { "addfriend", a_enter, a_draw, a_key, NULL };
 
 /* ---------- settings ---------- */
 typedef struct { const char *label, *key; int def; } Tog;
-static const Tog TOGS[] = { { "Receive messages", "receive", 1 }, { "Pop-ups over games", "popups", 1 }, { "Reply from games", "reply", 1 }, { "Vibration", "vibe", 1 }, { "Do not disturb", "dnd", 0 }, { "Unread icon on menu", "icon", 1 } };
+static const Tog TOGS[] = { { "Receive messages", "receive", 1 }, { "Pop-ups over games", "popups", 1 }, { "Reply from games", "reply", 1 }, { "Vibration", "vibe", 1 }, { "Do not disturb", "dnd", 0 }, { "Unread icon on menu", "icon", 1 }, { "Friend online alerts", "online_alerts", 0 } };
 #define NT ((int)(sizeof TOGS / sizeof *TOGS))
 static int g_ssel = 0;      /* 0..NT-1 toggles, NT activity, NT+1 font, NT+2 email, NT+3 updates, NT+4 log out */
 static void s_email(const char *t, int ok, void *ud) { (void)ud; if (!ok) return; char e[200], line[300]; j_escape(e, sizeof e, t); snprintf(line, sizeof line, "{\"t\":\"set_email\",\"email\":\"%s\"}", e); ipc_send(line); }
@@ -144,7 +144,7 @@ static void ac_draw(SDL_Surface *s) {
         int ry = y + 3 + i * rh, sel = i == g_asel2;
         if (sel) { gfx_rect(s, 15, ry, SCR_W - 30, rh, C_GREEN); gfx_rect(s, 15, ry, SCR_W - 30, 3, C_INK); gfx_rect(s, 15, ry + rh - 3, SCR_W - 30, 3, C_INK); }
         else if (i < 3) gfx_rect(s, 15, ry + rh - 3, SCR_W - 30, 3, C_ROWLINE);
-        text_draw(s, F.s20b, 30, ry + 6, ACTS[i].label, C_INK);
+        text_draw(s, F.s20b, 30, ry + 5, ACTS[i].label, C_INK);
         char fit[96]; ui_fit(F.s16, ACTS[i].desc, SCR_W - 110, fit, sizeof fit); text_draw(s, F.s16, 30, ry + 32, fit, sel ? C_INK : C_SUB);
         gfx_box(s, SCR_W - 52, ry + rh / 2 - 9, 18, 18, 3, C_INK, i == cur ? C_INK : C_WHITE, 0);
     }
@@ -171,29 +171,29 @@ static void s_key(int b) {
 }
 static void s_draw(SDL_Surface *s) {
     ui_background(s); ui_title(s, "Settings", M.user);
-    int y = TITLE_H + 8, rowh = 33;
+    int y = TITLE_H + 8, rowh = 30;
     ui_list_frame(s, 12, y, SCR_W - 24, (NT + 5) * rowh + 6);
     for (int i = 0; i <= NT + 4; i++) {
         int ry = y + 3 + i * rowh, sel = i == g_ssel;
         if (sel) { gfx_rect(s, 15, ry, SCR_W - 30, rowh, C_GREEN); gfx_rect(s, 15, ry, SCR_W - 30, 3, C_INK); gfx_rect(s, 15, ry + rowh - 3, SCR_W - 30, 3, C_INK); }
         if (i < NT) {
-            text_draw(s, F.s20b, 30, ry + 6, TOGS[i].label, C_INK); int on = cfg_get_int(TOGS[i].key, TOGS[i].def);
-            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, on ? "ON" : "OFF"), ry + 6, on ? "ON" : "OFF", on ? 0x1f8a2c : C_SUB);
+            text_draw(s, F.s20b, 30, ry + 5, TOGS[i].label, C_INK); int on = cfg_get_int(TOGS[i].key, TOGS[i].def);
+            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, on ? "ON" : "OFF"), ry + 5, on ? "ON" : "OFF", on ? 0x1f8a2c : C_SUB);
         } else if (i == NT) {
-            text_draw(s, F.s20b, 30, ry + 6, "Who sees my games", C_INK); const char *v = act_label(act_current());
-            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + 6, v, C_INK);
+            text_draw(s, F.s20b, 30, ry + 5, "Who sees my games", C_INK); const char *v = act_label(act_current());
+            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + 5, v, C_INK);
         } else if (i == NT + 1) {
-            text_draw(s, F.s20b, 30, ry + 6, "Font", C_INK); const char *v = ui_font_label(ui_font_current());
-            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + 6, v, C_INK);
+            text_draw(s, F.s20b, 30, ry + 5, "Font", C_INK); const char *v = ui_font_label(ui_font_current());
+            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + 5, v, C_INK);
         } else if (i == NT + 2) {
-            text_draw(s, F.s20b, 30, ry + 6, "Recovery email", C_INK); char ef[100]; if (M.has_email && M.email[0]) ui_fit(F.s20b, M.email, SCR_W - 60 - text_width(F.s20b, "Recovery email") - 16, ef, sizeof ef); else snprintf(ef, sizeof ef, "%s", M.has_email ? "set" : "not set"); const char *v = ef;
-            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + 6, v, M.has_email ? 0x1f8a2c : C_RED);
+            text_draw(s, F.s20b, 30, ry + 5, "Recovery email", C_INK); char ef[100]; if (M.has_email && M.email[0]) ui_fit(F.s20b, M.email, SCR_W - 60 - text_width(F.s20b, "Recovery email") - 16, ef, sizeof ef); else snprintf(ef, sizeof ef, "%s", M.has_email ? "set" : "not set"); const char *v = ef;
+            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + 5, v, M.has_email ? 0x1f8a2c : C_RED);
         } else if (i == NT + 3) {
-            text_draw(s, F.s20b, 30, ry + 6, "Check for updates", C_INK);
+            text_draw(s, F.s20b, 30, ry + 5, "Check for updates", C_INK);
             const char *v = O.state == OTA_AVAILABLE ? "NEW!" : O.state == OTA_READY ? "restart" : NULL; char vb[40];
             if (!v) { snprintf(vb, sizeof vb, "v%s", O.cur); v = vb; }
-            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + 6, v, O.state == OTA_AVAILABLE || O.state == OTA_READY ? 0x1f8a2c : C_SUB);
-        } else text_draw(s, F.s20b, 30, ry + 6, "Log out", C_RED);
+            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + 5, v, O.state == OTA_AVAILABLE || O.state == OTA_READY ? 0x1f8a2c : C_SUB);
+        } else text_draw(s, F.s20b, 30, ry + 5, "Log out", C_RED);
     }
     if (g_ssel == 2) { char fit[120]; ui_fit(F.s16, "Hardcore achievements: the game restarts from power on", SCR_W - 24, fit, sizeof fit); text_draw_shadow(s, F.s16b, 12, y + (NT + 5) * rowh + 10, fit, C_WHITE, C_INK); }
     ui_hints(s, g_ssel == NT + 1 ? "A|Next font;B|Back" : "A|Change;B|Back");

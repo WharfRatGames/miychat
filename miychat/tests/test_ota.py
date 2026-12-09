@@ -126,13 +126,13 @@ class TestOta(OtaCase):
 
     def test_update_screen_flow(self):
         self.release()
-        r = self.run_app("demo\nkey down\nkey down\nkey down\nkey down\nkey down\nkey right\nkey a\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey a\nexpect screen update\nota wait available\nshot u1\n"
+        r = self.run_app("demo\nkey down\nkey down\nkey down\nkey down\nkey down\nkey right\nkey a\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey a\nexpect screen update\nota wait available\nshot u1\n"
                          "key a\nota wait ready\nshot u2\nkey b\nexpect screen settings\nshot settings_ready\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.read("App/Miychat/version.txt"), NEW)
 
     def test_update_screen_error_and_up_to_date(self):
-        go = "demo\nkey down\nkey down\nkey down\nkey down\nkey down\nkey right\nkey a\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey a\nexpect screen update\n"
+        go = "demo\nkey down\nkey down\nkey down\nkey down\nkey down\nkey right\nkey a\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey a\nexpect screen update\n"
         self.release(sign=False)
         r = self.run_app(go + "ota wait error\nshot e1\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)

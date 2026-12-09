@@ -240,6 +240,7 @@ key down
 key down
 key down
 key down
+key down
 key a
 expect screen activity
 shot act_setting

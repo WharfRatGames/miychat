@@ -317,6 +317,59 @@ class TestFileOfferBanner(Base):
         self.assertTrue(line.endswith("|FILE OFFER"), line)
 
 
+class TestOnlineAlerts(Base):
+    async def setup_pair(self):
+        a, _ = await self.logged_in_app()
+        al = await self.alice()
+        await al.send({"t": "friend_req", "user": "dev"})
+        await a.until("friend_req")
+        await a.send({"t": "friend_ok", "user": "alice"})
+        await self.until(al, "friend_ok")
+        a.close()
+        await al.close()
+        self.clients.remove(al)
+        await asyncio.sleep(1.0)
+
+    async def alice_returns(self):
+        c = await WSClient.connect(self.url)
+        self.clients.append(c)
+        await c.send({"t": "login", "user": "alice", "pass": "secret1"})
+        await self.until(c, "auth_ok")
+        return c
+
+    async def test_alert_without_a_colon_when_a_friend_comes_online(self):
+        with open(self.cfg, "a") as f:
+            f.write("online_alerts=1\nalert_gap=0\n")
+        await self.setup_pair()
+        await self.alice_returns()
+        line = await self.wait_banner(lambda l: l.startswith("alice|is online"))
+        self.assertTrue(line.endswith("|FRIEND ONLINE"), line)
+        self.assertNotIn(":", line)
+
+    async def test_alert_names_the_game_when_it_follows_right_away(self):
+        with open(self.cfg, "a") as f:
+            f.write("online_alerts=1\nalert_gap=0\n")
+        await self.setup_pair()
+        c = await self.alice_returns()
+        await c.send({"t": "presence_set", "playing": "Mario Tennis", "system": "GBC"})
+        line = await self.wait_banner(lambda l: l.startswith("alice|is playing Mario Tennis"))
+        self.assertTrue(line.endswith("|FRIEND ONLINE"), line)
+
+    async def test_a_quick_drop_and_return_does_not_alert_again(self):
+        with open(self.cfg, "a") as f:
+            f.write("online_alerts=1\n")
+        await self.setup_pair()
+        await self.alice_returns()
+        await asyncio.sleep(2)
+        self.assertFalse(os.path.exists(self.blog) and "is online" in open(self.blog).read())
+
+    async def test_off_by_default(self):
+        await self.setup_pair()
+        await self.alice_returns()
+        await asyncio.sleep(2)
+        self.assertFalse(os.path.exists(self.blog) and "is online" in open(self.blog).read())
+
+
 class TestUnreadIcon(Base):
     async def befriend(self):
         a, _ = await self.logged_in_app()
