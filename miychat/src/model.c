@@ -133,7 +133,7 @@ int model_apply(const J *ev) {
         snprintf(M.state, sizeof M.state, "%s", j_str(ev, "state", "offline")); snprintf(M.user, sizeof M.user, "%s", j_str(ev, "user", ""));
         M.msgd_up = 1; if (strcmp(M.state, "not_logged_in")) M.busy = 0;
     } else if (!strcmp(t, "auth_ok")) { snprintf(M.user, sizeof M.user, "%s", j_str(ev, "user", M.user)); M.busy = 0; }
-    else if (!strcmp(t, "hello") || !strcmp(t, "friends")) { apply_roster(ev); if (!strcmp(t, "hello")) M.has_email = j_bool(ev, "has_email", 0); }
+    else if (!strcmp(t, "hello") || !strcmp(t, "friends")) { apply_roster(ev); if (j_get(ev, "has_email")) M.has_email = j_bool(ev, "has_email", 0); }
     else if (!strncmp(t, "file_", 5)) { if (!apply_file(t, ev)) return 0; }
     else if (!strcmp(t, "email_set")) M.has_email = j_bool(ev, "has_email", 0);
     else if (!strcmp(t, "presence")) {

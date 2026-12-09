@@ -37,9 +37,12 @@ static void u_draw(SDL_Surface *s) {
         int bx = x + 40, bw = w - 80, by = y + 90; gfx_box(s, bx, by, bw, 34, 3, C_INK, C_WHITE, 0);
         int fw = (bw - 12) * pct / 100; for (int px = 0; px < fw; px += 18) gfx_rect(s, bx + 6 + px, by + 6, (px + 14 < fw ? 14 : fw - px), 22, C_GREEN);
         snprintf(t, sizeof t, "%d%%", pct); centre(s, F.s20b, y + 138, t, C_INK); hints = "B|Cancel"; break; }
-    case OTA_READY:
+    case OTA_READY: {
+        static Uint32 since = 0; if (!since) since = SDL_GetTicks();
         centre(s, F.s24b, y + 40, "Update installed!", C_INK); snprintf(t, sizeof t, "Now on v%s", O.cur); centre(s, F.s20b, y + 90, t, 0x1f8a2c);
-        centre(s, F.s16, y + 130, "Restart Miychat to use it", C_SUB); hints = "A|Restart now"; break;
+        centre(s, F.s16, y + 130, "Restarting Miychat...", C_SUB); hints = "A|Restart now";
+        if (SDL_GetTicks() - since > 1800) app_restart(); else app_dirty();                  /* restart by itself: the new app and helper load */
+        break; }
     case OTA_ERROR:
         centre(s, F.s24b, y + 30, "Update failed", C_RED); { char fit[160]; ui_fit(F.s20, O.err, w - 30, fit, sizeof fit); centre(s, F.s20, y + 90, fit, C_INK); }
         if (strstr(O.err, "reach") || strstr(O.err, "Download")) centre(s, F.s16, y + 134, "Check the WiFi and try again", C_SUB); hints = "A|Try again;B|Back"; break;
