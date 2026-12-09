@@ -483,7 +483,7 @@ class TestReplyFromGame(Base):
         await al.send({"t": "send", "to": "dev", "text": "hc"})
         await self.wait_banner(lambda l: l.startswith("alice|hc"))
         await self.press("L", "R")
-        await self.wait_banner(lambda l: l.startswith("Hardcore mode|Progress"))
+        await self.wait_banner(lambda l: l.startswith("Hardcore mode|The game restarts"))
         await asyncio.sleep(0.5)
         self.assertNotIn("QUIT", self.ra_log)
         self.assertFalse(os.path.exists(self.dir + "/open_chat"))
