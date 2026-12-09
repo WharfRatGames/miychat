@@ -51,7 +51,7 @@ UPDATES
   checks by itself when it starts). Only releases signed by the Miychat author install.
 
 NOTES
-  - Pop-ups show over RetroArch games. Other apps do not show them yet.
+  - Pop-ups show over RetroArch games; on other screens a small message card is drawn at the top.
   - Only plain text up to 200 characters; emoji show as ?.
 
 REMOVE

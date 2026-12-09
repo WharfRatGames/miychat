@@ -1,0 +1,58 @@
+# Miychat
+
+**An internet messenger for the Miyoo Mini (OnionOS).** Chat with your friends from the handheld, get message pop-ups over your games, reply without losing your place, and send saves, save states and ROMs straight from one Miyoo to another.
+
+Retro pixel look, made for a 640x480 screen and a D-pad.
+
+## Features
+
+- **Friends-only chat.** Sign up with a username and password, add friends by name, and talk in simple text conversations with delivery and read ticks.
+- **Message pop-ups on any screen.** Over a RetroArch game you get RetroArch's own message plus a buzz. On any other screen (the OnionOS menu, other emulators, ports) a small "NEW MESSAGE" card is drawn at the top of the screen and puts the picture back when it goes away.
+- **Reply from a game.** Press **L + R** twice after a pop-up: the game is saved and closed, Miychat opens in that chat, and the game starts again from where you left it when you leave the app.
+- **File sharing.** Send saves, states, ROMs or any file to a friend. They get an offer in the chat and must accept before anything moves. Files go directly from Miyoo to Miyoo (no size limit); if that fails, a server relay can be used after asking. The receiver picks the folder and what to do if the name already exists.
+- **D-pad friendly.** Friends and chats have a bar of buttons at the bottom (Add friend, Settings / Write, Quick reply, Send file) alongside the X / Y shortcuts. Quick replies are editable.
+- **Local time.** Times show in your time zone even if the Miyoo's own clock is wrong.
+- **11 fonts** to choose from in Settings (Share Tech Mono by default).
+- **Over-the-air updates** from inside the app (Settings > Check for updates). Releases are signed; only the author's signed releases install.
+- **Do not disturb**, quiet hours, vibration, and optional start at boot.
+
+## How it fits together
+
+| Part | What it is |
+|---|---|
+| `miychat/` | The app: C + SDL 1.2, screens, bitmap-font renderer, OTA updater. Shows up under Apps. |
+| `msgd/` | The background helper (C): keeps the connection to the server, shows pop-ups and banners, vibrates, watches the L+R chord, and runs file transfers while the app is closed. The app talks to it over a local socket. |
+| `tools/` | `release.py` (builds and signs releases), a LAN-only web test page. |
+| `mockups/` | The screen designs the app was built from. |
+
+The chat server is a separate piece and is not part of this repository.
+
+## Install on a Miyoo Mini
+
+1. Download the latest zip from the project's releases and unzip it into the **root of the SD card**, merging folders. It adds `App/Miychat`, `.miychat/msgd` and `.tmp_update/startup/msgd.sh`.
+2. Reboot with WiFi on, open **Apps > Miychat**, and log in or sign up.
+
+Controls: D-pad move, **A** select, **B** back, **L / R** switch friend in a chat, **Menu** exit. Full instructions are in `miychat/dist-files/README.txt`.
+
+## Building
+
+Cross-compiling uses the `aemiii91/miyoomini-toolchain` Docker image.
+
+```sh
+# helper (needs a one-time dependency build first)
+cd msgd && ./deps/build-mbedtls.sh && ./build.sh        # -> msgd/dist/msgd
+
+# app
+cd miychat && ./build-miyoo.sh                          # -> miychat/dist/App/Miychat
+
+# native build for tests on a PC
+cd msgd && ./deps/build-native.sh && ./build-native.sh
+cd ../miychat && make
+python3 -m unittest discover -s tests
+```
+
+`tools/release.py build` assembles a release (zip and signed OTA manifest); signing needs your own key, created with `release.py keygen`.
+
+## Fonts
+
+Bundled under the SIL Open Font License: Share Tech Mono, VT323, Jersey 10, Jersey 15, Pixelify Sans, Handjet, Bitcount, DotGothic16, Micro 5, Silkscreen, Press Start 2P, and Exo (used for the pop-up card).
