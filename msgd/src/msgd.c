@@ -446,12 +446,39 @@ static void ra_text(char *out, size_t cap, const char *from, const char *text) {
  * (only pixels still showing our banner, so anything the foreground program drew meanwhile is left alone). */
 #include <linux/fb.h>
 #include <sys/wait.h>
+#include <sched.h>
 #include <sys/mman.h>
 #include "banner_font.h"
 static long long mono_ms(void);
-#define BN_H 36
+#define BN_W 400
+#define BN_H 68
+#define BN_X 120                                                 /* the card, as the viewer sees it: x 120..520, y 10..78 */
+#define BN_Y 10
 static pid_t g_banner = 0;
-static void banner_child(const char *text, int ms) {
+static int bn_inside(int x, int y, int inset) {                  /* inside the card's rounded rectangle, shrunk by inset */
+    int r = 12 - inset, w = BN_W - 2 * inset, h = BN_H - 2 * inset; x -= inset; y -= inset;
+    if (x < 0 || y < 0 || x >= w || y >= h) return 0;
+    int cx = x < r ? r - x - 1 : x >= w - r ? x - (w - r) : -1, cy = y < r ? r - y - 1 : y >= h - r ? y - (h - r) : -1;
+    if (cx < 0 || cy < 0) return 1;
+    return cx * cx + cy * cy <= r * r;
+}
+static int bn_text(unsigned int *img, const BGlyph *g, const unsigned char *pool, int asc, int x, int base, const char *t, unsigned int col, int maxx) {
+    for (; *t; t++) {
+        int c = (unsigned char)*t; if (c < 32 || c > 126) c = '?';
+        const BGlyph *q = &g[c - 32]; if (x + q->adv > maxx) break;
+        for (int yy = 0; yy < q->h; yy++) for (int xx = 0; xx < q->w; xx++) {
+            int px = x + q->xo + xx, py = base + q->yo + yy; if (px < 0 || py < 0 || px >= BN_W || py >= BN_H) continue;
+            unsigned a = pool[q->off + yy * q->w + xx]; if (!a) continue;
+            unsigned int d = img[py * BN_W + px], o = 0xFF000000;
+            for (int sh = 0; sh < 24; sh += 8) { unsigned dc = (d >> sh) & 255, sc = (col >> sh) & 255; o |= ((dc * (255 - a) + sc * a) / 255) << sh; }
+            img[py * BN_W + px] = o;
+        }
+        x += q->adv;
+    }
+    (void)asc; return x;
+}
+static int bn_width(const BGlyph *g, const char *t) { int w = 0; for (; *t; t++) { int c = (unsigned char)*t; if (c < 32 || c > 126) c = '?'; w += g[c - 32].adv; } return w; }
+static void banner_child(const char *who, const char *msg, int ms) {
     const char *dev = getenv("MIYCHAT_FB"); if (!dev) dev = "/dev/fb0";
     int fd = open(dev, O_RDWR); if (fd < 0) _exit(1);
     struct fb_var_screeninfo v; struct fb_fix_screeninfo fx;
@@ -461,48 +488,63 @@ static void banner_child(const char *text, int ms) {
     int pages = (int)(v.yres_virtual / v.yres); if (pages < 1) pages = 1; if (pages > 4) pages = 4;
     size_t len = stride * v.yres_virtual;
     unsigned char *fb = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0); if (fb == MAP_FAILED) _exit(4);
-    /* the banner as the viewer sees it (top of the screen), then turned 180 degrees into the panel's layout */
-    static unsigned int img[640 * BN_H], rot[640 * BN_H];
-    for (int i = 0; i < W * BN_H; i++) img[i] = 0xFF14183C;
-    for (int x = 0; x < W; x++) img[x] = img[(BN_H - 1) * W + x] = img[W + x] = 0xFF78FFA0;
-    for (int y = 0; y < BN_H; y++) img[y * W] = img[y * W + W - 1] = 0xFF78FFA0;
-    int n = (int)strlen(text), maxc = (W - 20) / BF_W; if (n > maxc) n = maxc;
-    for (int i = 0; i < n; i++) {
-        int g = (unsigned char)text[i]; if (g < 32 || g > 126) g = '?';
-        for (int y = 0; y < BF_H; y++) { unsigned short r = bf_rows[(g - 32) * BF_H + y];
-            for (int x = 0; x < BF_W; x++) if (r & (1 << (BF_W - 1 - x))) img[(8 + y) * W + 10 + i * BF_W + x] = 0xFFFFFFFF; }
+    /* the card as the viewer sees it, then turned 180 degrees into the panel's layout (the panel is mounted upside down) */
+    static unsigned int img[BN_W * BN_H], rot[BN_W * BN_H];
+    static unsigned char inmask[BN_W * BN_H]; static int xs[BN_H], xe[BN_H];
+    for (int y = 0; y < BN_H; y++) for (int x = 0; x < BN_W; x++) {
+        int o = bn_inside(x, y, 0), i = bn_inside(x, y, 2);
+        inmask[y * BN_W + x] = (unsigned char)o; img[y * BN_W + x] = !o ? 0 : i ? 0xFF1E1E1E : 0xFFFF9628;      /* BGRA: dark grey card, orange border */
     }
-    for (int y = 0; y < BN_H; y++) for (int x = 0; x < W; x++) rot[(BN_H - 1 - y) * W + (W - 1 - x)] = img[y * W + x];
-    int row0 = H - BN_H;                                          /* the panel's last rows are the viewer's top */
-    size_t band = (size_t)W * 4;
-    unsigned char *save[4] = { 0 }; int saved[4] = { 0 };
-    for (int p = 0; p < pages; p++) save[p] = malloc(band * BN_H);
-    long long end = mono_ms() + ms;
+    const unsigned int ORANGE = 0xFFFF9628, GREY = 0xFF969696, WHITE = 0xFFFFFFFF;
+    bn_text(img, bf12_g, bf12_pool, BF12_ASC, 16, 24, "NEW MESSAGE", GREY, BN_W);
+    int mw = bn_width(bf12_g, "MIYCHAT"); bn_text(img, bf12_g, bf12_pool, BF12_ASC, BN_W - 16 - mw, 24, "MIYCHAT", ORANGE, BN_W);
+    char lab[64]; snprintf(lab, sizeof lab, "%.40s:", who);
+    int x = bn_text(img, bf20_g, bf20_pool, BF20_ASC, 16, 56, lab, ORANGE, BN_W - 16) + bn_width(bf20_g, " ");
+    char m[200]; snprintf(m, sizeof m, "%s", msg);
+    if (x + bn_width(bf20_g, m) > BN_W - 16) {                     /* too long: cut it and add ... */
+        size_t n = strlen(m); char t3[210];
+        while (n > 0) { n--; snprintf(t3, sizeof t3, "%.*s...", (int)n, m); if (x + bn_width(bf20_g, t3) <= BN_W - 16) break; }
+        snprintf(m, sizeof m, "%s", t3);
+    }
+    bn_text(img, bf20_g, bf20_pool, BF20_ASC, x, 56, m, WHITE, BN_W - 16);
+    for (int y = 0; y < BN_H; y++) for (int xx = 0; xx < BN_W; xx++) { rot[(BN_H - 1 - y) * BN_W + (BN_W - 1 - xx)] = img[y * BN_W + xx]; }
+    for (int y = 0; y < BN_H; y++) { xs[y] = BN_W; xe[y] = 0; for (int xx = 0; xx < BN_W; xx++) if (inmask[(BN_H - 1 - y) * BN_W + (BN_W - 1 - xx)]) { if (xx < xs[y]) xs[y] = xx; xe[y] = xx + 1; } }
+    int row0 = H - BN_Y - BN_H, col0 = W - BN_X - BN_W;
+    unsigned char *save[4] = { 0 };
+    for (int p = 0; p < pages; p++) save[p] = malloc((size_t)BN_W * 4 * BN_H);
     unsigned char *top[4];
-    for (int p = 0; p < pages; p++) top[p] = fb + ((size_t)p * v.yres + row0) * stride;
-    while (mono_ms() < end) {                                      /* a game redraws every frame: keep the banner on every page, fast */
-        for (int p = 0; p < pages; p++) {
-            if (!saved[p]) { for (int y = 0; y < BN_H; y++) memcpy(save[p] + y * band, top[p] + y * stride, band); saved[p] = 1; }
-            for (int y = 0; y < BN_H; y++) if (memcmp(top[p] + y * stride, rot + y * W, band)) memcpy(top[p] + y * stride, rot + y * W, band);
+    for (int p = 0; p < pages; p++) top[p] = fb + ((size_t)p * v.yres + row0) * stride + (size_t)col0 * 4;
+    for (int p = 0; p < pages; p++) for (int y = 0; y < BN_H; y++) memcpy(save[p] + (size_t)y * BN_W * 4, top[p] + y * stride, (size_t)BN_W * 4);
+    if (nice(19)) {}                                                /* only spend CPU the game leaves over */
+    long long end = mono_ms() + ms; int started = 0;
+    while (mono_ms() < end) {
+        /* a game draws top to bottom straight into the shown page: the first and last card rows are the ones it touches
+         * first and last, so as soon as either is not ours any more, paint the card again - spin (yielding) and repair at once */
+        int bad = !started;
+        for (int p = 0; p < pages && !bad; p++)
+            bad = memcmp(top[p] + xs[0] * 4, rot + xs[0], (size_t)(xe[0] - xs[0]) * 4) != 0 ||
+                  memcmp(top[p] + (BN_H - 1) * stride + xs[BN_H - 1] * 4, rot + (BN_H - 1) * BN_W + xs[BN_H - 1], (size_t)(xe[BN_H - 1] - xs[BN_H - 1]) * 4) != 0 ||
+                  memcmp(top[p] + (BN_H / 2) * stride + xs[BN_H / 2] * 4, rot + (BN_H / 2) * BN_W + xs[BN_H / 2], (size_t)(xe[BN_H / 2] - xs[BN_H / 2]) * 4) != 0;
+        if (bad) {
+            for (int p = 0; p < pages; p++)
+                for (int y = 0; y < BN_H; y++) memcpy(top[p] + y * stride + xs[y] * 4, rot + y * BN_W + xs[y], (size_t)(xe[y] - xs[y]) * 4);
+            started = 1;
         }
-        usleep(1000);
+        sched_yield();
     }
-    for (int p = 0; p < pages; p++) {                              /* put back what was underneath */
-        if (!saved[p]) continue;
-        unsigned char *base = fb + ((size_t)p * v.yres + row0) * stride;
-        for (int y = 0; y < BN_H; y++) for (int x = 0; x < W; x++) {
-            unsigned int cur; memcpy(&cur, base + y * stride + x * 4, 4);
-            if (cur == rot[y * W + x]) memcpy(base + y * stride + x * 4, save[p] + y * band + x * 4, 4);
+    for (int p = 0; p < pages; p++)                                /* put back what was underneath (only where it still shows our card) */
+        for (int y = 0; y < BN_H; y++) for (int xx = xs[y]; xx < xe[y]; xx++) {
+            unsigned int cur; memcpy(&cur, top[p] + y * stride + xx * 4, 4);
+            if (cur == rot[y * BN_W + xx]) memcpy(top[p] + y * stride + xx * 4, save[p] + ((size_t)y * BN_W + xx) * 4, 4);
         }
-    }
     _exit(0);
 }
-static void banner_show(const Cfg *cfg, const char *text, int ms) {
+static void banner_show(const Cfg *cfg, const char *from, const char *text, int ms) {
     (void)cfg;
     if (g_banner > 0) { kill(g_banner, SIGKILL); waitpid(g_banner, NULL, 0); g_banner = 0; }
-    char t[100]; snprintf(t, sizeof t, "%s", text);
+    char w[48], t[200]; snprintf(w, sizeof w, "%s", from); snprintf(t, sizeof t, "%s", text);
     pid_t p = fork(); if (p < 0) return;
-    if (p == 0) { signal(SIGTERM, SIG_DFL); banner_child(t, ms); }
+    if (p == 0) { signal(SIGTERM, SIG_DFL); banner_child(w, t, ms); }
     g_banner = p;
 }
 static void banner_reap(void) { if (g_banner > 0 && waitpid(g_banner, NULL, WNOHANG) == g_banner) g_banner = 0; }
@@ -607,7 +649,7 @@ static void notify(const Cfg *cfg, const char *from, const char *text) {
         if (cfg->reply) strncat(t, "  [L+R twice: chat]", sizeof t - strlen(t) - 1);
         popup_retroarch(cfg, t); reply_arm(cfg, from);
     } else if (cfg->popups) {                                  /* any other screen (menu, other emulators...): draw our own banner */
-        char t[160]; ra_text(t, sizeof t, from, text); banner_show(cfg, t, 5000);
+        char w[48], t[160]; ra_text(w, sizeof w, from, ""); w[strcspn(w, ":")] = 0; ra_text(t, sizeof t, "", text); banner_show(cfg, w, t[0] == ':' ? t + (t[1] == ' ' ? 2 : 1) : t, 5000);
     }
     if (cfg->vibe) vibrate(cfg);
 }
@@ -888,7 +930,7 @@ int main(int argc, char **argv) {
     if (psa_crypto_init() != PSA_SUCCESS) { fprintf(stderr, "psa init failed\n"); return 1; }
     if (argc >= 4 && (!strcmp(argv[1], "login") || !strcmp(argv[1], "signup"))) return cmd_auth(argv[1], argv[2], argv[3]);
     if (argc >= 2 && !strcmp(argv[1], "vibetest")) { Cfg c; cfg_load(&c); vibrate(&c); return 0; }
-    if (argc >= 3 && !strcmp(argv[1], "bannertest")) { Cfg c; cfg_load(&c); banner_child(argv[2], argc > 3 ? atoi(argv[3]) : 4000); return 0; }
+    if (argc >= 3 && !strcmp(argv[1], "bannertest")) { Cfg c; cfg_load(&c); banner_child(argv[2], argc > 3 ? argv[3] : "", argc > 4 ? atoi(argv[4]) : 4000); return 0; }
     if (argc >= 3 && !strcmp(argv[1], "popuptest")) { Cfg c; cfg_load(&c); c.force_ra = 1; char t[160]; ra_text(t, sizeof t, "test", argv[2]); popup_retroarch(&c, t); return 0; }
     mkdir(g_dir, 0700);
     int io = ipc_open();

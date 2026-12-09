@@ -27,7 +27,7 @@ SETTINGS (Y on the friends list)
 
 POP-UPS
   Over a RetroArch game the message shows as RetroArch text. On any other screen (the OnionOS menu, other
-  emulators, other apps) a banner is drawn across the top of the screen for about 5 seconds.
+  emulators, other apps) a small "NEW MESSAGE" card is drawn at the top of the screen for about 5 seconds.
   Turn both off with Settings > Pop-ups over games.
 
 REPLYING FROM A GAME
