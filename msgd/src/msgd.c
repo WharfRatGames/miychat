@@ -624,6 +624,16 @@ static int resume_from_proc(const Cfg *cfg) {
     fclose(o); if (!found && !cfg->force_ra) unlink(p);
     return found || cfg->force_ra ? 0 : -1;
 }
+/* RetroArch saves "<game>.state.auto" when it quits and loads it when it starts, when both are switched on: then no manual save/load is needed
+ * (a manual LOAD_STATE would only load some older slot over the right one) */
+static int auto_resume_on(const Cfg *cfg) {
+    char ln[300]; int sv = 0, ld = 0; FILE *f = fopen(cfg->ra_cfg, "r");
+    while (f && fgets(ln, sizeof ln, f)) {
+        if (!strncmp(ln, "savestate_auto_save ", 20)) sv = strstr(ln, "\"true\"") != NULL;
+        if (!strncmp(ln, "savestate_auto_load ", 20)) ld = strstr(ln, "\"true\"") != NULL;
+    }
+    if (f) fclose(f); return sv && ld;
+}
 /* RetroAchievements hardcore mode blocks loading states: the game cannot be resumed where it was left */
 static int hardcore_on(const Cfg *cfg) {
     /* RetroArch's log says what is true for the game that is loaded: "Load started, hardcore active", "Identified game" (it has achievements) */
@@ -699,8 +709,9 @@ static void reply_jump(void) {
     logf_("reply: jumping to the chat with %s", g_reply_to);
     popup_retroarch(&g_rcfg, "Saving - opening chat...");
     time_t t0 = time(NULL) - 1;
-    if (!hc) { ra_send(&g_rcfg, "SAVE_STATE"); for (int i = 0; i < 20; i++) { usleep(100000); if (fresh_state_exists(&g_rcfg, t0)) break; } }   /* normally done in well under a second */
-    if (!hc && !fresh_state_exists(&g_rcfg, t0)) {                       /* hardcore mode (or no room): closing the game now would lose where you are */
+    int au = auto_resume_on(&g_rcfg);
+    if (!hc && !au) { ra_send(&g_rcfg, "SAVE_STATE"); for (int i = 0; i < 20; i++) { usleep(100000); if (fresh_state_exists(&g_rcfg, t0)) break; } }   /* normally done in well under a second */
+    if (!hc && !au && !fresh_state_exists(&g_rcfg, t0)) {                       /* hardcore mode (or no room): closing the game now would lose where you are */
         logf_("reply: no save state was written, staying in the game");
         unlink(p); char rp[300]; cfg_path(rp, sizeof rp, "resume.sh"); unlink(rp);
         popup_retroarch(&g_rcfg, "Cannot save here (hardcore mode?) - not switching");
@@ -1030,7 +1041,7 @@ int main(int argc, char **argv) {
     if (argc >= 4 && (!strcmp(argv[1], "login") || !strcmp(argv[1], "signup"))) return cmd_auth(argv[1], argv[2], argv[3]);
     if (argc >= 2 && !strcmp(argv[1], "vibetest")) { Cfg c; cfg_load(&c); vibrate(&c); return 0; }
     if (argc >= 3 && !strcmp(argv[1], "racmd")) {                     /* wait until RetroArch is up (max 40 s), then send it one command, e.g. LOAD_STATE */
-        Cfg c; cfg_load(&c); if (hardcore_on(&c)) return 0;          /* loading states is blocked in hardcore mode */
+        Cfg c; cfg_load(&c); if (hardcore_on(&c) || auto_resume_on(&c)) return 0;          /* loading states is blocked in hardcore mode */
         for (int i = 0; i < 100 && !ra_alive(&c); i++) usleep(200000);
         sleep(1); ra_send(&c, argv[2]); return 0;
     }
