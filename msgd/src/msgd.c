@@ -455,6 +455,8 @@ static long long mono_ms(void);
 #define BN_X 120                                                 /* the card, as the viewer sees it: x 120..520, y 10..78 */
 #define BN_Y 10
 static pid_t g_banner = 0;
+static volatile sig_atomic_t g_bn_stop = 0;
+static void bn_term(int sig) { (void)sig; g_bn_stop = 1; }
 static int bn_inside(int x, int y, int inset) {                  /* inside the card's rounded rectangle, shrunk by inset */
     int r = 12 - inset, w = BN_W - 2 * inset, h = BN_H - 2 * inset; x -= inset; y -= inset;
     if (x < 0 || y < 0 || x >= w || y >= h) return 0;
@@ -516,8 +518,9 @@ static void banner_child(const char *who, const char *msg, int ms) {
     for (int p = 0; p < pages; p++) top[p] = fb + ((size_t)p * v.yres + row0) * stride + (size_t)col0 * 4;
     for (int p = 0; p < pages; p++) for (int y = 0; y < BN_H; y++) memcpy(save[p] + (size_t)y * BN_W * 4, top[p] + y * stride, (size_t)BN_W * 4);
     if (nice(19)) {}                                                /* only spend CPU the game leaves over */
+    signal(SIGTERM, bn_term);                                      /* an interrupted banner must still put the screen back */
     long long end = mono_ms() + ms; int started = 0;
-    while (mono_ms() < end) {
+    while (mono_ms() < end && !g_bn_stop) {
         /* a game draws top to bottom straight into the shown page: the first and last card rows are the ones it touches
          * first and last, so as soon as either is not ours any more, paint the card again - spin (yielding) and repair at once */
         int bad = !started;
@@ -541,10 +544,10 @@ static void banner_child(const char *who, const char *msg, int ms) {
 }
 static void banner_show(const Cfg *cfg, const char *from, const char *text, int ms) {
     (void)cfg;
-    if (g_banner > 0) { kill(g_banner, SIGKILL); waitpid(g_banner, NULL, 0); g_banner = 0; }
+    if (g_banner > 0) { kill(g_banner, SIGTERM); waitpid(g_banner, NULL, 0); g_banner = 0; }
     char w[48], t[200]; snprintf(w, sizeof w, "%s", from); snprintf(t, sizeof t, "%s", text);
     pid_t p = fork(); if (p < 0) return;
-    if (p == 0) { signal(SIGTERM, SIG_DFL); banner_child(w, t, ms); }
+    if (p == 0) banner_child(w, t, ms);
     g_banner = p;
 }
 static void banner_reap(void) { if (g_banner > 0 && waitpid(g_banner, NULL, WNOHANG) == g_banner) g_banner = 0; }
@@ -952,7 +955,7 @@ int main(int argc, char **argv) {
         ipc_idle(backoff * 1000);
         backoff = backoff * 2 > 120 ? 120 : backoff * 2;
     }
-    if (g_banner > 0) kill(g_banner, SIGKILL);
+    if (g_banner > 0) { kill(g_banner, SIGTERM); waitpid(g_banner, NULL, 0); }
     xfer_shutdown();
     reply_end();
     unlink(g_sock);
