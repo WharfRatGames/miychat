@@ -71,6 +71,23 @@ void ui_hints(SDL_Surface *s, const char *spec) {
     }
 }
 
+void ui_actionbar(SDL_Surface *s, const char *const *labels, const char *const *tags, int n, int sel) {
+    const int M = 12, GAP = 10; int w = (SCR_W - 2 * M - GAP * (n - 1)) / n;
+    for (int i = 0; i < n; i++) {
+        int x = M + i * (w + GAP), on = i == sel;
+        if (on) gfx_box(s, x - 4, BAR_Y - 4, w + 8, BAR_H + 8, 3, C_WHITE, C_WHITE, 0);                  /* focus ring */
+        gfx_box(s, x, BAR_Y, w, BAR_H, 3, C_INK, on ? C_GREEN : C_BLUE, 3);
+        char full[48], shrt[48]; snprintf(full, sizeof full, "%s", labels[i]); shrt[0] = 0;
+        char *bar = strchr(full, '|'); if (bar) { *bar = 0; snprintf(shrt, sizeof shrt, "%s", bar + 1); }
+        int tagw = tags && tags[i] ? text_width(F.s16b, tags[i]) + 14 + 6 : 0, room = w - 16 - tagw;
+        const char *t = full; if (text_width(F.s20b, t) > room && shrt[0]) t = shrt;
+        char fit[48]; ui_fit(F.s20b, t, room, fit, sizeof fit);
+        int tw = text_width(F.s20b, fit), tx = x + (w - tw - tagw) / 2, ty = BAR_Y + (BAR_H - font_height(F.s20b)) / 2;
+        if (on) text_draw(s, F.s20b, tx, ty, fit, C_INK); else text_draw_shadow(s, F.s20b, tx, ty, fit, C_WHITE, C_INK);
+        if (tagw) ui_badge(s, tx + tw + tagw, BAR_Y + (BAR_H - 24) / 2, tags[i]);
+    }
+}
+
 void ui_list_frame(SDL_Surface *s, int x, int y, int w, int h) { gfx_box(s, x, y, w, h, 3, C_INK, C_PANEL, 3); }
 
 void ui_dot(SDL_Surface *s, int x, int y, int online) { gfx_box(s, x, y, 14, 14, 3, C_INK, online ? C_ONLINE : C_OFFLINE, 0); }

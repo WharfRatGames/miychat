@@ -6,12 +6,13 @@
 #include <time.h>
 
 static char g_user[20];
-static int g_scroll = 0;                                   /* pixels scrolled up from the newest message */
+static int g_scroll = 0, g_bar = -1;                       /* g_bar: -1 = messages focused, 0..2 = a button on the action bar */
+#define NBAR 3                                   /* pixels scrolled up from the newest message */
 #define AREA_TOP (TITLE_H + 8)
 #define CARD_H 66
 #define MAXW 400
 
-static void open_user(const char *u) { snprintf(g_user, sizeof g_user, "%s", u); g_scroll = 0; model_open_chat(g_user); app_dirty(); }
+static void open_user(const char *u) { snprintf(g_user, sizeof g_user, "%s", u); g_scroll = 0; g_bar = -1; model_open_chat(g_user); app_dirty(); }
 int chat_quiet = 0;                                       /* set while other screens are popped through the chat: do not mark messages read */
 static void enter(void *arg) { if (arg && !chat_quiet) open_user((const char *)arg); }
 
@@ -27,7 +28,7 @@ static const Xfer *card(void) {
     for (int i = M.nx - 1; i >= 0; i--) if (!strcmp(M.x[i].peer, g_user) && M.x[i].st >= XS_DONE) return net_now() - M.x[i].t_last < 60 ? &M.x[i] : NULL;
     return NULL;
 }
-static int area_bot(void) { return SCR_H - HINTS_H - 8 - (card() ? CARD_H + 6 : 0); }
+static int area_bot(void) { return BAR_Y - 8 - (card() ? CARD_H + 6 : 0); }
 
 static void step_friend(int d) {
     int i = -1; for (int k = 0; k < M.nf; k++) if (!strcmp(M.f[k].user, g_user)) i = k;
@@ -35,10 +36,19 @@ static void step_friend(int d) {
     open_user(M.f[(i + d + M.nf) % M.nf].user);
 }
 
+static void bar_run(int i) {
+    if (i == 0) compose(); else if (i == 1) app_push(&scr_quick, g_user); else app_push(&scr_sendmenu, g_user);
+}
+
 static void key(int b) {
+    if (g_bar >= 0 && (b == B_LEFT || b == B_RIGHT || b == B_UP || b == B_A)) {      /* the action bar has focus */
+        if (b == B_LEFT && g_bar > 0) g_bar--; else if (b == B_RIGHT && g_bar < NBAR - 1) g_bar++;
+        else if (b == B_UP) g_bar = -1; else if (b == B_A) bar_run(g_bar);
+        return;
+    }
     switch (b) {
     case B_UP: g_scroll += 48; break;
-    case B_DOWN: g_scroll -= 48; if (g_scroll < 0) g_scroll = 0; break;
+    case B_DOWN: if (g_scroll > 0) { g_scroll -= 48; if (g_scroll < 0) g_scroll = 0; } else g_bar = 0; break;
     case B_A: { Xfer *p = model_xfer_pending(g_user), *l = model_xfer_live(g_user);
         if (p) dest_start(p->xid); else if (l) files_open_xfer(l->xid, l->out ? l->cid : 0); else compose(); break; }
     case B_X: { Xfer *p = model_xfer_pending(g_user); if (p) { model_file_simple("file_decline", p); p->st = XS_DECLINED; } else app_push(&scr_sendmenu, g_user); break; }
@@ -57,6 +67,11 @@ static void layout(const Msg *m, Lay *L) {
     int tw = 0; for (int i = 0; i < L->nl; i++) { int w = text_width(F.s20, L->lines[i]); if (w > tw) tw = w; }
     char clk[16]; fmt_clock(m->ts, clk); int sw = text_width(F.s16, clk) + (m->mine ? 44 : 0); if (sw > tw) tw = sw;
     L->bw = tw + 30; L->h = 6 + L->nl * font_height(F.s20) + font_height(F.s16) + 6 + 6;
+}
+
+static void draw_bar(SDL_Surface *s) {
+    static const char *const lab[NBAR] = { "Write", "Quick reply|Quick", "Send file|File" };
+    ui_actionbar(s, lab, NULL, NBAR, g_bar);
 }
 
 static void draw(SDL_Surface *s) {
@@ -95,7 +110,7 @@ static void draw(SDL_Surface *s) {
     if (g_scroll > 0) text_draw(s, F.s16b, SCR_W - 90, area_bot() - 18, "v newer", C_INK);
     const Xfer *cx = card();
     if (cx) {
-        int cy = SCR_H - HINTS_H - 8 - CARD_H; char name[140], l2[140], z[24]; fmt_size(cx->size, z, sizeof z);
+        int cy = BAR_Y - 8 - CARD_H; char name[140], l2[140], z[24]; fmt_size(cx->size, z, sizeof z);
         gfx_box(s, 12, cy, SCR_W - 24, CARD_H, 3, C_INK, C_PANEL, 3); ui_fit(F.s20b, cx->name, SCR_W - 80, name, sizeof name);
         text_draw(s, F.s20b, 24, cy + 6, name, C_INK);
         if (cx->st == XS_OFFER) snprintf(l2, sizeof l2, "%s - wants to send you a file", z);
@@ -108,9 +123,12 @@ static void draw(SDL_Surface *s) {
         else snprintf(l2, sizeof l2, "Didn't work");
         text_draw(s, F.s16, 24, cy + 34, l2, C_SUB);
         if (cx->st == XS_ACTIVE && cx->size) bar(s, SCR_W - 190, cy + 40, 160, 14, cx->done, cx->size);
+        draw_bar(s);
+        if (g_bar >= 0) ui_hints(s, "A|Choose;Left/Right|Move;Up|Messages;B|Back"); else
         ui_hints(s, cx->st == XS_OFFER ? "A|Accept;X|Decline;B|Back" : cx->st <= XS_P2PFAIL ? "A|Details;X|Send;B|Back" : "X|Send;Y|Quick;B|Back"); return;
     }
-    ui_hints(s, "X|Send;Y|Quick;L|;R|Switch;B|Back");
+    draw_bar(s);
+    ui_hints(s, g_bar >= 0 ? "A|Choose;Left/Right|Move;Up|Messages;B|Back" : "A|Write;Down|Buttons;X|File;Y|Quick;L|;R|Switch;B|Back");
 }
 
 static void event(const J *ev) {

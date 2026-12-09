@@ -18,6 +18,8 @@
 
 #define TITLE_H 40
 #define HINTS_H 36
+#define BAR_H 40                                      /* action bar (row of D-pad selectable buttons) above the hint bar */
+#define BAR_Y (SCR_H - HINTS_H - 6 - BAR_H)
 
 typedef struct { Font *s16, *s16b, *s20, *s20b, *s24b; } Fonts;
 extern Fonts F;
@@ -32,6 +34,8 @@ void ui_background(SDL_Surface *s);
 void ui_title(SDL_Surface *s, const char *left, const char *right);
 /* spec: "A|Open;X|Add friend;Y|Settings;Menu|Exit" */
 void ui_hints(SDL_Surface *s, const char *spec);
+/* labels like "Quick reply|Quick" (the short form is used when the full one does not fit); tags[i] = small badge text or NULL; sel -1 = bar not focused */
+void ui_actionbar(SDL_Surface *s, const char *const *labels, const char *const *tags, int n, int sel);
 void ui_list_frame(SDL_Surface *s, int x, int y, int w, int h);
 void ui_badge(SDL_Surface *s, int right_x, int y, const char *text);
 void ui_fit(const Font *f, const char *in, int max_w, char *out, int cap);   /* shorten with .. to fit */

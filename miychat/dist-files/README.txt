@@ -17,8 +17,10 @@ FIRST RUN
   - Your login is saved on the card, so you only type it once.
 
 CONTROLS
-  D-pad move   A select/open   B back   X send (message, quick reply or file) / add friend   Y quick replies / settings
-  L / R switch friend in a chat   Start confirm   Menu exit
+  D-pad move   A select/open   B back   L / R switch friend in a chat   Start confirm   Menu exit
+  Friends and chats have a row of buttons at the bottom: press Down past the last friend (or the newest message)
+  to reach it, Left/Right to pick (Add friend, Settings / Write, Quick reply, Send file), A to choose, Up to go back.
+  Shortcuts: X add friend or send a file, Y settings or quick replies, A in a chat writes a message.
   On the keyboard: A types, B deletes, X space, Y shift, Start sends.
 
 SETTINGS (Y on the friends list)

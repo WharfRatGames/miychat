@@ -6,8 +6,10 @@
 
 #define ROW_H 60
 #define LIST_Y (TITLE_H + 12)
-static int g_sel = 0, g_top = 0;
-static int visible_rows(void) { return (SCR_H - HINTS_H - LIST_Y - 14) / ROW_H; }
+static int g_sel = 0, g_top = 0, g_bar = -1;            /* g_bar: -1 = the list has focus, 0.. = a button on the action bar */
+static int visible_rows(void) { return (BAR_Y - 8 - LIST_Y - 6) / ROW_H; }
+#define NBAR 2
+static void bar_run(int i) { app_push(i == 0 ? &scr_addfriend : &scr_settings, NULL); }
 
 static void clamp(void) {
     if (g_sel >= M.nf) g_sel = M.nf - 1;
@@ -20,9 +22,22 @@ static void clamp(void) {
 static void enter(void *arg) { (void)arg; clamp(); }
 
 static void key(int b) {
+    if (!M.nf && g_bar < 0) g_bar = 0;
+    if (g_bar >= 0) {                                      /* the action bar has focus */
+        switch (b) {
+        case B_LEFT: if (g_bar > 0) g_bar--; break;
+        case B_RIGHT: if (g_bar < NBAR - 1) g_bar++; break;
+        case B_UP: if (M.nf) g_bar = -1; break;
+        case B_A: bar_run(g_bar); break;
+        case B_X: app_push(&scr_addfriend, NULL); break;
+        case B_Y: app_push(&scr_settings, NULL); break;
+        case B_MENU: app_quit(); break;
+        }
+        return;
+    }
     switch (b) {
     case B_UP: if (g_sel > 0) g_sel--; break;
-    case B_DOWN: if (g_sel < M.nf - 1) g_sel++; break;
+    case B_DOWN: if (g_sel < M.nf - 1) g_sel++; else g_bar = 0; break;
     case B_L: g_sel -= visible_rows(); if (g_sel < 0) g_sel = 0; break;
     case B_R: g_sel += visible_rows(); if (g_sel > M.nf - 1) g_sel = M.nf - 1; break;
     case B_A: if (M.nf) app_push(&scr_chat, M.f[g_sel].user); break;
@@ -31,6 +46,13 @@ static void key(int b) {
     case B_MENU: app_quit(); break;
     }
     clamp();
+}
+
+static void draw_bar(SDL_Surface *s) {
+    static const char *const lab[NBAR] = { "+ Add friend|+ Add", "Settings" }; const char *tag[NBAR] = { NULL, NULL }; char nb[8];
+    if (M.ni) { snprintf(nb, sizeof nb, "%d", M.ni > 99 ? 99 : M.ni); tag[0] = nb; }
+    if (O.state == OTA_AVAILABLE) tag[1] = "NEW";
+    ui_actionbar(s, lab, tag, NBAR, g_bar);
 }
 
 static void draw(SDL_Surface *s) {
@@ -42,15 +64,16 @@ static void draw(SDL_Surface *s) {
     if (!M.nf) {
         gfx_box(s, 12, LIST_Y, SCR_W - 24, 120, 3, C_INK, C_PANEL, 3);
         text_draw(s, F.s20b, 36, LIST_Y + 22, "No friends yet.", C_INK);
-        text_draw(s, F.s16, 36, LIST_Y + 60, "Press X to add one.", C_SUB);
-        ui_hints(s, O.state == OTA_AVAILABLE ? "X|Add friend;Y|Settings - update!;Menu|Exit" : "X|Add friend;Y|Settings;Menu|Exit"); return;
+        text_draw(s, F.s16, 36, LIST_Y + 60, "Choose Add friend below.", C_SUB);
+        draw_bar(s); ui_hints(s, "A|Choose;Left/Right|Move;Menu|Exit"); return;
     }
     int vis = visible_rows(); int rows = M.nf - g_top < vis ? M.nf - g_top : vis;
     const int X = 12, W = SCR_W - 24;
     ui_list_frame(s, X, LIST_Y, W, rows * ROW_H + 6);
     for (int r = 0; r < rows; r++) {
         int i = g_top + r, ry = LIST_Y + 3 + r * ROW_H, sel = i == g_sel; const Friend *f = &M.f[i];
-        if (sel) { gfx_rect(s, X + 3, ry, W - 6, ROW_H, C_GREEN); gfx_rect(s, X + 3, ry, W - 6, 3, C_INK); gfx_rect(s, X + 3, ry + ROW_H - 3, W - 6, 3, C_INK); }
+        if (sel && g_bar >= 0) { gfx_rect(s, X + 3, ry, W - 6, ROW_H, 0xd6ecfa); gfx_rect(s, X + 3, ry, W - 6, 3, 0x8fb4cc); gfx_rect(s, X + 3, ry + ROW_H - 3, W - 6, 3, 0x8fb4cc); }
+        else if (sel) { gfx_rect(s, X + 3, ry, W - 6, ROW_H, C_GREEN); gfx_rect(s, X + 3, ry, W - 6, 3, C_INK); gfx_rect(s, X + 3, ry + ROW_H - 3, W - 6, 3, C_INK); }
         else if (r < rows - 1) gfx_rect(s, X + 3, ry + ROW_H - 3, W - 6, 3, C_ROWLINE);
         ui_dot(s, X + 15, ry + ROW_H / 2 - 7, f->online);
         int right_pad = f->unread ? 60 : 0;
@@ -68,7 +91,8 @@ static void draw(SDL_Surface *s) {
     }
     if (g_top > 0) text_draw(s, F.s16b, SCR_W - 34, LIST_Y - 2, "^", C_INK);
     if (g_top + vis < M.nf) text_draw(s, F.s16b, SCR_W - 34, LIST_Y + rows * ROW_H + 8, "v", C_INK);
-    ui_hints(s, O.state == OTA_AVAILABLE ? "A|Open;X|Add;Y|Settings - update!;Menu|Exit" : "A|Open;X|Add friend;Y|Settings;Menu|Exit");
+    draw_bar(s);
+    ui_hints(s, g_bar >= 0 ? "A|Choose;Left/Right|Move;Up|List;Menu|Exit" : "A|Open;Down|Buttons;X|Add;Y|Settings;Menu|Exit");
 }
 
 static void event(const J *ev) { (void)ev; clamp(); }

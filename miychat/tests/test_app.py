@@ -167,6 +167,66 @@ expect screen reset
         self.assertEqual(rc, 0, err + out)
 
 
+class TestActionBars(AppBase):
+    """Friends and Chat have a bar of D-pad selectable buttons; X/Y shortcuts keep working (demo data: 5 friends)."""
+    DOWN = "key down\n"
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.msgd.terminate(); await self.msgd.wait()                 # demo data only: no helper to log in / route screens
+
+    async def test_friends_bar_with_dpad(self):
+        rc, out, err = await self.run_app("demo\nshot bar_friends_list\n" + self.DOWN * 5 + """shot bar_friends_bar
+key right
+shot bar_friends_settings
+key a
+expect screen settings
+key b
+expect screen friends
+key left
+key a
+expect screen addfriend
+key b
+key up
+key a
+expect screen chat
+""")
+        self.assertEqual(rc, 0, err + out)
+
+    async def test_friends_shortcuts_still_work(self):
+        rc, out, err = await self.run_app("demo\nkey x\nexpect screen addfriend\nkey b\nkey y\nexpect screen settings\n")
+        self.assertEqual(rc, 0, err + out)
+
+    async def test_chat_bar_with_dpad(self):
+        rc, out, err = await self.run_app("""demo
+key a
+expect screen chat
+shot bar_chat_list
+key down
+shot bar_chat_bar
+key right
+shot bar_chat_quick
+key a
+expect screen quick
+key b
+expect screen chat
+key down
+key right
+key right
+key a
+expect screen sendmenu
+key b
+key down
+key a
+expect screen keyboard
+key select
+expect screen chat
+key x
+expect screen sendmenu
+""")
+        self.assertEqual(rc, 0, err + out)
+
+
 class FakeMailer:
     def __init__(self):
         self.sent = []
