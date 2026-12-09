@@ -805,7 +805,8 @@ static int g_authed = 0, g_end_session = 0, g_logout = 0, g_creds_changed = 0;
 
 static long long mono_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000; }
 static int apps_n(void) { int n = 0; for (int i = 0; i < MAX_APPS; i++) if (g_apps[i].fd >= 0) n++; return n; }
-static void app_close(App *a) { if (a->fd >= 0) close(a->fd); a->fd = -1; a->len = 0; }
+static void inbox_mark_seen(void);
+static void app_close(App *a) { if (a->fd >= 0) { close(a->fd); inbox_mark_seen(); } a->fd = -1; a->len = 0; }
 
 static void app_send(App *a, const char *line) {
     if (a->fd < 0) return;
@@ -1007,18 +1008,26 @@ static void icon_child(int count, int mui, int vx, int vy) {
     unsigned char *save[4] = { 0 }, *top[4];
     for (int p = 0; p < pages; p++) { save[p] = malloc((size_t)IC_W * 4 * IC_H); top[p] = fb + ((size_t)p * v.yres + row0) * stride + (size_t)col0 * 4; }
     for (int p = 0; p < pages; p++) for (int y = 0; y < IC_H; y++) memcpy(save[p] + (size_t)y * IC_W * 4, top[p] + y * stride, (size_t)IC_W * 4);
-    if (nice(19)) {}
     signal(SIGTERM, bn_term);
-    int rows[3] = { 0, IC_H / 2, IC_H - 1 };
+    int rows[3] = { 0, IC_H / 2, IC_H - 1 }; unsigned spins = 0;
+    /* two helpers keep the icon on screen: one wakes at every vsync with a higher priority than the menu (puts it back before a new frame is shown),
+     * one spins at the lowest priority (puts it back as soon as the menu stops drawing, e.g. while it waits for the flip) */
+    setpgid(0, 0);
+    uint32_t zero = 0; int vs = ioctl(fd, FBIO_WAITFORVSYNC, &zero) == 0;
+    pid_t twin = vs ? fork() : -1; int spinner = twin == 0 || !vs;
+    if (!spinner) { if (nice(-10) == -1 && errno) {} } else if (nice(19)) {}
     while (!g_bn_stop) {
-        int bad = 0;
-        for (int p = 0; p < pages && !bad; p++) for (int k = 0; k < 3 && !bad; k++) {
-            int y = rows[k]; if (xe[y] <= xs[y]) continue;
-            bad = memcmp(top[p] + y * stride + xs[y] * 4, rot + y * IC_W + xs[y], (size_t)(xe[y] - xs[y]) * 4) != 0;
+        for (int rep = 0; rep < 2; rep++) {                          /* check, repair, and once more right away (the menu may still be drawing) */
+            int bad = 0;
+            for (int p = 0; p < pages && !bad; p++) for (int k = 0; k < 3 && !bad; k++) {
+                int y = rows[k]; if (xe[y] <= xs[y]) continue;
+                bad = memcmp(top[p] + y * stride + xs[y] * 4, rot + y * IC_W + xs[y], (size_t)(xe[y] - xs[y]) * 4) != 0;
+            }
+            if (!bad) break;
+            for (int p = 0; p < pages; p++) for (int y = 0; y < IC_H; y++) if (xe[y] > xs[y]) memcpy(top[p] + y * stride + xs[y] * 4, rot + y * IC_W + xs[y], (size_t)(xe[y] - xs[y]) * 4);
         }
-        if (bad) for (int p = 0; p < pages; p++) for (int y = 0; y < IC_H; y++) if (xe[y] > xs[y]) memcpy(top[p] + y * stride + xs[y] * 4, rot + y * IC_W + xs[y], (size_t)(xe[y] - xs[y]) * 4);
-        if (mui > 0 && kill(mui, 0)) break;                          /* the menu is gone (a game starts): stop drawing at once */
-        usleep(6000);
+        if ((++spins & 63) == 0 && mui > 0 && kill(mui, 0)) break;  /* the menu is gone (a game starts): stop drawing at once */
+        if (!spinner) { if (ioctl(fd, FBIO_WAITFORVSYNC, &zero)) usleep(10000); } else sched_yield();
     }
     for (int p = 0; p < pages; p++)                                  /* put back what was underneath (only where it still shows our icon) */
         for (int y = 0; y < IC_H; y++) for (int x = xs[y]; x < xe[y]; x++) {
@@ -1027,11 +1036,12 @@ static void icon_child(int count, int mui, int vx, int vy) {
         }
     _exit(0);
 }
-static void icon_stop(void) { if (g_icon > 0) { kill(g_icon, SIGTERM); waitpid(g_icon, NULL, 0); g_icon = 0; } }
+static void icon_stop(void) { if (g_icon > 0) { kill(-g_icon, SIGTERM); waitpid(g_icon, NULL, 0); g_icon = 0; } }
 static void icon_tick(void) {                                    /* about every 1.5 s: show, update or remove the icon */
-    long long now = mono_ms(); if (now < g_icon_at) return; g_icon_at = now + 1500;
+    long long now = mono_ms(); if (now < g_icon_at) return; g_icon_at = now + 500;
     if (g_icon > 0 && waitpid(g_icon, NULL, WNOHANG) == g_icon) g_icon = 0;
     Cfg c; cfg_load(&c); int n = 0, mui = 0;
+    if (apps_n() > 0) inbox_mark_seen();                              /* the app is open: whatever arrives now is seen */
     if (c.icon && apps_n() == 0 && g_banner == 0) { n = inbox_unread(); if (n > 0) { mui = main_ui_pid(); if (!mui && !c.force_ra) n = 0; if (retroarch_running(&c) && !c.force_ra) n = 0; } }
     if (n <= 0) { icon_stop(); g_icon_n = 0; return; }
     if (g_icon > 0 && g_icon_n == n && g_icon_mui == mui) return;
@@ -1040,7 +1050,7 @@ static void icon_tick(void) {                                    /* about every 
     if (tl) { FILE *f = fopen(tl, "a"); if (f) { fprintf(f, "ICON|%d\n", n); fclose(f); } return; }
     pid_t p = fork(); if (p < 0) return;
     if (p == 0) icon_child(n, mui, c.icon_x, c.icon_y);
-    g_icon = p;
+    setpgid(p, p); g_icon = p;
 }
 
 static void ipc_poll(int ms, int wsfd, int *ws_ready) {
