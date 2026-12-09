@@ -76,7 +76,7 @@ static int parse_hhmm(const char *v) {
 
 static void cfg_load(Cfg *c) {
     memset(c, 0, sizeof *c);
-    c->host[0] = 0; strcpy(c->path, "/miychat/ws"); strcpy(c->ra_host, "127.0.0.1"); strcpy(c->activity, "everything"); c->icon = 1; c->icon_x = 470; c->icon_y = 8;
+    c->host[0] = 0; strcpy(c->path, "/miychat/ws"); strcpy(c->ra_host, "127.0.0.1"); strcpy(c->activity, "everything"); c->icon = 1; c->icon_x = 420; c->icon_y = 8;
     c->port = 443; c->tls = 1; c->popups = 1; c->vibe = 1; c->quiet_start = c->quiet_end = -1;
     c->vibe_gpio = 48; c->vibe_active_low = 1; c->ra_port = 55355; c->reply = 1; c->reply_window = 15; c->p2p = 1; c->p2p_timeout = 10; c->resume_slot = 0;
     snprintf(c->app_cmd, sizeof c->app_cmd, "sh /mnt/SDCARD/App/Miychat/launch.sh"); snprintf(c->app_cmd_file, sizeof c->app_cmd_file, "/mnt/SDCARD/.tmp_update/cmd_to_run.sh"); snprintf(c->quick_flag, sizeof c->quick_flag, "/tmp/quick_switch"); snprintf(c->ra_cfg, sizeof c->ra_cfg, "/mnt/SDCARD/RetroArch/.retroarch/retroarch.cfg");
@@ -985,12 +985,12 @@ static void icon_child(int count, int mui, int vx, int vy) {
         "#wwwwwwwwwwwwww#", "#wwwwwwwwwwwwww#", "#wwwwwwwwwwwwww#", "################" };
     static unsigned int img[IC_W * IC_H], rot[IC_W * IC_H]; static unsigned char op[IC_W * IC_H]; static int xs[IC_H], xe[IC_H];
     const unsigned int INK = 0xFF1E1E1E, CREAM = 0xFFF4F4FA & 0, ORANGE = 0xFFFF9628; (void)CREAM;
-    const unsigned int PAPER = 0xFFE4F4FA;                          /* BGRA of the cream paper colour (R=250 G=244 B=228) */
+    const unsigned int PAPER = 0xFFFAF4E4;                          /* cream paper colour */
     for (int j = 0; j < 11; j++) for (int i = 0; i < 16; i++) for (int dy = 0; dy < 2; dy++) for (int dx = 0; dx < 2; dx++) {
         int x = i * 2 + dx, y = 10 + j * 2 + dy; img[y * IC_W + x] = ENV[j][i] == '#' ? INK : PAPER; op[y * IC_W + x] = 1;
     }
     char t[8]; snprintf(t, sizeof t, "%s", count > 9 ? "9+" : "0"); if (count <= 9) snprintf(t, sizeof t, "%d", count);
-    int tw = bn_width(bf12_g, t), bw = tw + 12, bx1 = IC_W - 1, bx0 = bx1 - bw, by0 = 0, by1 = 19;
+    int tw = bn_width(bf12_g, t), bw = tw + 12, bx0 = 24, bx1 = bx0 + bw, by0 = 0, by1 = 19; if (bx1 >= IC_W) bx1 = IC_W - 1;
     for (int y = by0; y <= by1; y++) for (int x = bx0; x <= bx1; x++) {
         int rx = x - bx0, ry = y - by0, w = bx1 - bx0 + 1, h = by1 - by0 + 1, r = 6;
         int cx = rx < r ? r - rx - 1 : rx >= w - r ? rx - (w - r) : -1, cy = ry < r ? r - ry - 1 : ry >= h - r ? ry - (h - r) : -1;
