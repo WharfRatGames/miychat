@@ -195,6 +195,7 @@ static void s_draw(SDL_Surface *s) {
             text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + 9, v, O.state == OTA_AVAILABLE || O.state == OTA_READY ? 0x1f8a2c : C_SUB);
         } else text_draw(s, F.s20b, 30, ry + 9, "Log out", C_RED);
     }
+    if (g_ssel == 2) { char fit[120]; ui_fit(F.s16, "Not for hardcore achievements: the game can't reload its save", SCR_W - 24, fit, sizeof fit); text_draw_shadow(s, F.s16b, 12, y + (NT + 5) * rowh + 10, fit, C_WHITE, C_INK); }
     ui_hints(s, g_ssel == NT + 1 ? "A|Next font;B|Back" : "A|Change;B|Back");
 }
 const Screen scr_settings = { "settings", NULL, s_draw, s_key, NULL };

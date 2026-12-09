@@ -42,6 +42,9 @@ REPLYING FROM A GAME
   The game is saved and closed, Miychat opens straight in that chat, and when you leave Miychat
   the game starts again from where you were.
   Turn it off with Settings > Reply from games.
+  NOT ADVISED WITH HARDCORE ACHIEVEMENTS: hardcore mode blocks loading save states, so the game cannot be
+  put back where you left it - it restarts from its last in-game save and the progress since is lost.
+  Miychat warns first (press L + R twice again to confirm). For hardcore play, switch Reply from games off.
 
 SENDING FILES
   In a chat press X > Send a file... and pick a save, a save state, a ROM or any other file.
