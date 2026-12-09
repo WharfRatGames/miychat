@@ -308,7 +308,9 @@ class TestReplyFromGame(Base):
             f.write("reply=1\nreply_window=%d\n" % getattr(self, "window", 6))
         self.cmdfile = self.tmp.name + "/cmd_to_run.sh"
         with open(self.cfg, "a") as f:
-            f.write("app_cmd_file=%s\n" % self.cmdfile)
+            f.write("app_cmd_file=%s\nquick_flag=%s\n" % (self.cmdfile, self.tmp.name + "/quick_switch"))
+        with open(self.cmdfile, "w") as f:
+            f.write('LD_PRELOAD=/x/libpadsp.so "/mnt/SDCARD/Emu/FC/launch.sh" "/roms/Blades of Steel.zip"\n')
         self.fifo = self.tmp.name + "/ev"
         os.mkfifo(self.fifo)
         self.env["MIYCHAT_EVDEV"] = self.fifo
@@ -363,7 +365,10 @@ class TestReplyFromGame(Base):
             except OSError:
                 await asyncio.sleep(0.05)
         def ev(k, v):
-            os.write(self.ev, struct.pack("@llHHi", 0, 0, 1, self.K[k], v))
+            try:
+                os.write(self.ev, struct.pack("@llHHi", 0, 0, 1, self.K[k], v))
+            except BrokenPipeError:                      # msgd already closed the buttons after the jump
+                pass
         if keys == ("L", "R"):                           # the reply chord is L+R pressed twice
             for _ in range(2):
                 for k in keys:
@@ -392,8 +397,10 @@ class TestReplyFromGame(Base):
         await self.wait_ra(lambda m: m == "QUIT")
         self.assertLess(self.ra_log.index("SAVE_STATE"), self.ra_log.index("QUIT"))
         self.assertEqual(open(self.dir + "/open_chat").read(), "alice")
-        self.assertTrue(os.path.exists(self.dir + "/resume.sh"))
-        self.assertIn("launch.sh", open(self.cmdfile).read())
+        resume = open(self.dir + "/resume.sh").read()
+        self.assertIn('"/roms/Blades of Steel.zip"', resume)                 # the command that started the game, to start it again
+        self.assertEqual(open(self.cmdfile).read().strip(), "sh /mnt/SDCARD/App/Miychat/launch.sh")
+        self.assertTrue(os.path.exists(self.tmp.name + "/quick_switch"))     # OnionOS quick switch: run cmd_to_run.sh next
         self.assertNotIn("PAUSE_TOGGLE", self.ra_log)
 
     async def test_one_press_of_the_chord_is_not_enough(self):

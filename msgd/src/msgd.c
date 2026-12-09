@@ -62,7 +62,7 @@ typedef struct {
     char user[64], token[128], host[128], path[64];
     int port, tls, popups, vibe, dnd, quiet_start, quiet_end;   /* minutes since midnight, -1 = off */
     int vibe_gpio, vibe_active_low, ra_port, force_ra, reply, reply_window, p2p, p2p_timeout, resume_slot;
-    char app_cmd[200], app_cmd_file[100];
+    char app_cmd[200], app_cmd_file[100], quick_flag[100];
     char ra_host[64];
 } Cfg;
 
@@ -78,7 +78,7 @@ static void cfg_load(Cfg *c) {
     strcpy(c->host, "example.invalid"); strcpy(c->path, "/miychat/ws"); strcpy(c->ra_host, "127.0.0.1");
     c->port = 443; c->tls = 1; c->popups = 1; c->vibe = 1; c->quiet_start = c->quiet_end = -1;
     c->vibe_gpio = 48; c->vibe_active_low = 1; c->ra_port = 55355; c->reply = 1; c->reply_window = 15; c->p2p = 1; c->p2p_timeout = 10; c->resume_slot = 0;
-    snprintf(c->app_cmd, sizeof c->app_cmd, "sh /mnt/SDCARD/App/Miychat/launch.sh"); snprintf(c->app_cmd_file, sizeof c->app_cmd_file, "/tmp/cmd_to_run.sh");
+    snprintf(c->app_cmd, sizeof c->app_cmd, "sh /mnt/SDCARD/App/Miychat/launch.sh"); snprintf(c->app_cmd_file, sizeof c->app_cmd_file, "/mnt/SDCARD/.tmp_update/cmd_to_run.sh"); snprintf(c->quick_flag, sizeof c->quick_flag, "/tmp/quick_switch");
     char p[300], line[256]; cfg_path(p, sizeof p, "config");
     FILE *f = fopen(p, "r"); if (!f) return;
     while (fgets(line, sizeof line, f)) {
@@ -100,6 +100,7 @@ static void cfg_load(Cfg *c) {
         else if (!strcmp(k, "vibe_active_low")) c->vibe_active_low = atoi(v);
         else if (!strcmp(k, "ra_port")) c->ra_port = atoi(v);
         else if (!strcmp(k, "resume_slot")) c->resume_slot = atoi(v);
+        else if (!strcmp(k, "quick_flag")) snprintf(c->quick_flag, sizeof c->quick_flag, "%s", v);
         else if (!strcmp(k, "app_cmd_file")) snprintf(c->app_cmd_file, sizeof c->app_cmd_file, "%s", v);
         else if (!strcmp(k, "force_retroarch")) c->force_ra = atoi(v);
         else if (!strcmp(k, "reply")) c->reply = atoi(v);
@@ -427,6 +428,16 @@ static void ra_send(const Cfg *cfg, const char *cmd) {          /* one RetroArch
 static void popup_retroarch(const Cfg *cfg, const char *text) {
     char buf[MAX_TEXT + 16]; snprintf(buf, sizeof buf, "SHOW_MSG %s", text); ra_send(cfg, buf);
 }
+/* GET_STATUS -> 1 if RetroArch answers */
+static int ra_alive(const Cfg *cfg) {
+    int s = socket(AF_INET, SOCK_DGRAM, 0); if (s < 0) return 0;
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(cfg->ra_port) };
+    inet_pton(AF_INET, cfg->ra_host, &a.sin_addr);
+    struct timeval tv = { 0, 400000 }; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    sendto(s, "GET_STATUS", 10, 0, (struct sockaddr *)&a, sizeof a);
+    char b[200]; int n = recv(s, b, sizeof b - 1, 0); close(s); return n > 0;
+}
+
 /* RetroArch's font is ASCII: map anything else to '?', drop control chars, shorten */
 static void ra_text(char *out, size_t cap, const char *from, const char *text) {
     size_t n = 0; char tmp[MAX_TEXT];
@@ -584,7 +595,7 @@ static void reply_arm(const Cfg *cfg, const char *from) {
     g_rs = R_ARMED; g_rs_deadline = mono_ms() + (long long)cfg->reply_window * 1000;
 }
 /* the running RetroArch's command line, as a shell command that starts the same game again from its saved state */
-static int resume_script(const Cfg *cfg) {
+static int resume_from_proc(const Cfg *cfg) {
     char p[300]; cfg_path(p, sizeof p, "resume.sh");
     FILE *o = fopen(p, "w"); if (!o) return -1;
     DIR *d = opendir("/proc"); struct dirent *e; int found = 0;
@@ -608,6 +619,17 @@ static int resume_script(const Cfg *cfg) {
     fclose(o); if (!found && !cfg->force_ra) unlink(p);
     return found || cfg->force_ra ? 0 : -1;
 }
+/* OnionOS keeps the command that started the current game in cmd_to_run.sh: that is the best way to start it again */
+static int resume_script(const Cfg *cfg) {
+    char p[300], dir[120], buf[1500]; cfg_path(p, sizeof p, "resume.sh");
+    FILE *f = fopen(cfg->app_cmd_file, "r"); size_t n = f ? fread(buf, 1, sizeof buf - 1, f) : 0; if (f) fclose(f); buf[n] = 0;
+    if (n > 3 && strlen(cfg->app_cmd_file) < sizeof dir) {
+        snprintf(dir, sizeof dir, "%s", cfg->app_cmd_file); char *sl = strrchr(dir, '/'); if (sl) *sl = 0;
+        FILE *o = fopen(p, "w"); if (!o) return -1;
+        fprintf(o, "cd '%s'\n%s\n", dir, buf); fclose(o); return 0;
+    }
+    return resume_from_proc(cfg);
+}
 /* L+R twice: save the game, close it, open Miychat in this chat; leaving the app starts the game again (launch.sh) */
 static void reply_jump(void) {
     char p[300]; cfg_path(p, sizeof p, "open_chat");
@@ -616,9 +638,13 @@ static void reply_jump(void) {
     logf_("reply: jumping to the chat with %s", g_reply_to);
     popup_retroarch(&g_rcfg, "Saving - opening chat...");
     ra_send(&g_rcfg, "SAVE_STATE"); usleep(g_rcfg.force_ra ? 100000 : 1200000);
+    /* OnionOS "quick switch": whatever is in cmd_to_run.sh when the game ends is started next, if /tmp/quick_switch exists.
+     * Replace the file atomically (the running game's script is still being read from the old one). */
+    char nw[160]; snprintf(nw, sizeof nw, "%s.new", g_rcfg.app_cmd_file);
+    FILE *c = fopen(nw, "w");
+    if (c) { fprintf(c, "%s\n", g_rcfg.app_cmd); fclose(c); chmod(nw, 0755); if (rename(nw, g_rcfg.app_cmd_file)) logf_("reply: cannot replace %s", g_rcfg.app_cmd_file); }
+    FILE *q = fopen(g_rcfg.quick_flag, "w"); if (q) fclose(q);
     ra_send(&g_rcfg, "QUIT");
-    FILE *c = fopen(g_rcfg.app_cmd_file, "w");                    /* OnionOS runs this after the game exits */
-    if (c) { fprintf(c, "%s\n", g_rcfg.app_cmd); fclose(c); }
     reply_end();
 }
 static void reply_events(void) {
@@ -935,6 +961,11 @@ int main(int argc, char **argv) {
     if (psa_crypto_init() != PSA_SUCCESS) { fprintf(stderr, "psa init failed\n"); return 1; }
     if (argc >= 4 && (!strcmp(argv[1], "login") || !strcmp(argv[1], "signup"))) return cmd_auth(argv[1], argv[2], argv[3]);
     if (argc >= 2 && !strcmp(argv[1], "vibetest")) { Cfg c; cfg_load(&c); vibrate(&c); return 0; }
+    if (argc >= 3 && !strcmp(argv[1], "racmd")) {                     /* wait until RetroArch is up (max 40 s), then send it one command, e.g. LOAD_STATE */
+        Cfg c; cfg_load(&c);
+        for (int i = 0; i < 100 && !ra_alive(&c); i++) usleep(200000);
+        sleep(1); ra_send(&c, argv[2]); return 0;
+    }
     if (argc >= 3 && !strcmp(argv[1], "bannertest")) { Cfg c; cfg_load(&c); banner_child(argv[2], argc > 3 ? argv[3] : "", argc > 5 ? argv[5] : "", argc > 4 ? atoi(argv[4]) : 4000); return 0; }
     if (argc >= 3 && !strcmp(argv[1], "popuptest")) { Cfg c; cfg_load(&c); c.force_ra = 1; char t[160]; ra_text(t, sizeof t, "test", argv[2]); popup_retroarch(&c, t); return 0; }
     mkdir(g_dir, 0700);

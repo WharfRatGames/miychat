@@ -37,6 +37,7 @@ done
 if [ -f $D/resume.sh ]; then
   cp $D/resume.sh /tmp/miychat_resume.sh; rm -f $D/resume.sh
   [ $STARTED = 1 ] && ! grep -q '^receive=1' $D/config 2>/dev/null && pkill -x msgd 2>/dev/null
+  ( MIYCHAT_DIR=$D $D/msgd racmd LOAD_STATE >/dev/null 2>&1 & )     # once RetroArch is up again, load the state saved before leaving
   exec sh /tmp/miychat_resume.sh
 fi
 # receive is off and we started the helper just for this visit: stop it again
