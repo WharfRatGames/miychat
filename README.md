@@ -16,6 +16,30 @@ Retro pixel look, made for a 640x480 screen and a D-pad.
 - **Over-the-air updates** from inside the app (Settings > Check for updates). Releases are signed; only the author's signed releases install.
 - **Do not disturb**, quiet hours, vibration, and optional start at boot.
 
+## Screenshots
+
+Message banner drawn over the OnionOS menu (photo of the real screen, 640x480):
+
+![Message banner over the OnionOS menu](docs/screenshots/banner-over-menu.png)
+
+In the app:
+
+| Friends | Friends, action bar selected |
+|---|---|
+| ![Friends](docs/screenshots/friends.png) | ![Friends with the button bar selected](docs/screenshots/friends-buttons.png) |
+
+| Chat | Chat, action bar |
+|---|---|
+| ![Chat](docs/screenshots/chat.png) | ![Chat with the button bar](docs/screenshots/chat-buttons.png) |
+
+| Incoming file offer | File arriving |
+|---|---|
+| ![A friend offers a file](docs/screenshots/chat-file-offer.png) | ![A file being received](docs/screenshots/chat-file-progress.png) |
+
+| Send menu | Quick replies | Settings |
+|---|---|---|
+| ![Send menu](docs/screenshots/send-menu.png) | ![Quick replies](docs/screenshots/quick-replies.png) | ![Settings](docs/screenshots/settings.png) |
+
 ## How it fits together
 
 | Part | What it is |
