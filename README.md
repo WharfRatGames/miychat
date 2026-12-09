@@ -50,7 +50,7 @@ In the app:
 | `tools/` | `release.py` (builds and signs releases), a LAN-only web test page. |
 | `mockups/` | The screen designs the app was built from. |
 
-The chat server is a separate piece and is not part of this repository.
+The chat server is a separate piece and is not part of this repository. The app and helper find it through a small text file, `App/Miychat/server`, that is added when a release is built (it is not in the source): `host=` and `path=` for the chat connection and `ota=` for the update address. See `tools/release.py` (it reads `tools/server.local`).
 
 ## Install on a Miyoo Mini
 

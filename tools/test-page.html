@@ -60,7 +60,7 @@ button:disabled{filter:grayscale(1);opacity:.6;cursor:default}
 </main>
 <script>
 const $=id=>document.getElementById(id);
-$('url').value=localStorage.mc_url||'wss://example.invalid/miychat/ws';
+$('url').value=localStorage.mc_url||'';
 let ws=null,me=null,token=localStorage.mc_token||null,auto=false,pend=null,sel=null,roster={friends:[],incoming:[],outgoing:[]},unread={},pingT=null,backoff=1,cid=0;
 const sent={};
 const T=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e};

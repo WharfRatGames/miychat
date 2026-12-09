@@ -17,3 +17,4 @@ msgd/src/certs.h
 __pycache__/
 release/
 server/
+tools/server.local

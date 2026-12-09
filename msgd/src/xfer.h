@@ -402,7 +402,7 @@ static void on_server(const char *t, char *pl) {
         snprintf(x->xid, sizeof x->xid, "%s", xid); snprintf(x->peer, sizeof x->peer, "%s", from); snprintf(x->name, sizeof x->name, "%s", name); snprintf(x->sha, sizeof x->sha, "%s", sha);
         x->size = size; x->st = X_OFFERED_IN; x->t_state = mono_ms();
         apps_broadcast(pl);
-        if (apps_n() == 0) { Cfg c; cfg_load(&c); char m[140]; snprintf(m, sizeof m, "sends you a file: %s", name); notify(&c, from, m); }
+        if (apps_n() == 0) { Cfg c; cfg_load(&c); char m[140], sz[24]; if (size >= 1048576) snprintf(sz, sizeof sz, "%.1f MB", size / 1048576.0); else snprintf(sz, sizeof sz, "%lld KB", (size + 1023) / 1024); snprintf(m, sizeof m, "%s (%s)", name, sz); notify_as(&c, "FILE OFFER", from, m); }
         return;
     }
     if (!strcmp(t, "file_offered")) {

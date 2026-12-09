@@ -14,6 +14,13 @@ int cfg_get(const char *key, char *out, int cap, const char *def) {
     if (f) fclose(f);
     snprintf(out, cap, "%s", def ? def : ""); return 0;
 }
+int cfg_get_server(const char *key, char *out, int cap, const char *def) {          /* the "server" file that ships with the app */
+    char p[300], line[300]; const char *as = getenv("MC_ASSETS"); snprintf(p, sizeof p, "%s/server", as && *as ? as : "."); size_t kl = strlen(key);
+    FILE *f = fopen(p, "r"); if (!f) { snprintf(p, sizeof p, "%s/server", cfg_dir()); f = fopen(p, "r"); }
+    while (f && fgets(line, sizeof line, f)) if (!strncmp(line, key, kl) && line[kl] == '=') { line[strcspn(line, "\r\n")] = 0; snprintf(out, cap, "%s", line + kl + 1); fclose(f); return 1; }
+    if (f) fclose(f);
+    snprintf(out, cap, "%s", def ? def : ""); return 0;
+}
 int cfg_get_int(const char *key, int def) { char v[32]; return cfg_get(key, v, sizeof v, NULL) && v[0] ? atoi(v) : def; }
 
 void cfg_set_val(const char *key, const char *val) {

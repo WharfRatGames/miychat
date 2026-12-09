@@ -70,7 +70,8 @@ static void rmtree_flat(const char *dir) {            /* staging is flat: remove
 static const char *base_url(void) {
     static char u[300]; const char *e = getenv("MC_OTA_URL"); if (e && *e) return e;
     if (cfg_get("ota_url", u, sizeof u, "") && u[0]) return u;
-    return "https://example.invalid/miychat/builds/ota";
+    if (cfg_get_server("ota", u, sizeof u, "") && u[0]) return u;
+    return "";
 }
 static int path_ok(const char *p) {
     if (!p[0] || p[0] == '/' || strstr(p, "..") || strchr(p, '\\') || strchr(p, '\'') || strchr(p, ' ')) return 0;

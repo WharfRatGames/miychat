@@ -75,12 +75,14 @@ static int parse_hhmm(const char *v) {
 
 static void cfg_load(Cfg *c) {
     memset(c, 0, sizeof *c);
-    strcpy(c->host, "example.invalid"); strcpy(c->path, "/miychat/ws"); strcpy(c->ra_host, "127.0.0.1"); strcpy(c->activity, "everything");
+    c->host[0] = 0; strcpy(c->path, "/miychat/ws"); strcpy(c->ra_host, "127.0.0.1"); strcpy(c->activity, "everything");
     c->port = 443; c->tls = 1; c->popups = 1; c->vibe = 1; c->quiet_start = c->quiet_end = -1;
     c->vibe_gpio = 48; c->vibe_active_low = 1; c->ra_port = 55355; c->reply = 1; c->reply_window = 15; c->p2p = 1; c->p2p_timeout = 10; c->resume_slot = 0;
     snprintf(c->app_cmd, sizeof c->app_cmd, "sh /mnt/SDCARD/App/Miychat/launch.sh"); snprintf(c->app_cmd_file, sizeof c->app_cmd_file, "/mnt/SDCARD/.tmp_update/cmd_to_run.sh"); snprintf(c->quick_flag, sizeof c->quick_flag, "/tmp/quick_switch"); snprintf(c->ra_cfg, sizeof c->ra_cfg, "/mnt/SDCARD/RetroArch/.retroarch/retroarch.cfg");
-    char p[300], line[256]; cfg_path(p, sizeof p, "config");
-    FILE *f = fopen(p, "r"); if (!f) return;
+    for (int pass = 0; pass < 3; pass++) {              /* the app's "server" file (which server to use), an optional override next to the helper, then "config" (the user's own settings) */
+    char p[300], line[256];
+    if (pass == 0) snprintf(p, sizeof p, "%s/../App/Miychat/server", g_dir); else cfg_path(p, sizeof p, pass == 1 ? "server" : "config");
+    FILE *f = fopen(p, "r"); if (!f) continue;
     while (fgets(line, sizeof line, f)) {
         char *eq = strchr(line, '='); if (!eq || line[0] == '#') continue;
         *eq = 0; char *k = line, *v = eq + 1; v[strcspn(v, "\r\n")] = 0;
@@ -111,6 +113,7 @@ static void cfg_load(Cfg *c) {
         else if (!strcmp(k, "reply_window")) { c->reply_window = atoi(v); if (c->reply_window < 3 || c->reply_window > 120) c->reply_window = 15; }
     }
     fclose(f);
+    }
 }
 
 /* rewrite one key, keep the rest */
@@ -493,6 +496,7 @@ static int bn_text(unsigned int *img, const BGlyph *g, const unsigned char *pool
     (void)asc; return x;
 }
 static int bn_width(const BGlyph *g, const char *t) { int w = 0; for (; *t; t++) { int c = (unsigned char)*t; if (c < 32 || c > 126) c = '?'; w += g[c - 32].adv; } return w; }
+static const char *g_bn_label = "NEW MESSAGE";           /* the small caption on the card: FILE OFFER for a friend sending a file */
 static void banner_child(const char *who, const char *msg, const char *hint, int ms) {
     const char *dev = getenv("MIYCHAT_FB"); if (!dev) dev = "/dev/fb0";
     int fd = open(dev, O_RDWR); if (fd < 0) _exit(1);
@@ -511,7 +515,7 @@ static void banner_child(const char *who, const char *msg, const char *hint, int
         inmask[y * BN_W + x] = (unsigned char)o; img[y * BN_W + x] = !o ? 0 : i ? 0xFF1E1E1E : 0xFFFF9628;      /* BGRA: dark grey card, orange border */
     }
     const unsigned int ORANGE = 0xFFFF9628, GREY = 0xFF969696, WHITE = 0xFFFFFFFF;
-    char head[80]; snprintf(head, sizeof head, hint && hint[0] ? "NEW MESSAGE  -  %s" : "NEW MESSAGE", hint ? hint : "");
+    char head[80]; const char *cap = g_bn_label; snprintf(head, sizeof head, hint && hint[0] ? "%s  -  %s" : "%s", cap, hint ? hint : "");
     bn_text(img, bf12_g, bf12_pool, BF12_ASC, 16, 24, head, GREY, BN_W - 100);
     int mw = bn_width(bf12_g, "MIYCHAT"); bn_text(img, bf12_g, bf12_pool, BF12_ASC, BN_W - 16 - mw, 24, "MIYCHAT", ORANGE, BN_W);
     char lab[64]; snprintf(lab, sizeof lab, "%.40s:", who);
@@ -563,7 +567,7 @@ static void banner_child(const char *who, const char *msg, const char *hint, int
 static void banner_show(const Cfg *cfg, const char *from, const char *text, const char *hint, int ms) {
     (void)cfg;
     const char *tl = getenv("MIYCHAT_BANNER_LOG");                  /* tests: record the banner instead of drawing it */
-    if (tl) { FILE *f = fopen(tl, "a"); if (f) { fprintf(f, "%s|%s|%s\n", from, text, hint ? hint : ""); fclose(f); } return; }
+    if (tl) { FILE *f = fopen(tl, "a"); if (f) { fprintf(f, "%s|%s|%s%s%s\n", from, text, hint ? hint : "", strcmp(g_bn_label, "NEW MESSAGE") ? "|" : "", strcmp(g_bn_label, "NEW MESSAGE") ? g_bn_label : ""); fclose(f); } return; }
     if (g_banner > 0) { kill(g_banner, SIGTERM); waitpid(g_banner, NULL, 0); g_banner = 0; }
     char w[48], t[200], h[60]; snprintf(w, sizeof w, "%s", from); snprintf(t, sizeof t, "%s", text); snprintf(h, sizeof h, "%s", hint ? hint : "");
     pid_t p = fork(); if (p < 0) return;
@@ -753,13 +757,17 @@ static void reply_tick(void) {
 
 /* apps_n() is defined with the IPC code below */
 static int apps_n(void);
-static void notify(const Cfg *cfg, const char *from, const char *text) {
+static void notify_as(const Cfg *cfg, const char *label, const char *from, const char *text);
+static void notify(const Cfg *cfg, const char *from, const char *text) { notify_as(cfg, "NEW MESSAGE", from, text); }
+static void notify_as(const Cfg *cfg, const char *label, const char *from, const char *text) {
     if (apps_n() > 0) return;                                  /* the app is open: no pop-up or buzz */
     if (cfg->dnd || in_quiet_hours(cfg)) return;
     if (cfg->popups) {                                         /* the same banner on every screen, RetroArch included */
         int ra = retroarch_running(cfg);
         char w[48], t[160]; ra_text(w, sizeof w, from, ""); w[strcspn(w, ":")] = 0; ra_text(t, sizeof t, "", text);
-        banner_show(cfg, w, t[0] == ':' ? t + (t[1] == ' ' ? 2 : 1) : t, ra && cfg->reply ? "L+R twice to reply" : "", 5000);
+        g_bn_label = label;
+        banner_show(cfg, w, t[0] == ':' ? t + (t[1] == ' ' ? 2 : 1) : t, ra && cfg->reply ? (strcmp(label, "NEW MESSAGE") ? "L+R twice to open" : "L+R twice to reply") : "", 5000);
+        g_bn_label = "NEW MESSAGE";
         if (ra) reply_arm(cfg, from);
     }
     if (cfg->vibe) vibrate(cfg);

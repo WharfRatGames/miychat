@@ -302,6 +302,21 @@ class TestRecoveryViaMsgd(Base):
         self.assertFalse((await a.until("email_set"))["has_email"])
 
 
+class TestFileOfferBanner(Base):
+    async def test_offer_shows_a_file_offer_card(self):
+        a, _ = await self.logged_in_app()
+        al = await self.alice()
+        await al.send({"t": "friend_req", "user": "dev"})
+        await a.until("friend_req")
+        await a.send({"t": "friend_ok", "user": "alice"})
+        await self.until(al, "friend_ok")
+        a.close()
+        await asyncio.sleep(0.5)
+        await al.send({"t": "file_offer", "to": "dev", "name": "save.srm", "size": 2048, "sha256": "0" * 64, "cid": 1})
+        line = await self.wait_banner(lambda l: l.startswith("alice|save.srm (2 KB)"))
+        self.assertTrue(line.endswith("|FILE OFFER"), line)
+
+
 class TestActivity(Base):
     """msgd tells friends what game is running (fake RetroArch answers GET_STATUS)."""
     async def asyncSetUp(self):

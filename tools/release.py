@@ -49,6 +49,9 @@ def build(compile_=True):
         for n in sorted(fn):
             rel_p = os.path.relpath(os.path.join(dp, n), app)
             if rel_p != "version.txt": files["App/Miychat/" + rel_p] = os.path.join(dp, n)
+    srv = os.path.join(ROOT, "tools", "server.local")           # which server the app talks to: kept out of the public source
+    if not os.path.exists(srv): sys.exit("tools/server.local is missing (host=..., path=/miychat/ws, ota=https://.../ota)")
+    files["App/Miychat/server"] = srv
     files[".miychat/msgd"] = msgd; files[".tmp_update/startup/msgd.sh"] = startup
     files["App/Miychat/version.txt"] = os.path.join(app, "version.txt")      # last
     ent = []
