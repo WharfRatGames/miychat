@@ -419,6 +419,24 @@ class TestReplyFromGame(Base):
         self.assertNotIn("QUIT", self.ra_log)
         self.assertFalse(os.path.exists(self.dir + "/open_chat"))
 
+    async def test_hardcore_mode_warns_first_then_leaves_without_saving(self):
+        with open(self.tmp.name + "/ra.cfg", "w") as f:
+            f.write('cheevos_enable = "true"\ncheevos_hardcore_mode_enable = "true"\n')
+        with open(self.cfg, "a") as f:
+            f.write("ra_cfg=%s/ra.cfg\n" % self.tmp.name)
+        al = await self.setup_friends()
+        await al.send({"t": "send", "to": "dev", "text": "hc"})
+        await self.wait_banner(lambda l: l.startswith("alice|hc"))
+        await self.press("L", "R")
+        await self.wait_banner(lambda l: l.startswith("Hardcore mode|Progress"))
+        await asyncio.sleep(0.5)
+        self.assertNotIn("QUIT", self.ra_log)
+        self.assertFalse(os.path.exists(self.dir + "/open_chat"))
+        await self.press("L", "R")
+        await self.wait_ra(lambda m: m == "QUIT")
+        self.assertNotIn("SAVE_STATE", self.ra_log)
+        self.assertEqual(open(self.dir + "/open_chat").read(), "alice")
+
     async def test_one_press_of_the_chord_is_not_enough(self):
         al = await self.setup_friends()
         await al.send({"t": "send", "to": "dev", "text": "hey"})

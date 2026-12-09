@@ -578,12 +578,12 @@ static RState g_rs = R_IDLE;
 static int g_evfd = -1, g_kl = 0, g_kr = 0, g_both = 0;
 static long long g_chord_at = 0;                                 /* when the first L+R press happened (it must be pressed twice) */
 static long long g_rs_deadline = 0;
-static char g_reply_to[40];
+static char g_reply_to[40]; static int g_warned = 0;           /* hardcore mode: the "progress will be lost" warning was shown */
 static Cfg g_rcfg;
 
 static void reply_end(void) {                                   /* leaves the buttons free again */
     if (g_evfd >= 0) close(g_evfd);
-    g_evfd = -1; g_kl = g_kr = g_both = 0; g_chord_at = 0; g_rs = R_IDLE;
+    g_evfd = -1; g_kl = g_kr = g_both = 0; g_chord_at = 0; g_warned = 0; g_rs = R_IDLE;
 }
 static void reply_arm(const Cfg *cfg, const char *from) {
     if (!cfg->reply) return;
@@ -592,7 +592,7 @@ static void reply_arm(const Cfg *cfg, const char *from) {
         g_evfd = open(dev, O_RDONLY | O_NONBLOCK); if (g_evfd < 0) { logf_("reply: cannot open %s", dev); return; }
         g_kl = g_kr = g_both = 0; g_chord_at = 0;
     }
-    g_rcfg = *cfg; snprintf(g_reply_to, sizeof g_reply_to, "%s", from);
+    g_rcfg = *cfg; snprintf(g_reply_to, sizeof g_reply_to, "%s", from); g_warned = 0;
     g_rs = R_ARMED; g_rs_deadline = mono_ms() + (long long)cfg->reply_window * 1000;
 }
 /* the running RetroArch's command line, as a shell command that starts the same game again from its saved state */
@@ -619,6 +619,15 @@ static int resume_from_proc(const Cfg *cfg) {
     if (d) closedir(d);
     fclose(o); if (!found && !cfg->force_ra) unlink(p);
     return found || cfg->force_ra ? 0 : -1;
+}
+/* RetroAchievements hardcore mode blocks loading states: the game cannot be resumed where it was left */
+static int hardcore_on(const Cfg *cfg) {
+    char ln[300]; int ach = 0, hard = 0; FILE *f = fopen(cfg->ra_cfg, "r");
+    while (f && fgets(ln, sizeof ln, f)) {
+        if (!strncmp(ln, "cheevos_enable ", 15)) ach = strstr(ln, "\"true\"") != NULL;
+        if (!strncmp(ln, "cheevos_hardcore_mode_enable ", 29)) hard = strstr(ln, "\"true\"") != NULL;
+    }
+    if (f) fclose(f); return ach && hard;
 }
 /* Did RetroArch really write a save state just now? (Not in RetroAchievements hardcore mode: states are blocked there.)
  * Looks for a *.state* file newer than `since` in RetroArch's savestate_directory (two levels). Unknown directory = assume yes. */
@@ -653,14 +662,20 @@ static int resume_script(const Cfg *cfg) {
 }
 /* L+R twice: save the game, close it, open Miychat in this chat; leaving the app starts the game again (launch.sh) */
 static void reply_jump(void) {
+    int hc = hardcore_on(&g_rcfg);
+    if (hc && !g_warned) {                                        /* first time: warn, the game cannot come back where it was */
+        g_warned = 1; g_rs_deadline = mono_ms() + (long long)g_rcfg.reply_window * 1000;
+        banner_show(&g_rcfg, "Hardcore mode", "Progress since your last save will be lost", "L+R twice again to leave the game", 8000);
+        return;
+    }
     char p[300]; cfg_path(p, sizeof p, "open_chat");
     FILE *f = fopen(p, "w"); if (f) { fputs(g_reply_to, f); fclose(f); }
     if (resume_script(&g_rcfg) < 0) { unlink(p); reply_end(); popup_retroarch(&g_rcfg, "Cannot reopen the game - not switching"); return; }
     logf_("reply: jumping to the chat with %s", g_reply_to);
     popup_retroarch(&g_rcfg, "Saving - opening chat...");
     time_t t0 = time(NULL) - 1;
-    ra_send(&g_rcfg, "SAVE_STATE"); usleep(g_rcfg.force_ra ? 100000 : 1200000);
-    if (!fresh_state_exists(&g_rcfg, t0)) {                       /* hardcore mode (or no room): closing the game now would lose where you are */
+    if (!hc) { ra_send(&g_rcfg, "SAVE_STATE"); usleep(g_rcfg.force_ra ? 100000 : 1200000); }
+    if (!hc && !fresh_state_exists(&g_rcfg, t0)) {                       /* hardcore mode (or no room): closing the game now would lose where you are */
         logf_("reply: no save state was written, staying in the game");
         unlink(p); char rp[300]; cfg_path(rp, sizeof rp, "resume.sh"); unlink(rp);
         popup_retroarch(&g_rcfg, "Cannot save here (hardcore mode?) - not switching");
@@ -990,7 +1005,7 @@ int main(int argc, char **argv) {
     if (argc >= 4 && (!strcmp(argv[1], "login") || !strcmp(argv[1], "signup"))) return cmd_auth(argv[1], argv[2], argv[3]);
     if (argc >= 2 && !strcmp(argv[1], "vibetest")) { Cfg c; cfg_load(&c); vibrate(&c); return 0; }
     if (argc >= 3 && !strcmp(argv[1], "racmd")) {                     /* wait until RetroArch is up (max 40 s), then send it one command, e.g. LOAD_STATE */
-        Cfg c; cfg_load(&c);
+        Cfg c; cfg_load(&c); if (hardcore_on(&c)) return 0;          /* loading states is blocked in hardcore mode */
         for (int i = 0; i < 100 && !ra_alive(&c); i++) usleep(200000);
         sleep(1); ra_send(&c, argv[2]); return 0;
     }
