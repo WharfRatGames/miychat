@@ -11,6 +11,8 @@ export MC_ROTATE=180                    # this SDL presents the screen upside do
 export MC_START_MSGD="sh /mnt/SDCARD/.tmp_update/startup/msgd.sh >/dev/null 2>&1 &"
 export LD_LIBRARY_PATH="$PWD/lib:/mnt/SDCARD/miyoo/lib:/config/lib:/customer/lib:$LD_LIBRARY_PATH"
 STARTED=0
+# opened from a game by L+R twice: OnionOS still thinks a game is running, which makes its button handler swallow Menu
+[ -f $D/resume.sh ] && echo app > /tmp/prev_state
 # make sure the message helper is running while the app is open (even if "Receive messages" is off)
 ensure_msgd() {
   if [ -f $D/restart_msgd ]; then      # an update replaced msgd: stop the old one
@@ -38,6 +40,8 @@ if [ -f $D/resume.sh ]; then
   cp $D/resume.sh /tmp/miychat_resume.sh; rm -f $D/resume.sh
   [ $STARTED = 1 ] && ! grep -q '^receive=1' $D/config 2>/dev/null && pkill -x msgd 2>/dev/null
   ( MIYCHAT_DIR=$D $D/msgd racmd LOAD_STATE >/dev/null 2>&1 & )     # once RetroArch is up again, load the state saved before leaving
+  echo game > /tmp/prev_state
+  tail -n +2 /tmp/miychat_resume.sh > /mnt/SDCARD/.tmp_update/cmd_to_run.sh      # the game's own launch command again (game switcher, resume)
   exec sh /tmp/miychat_resume.sh
 fi
 # receive is off and we started the helper just for this visit: stop it again
