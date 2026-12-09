@@ -532,7 +532,7 @@ static void banner_child(const char *who, const char *msg, const char *hint, int
     for (int p = 0; p < pages; p++) for (int y = 0; y < BN_H; y++) memcpy(save[p] + (size_t)y * BN_W * 4, top[p] + y * stride, (size_t)BN_W * 4);
     if (nice(19)) {}                                                /* only spend CPU the game leaves over */
     signal(SIGTERM, bn_term);                                      /* an interrupted banner must still put the screen back */
-    long long end = mono_ms() + ms; int started = 0;
+    long long end = mono_ms() + ms; int started = 0, redraws = 0;
     while (mono_ms() < end && !g_bn_stop) {
         /* a game draws top to bottom straight into the shown page: the first and last card rows are the ones it touches
          * first and last, so as soon as either is not ours any more, paint the card again - spin (yielding) and repair at once */
@@ -544,10 +544,14 @@ static void banner_child(const char *who, const char *msg, const char *hint, int
         if (bad) {
             for (int p = 0; p < pages; p++)
                 for (int y = 0; y < BN_H; y++) memcpy(top[p] + y * stride + xs[y] * 4, rot + y * BN_W + xs[y], (size_t)(xe[y] - xs[y]) * 4);
+            if (started) redraws++;
             started = 1;
         }
         sched_yield();
     }
+    /* a program that keeps redrawing the screen (a game) repaints what is under the card by itself within a frame; putting back the old
+     * copy would only show a stale picture. Only a still screen (a menu) needs the saved pixels back. */
+    if (redraws < 3)
     for (int p = 0; p < pages; p++)                                /* put back what was underneath (only where it still shows our card) */
         for (int y = 0; y < BN_H; y++) for (int xx = xs[y]; xx < xe[y]; xx++) {
             unsigned int cur; memcpy(&cur, top[p] + y * stride + xx * 4, 4);
@@ -622,10 +626,31 @@ static int resume_from_proc(const Cfg *cfg) {
 }
 /* RetroAchievements hardcore mode blocks loading states: the game cannot be resumed where it was left */
 static int hardcore_on(const Cfg *cfg) {
-    char ln[300]; int ach = 0, hard = 0; FILE *f = fopen(cfg->ra_cfg, "r");
-    while (f && fgets(ln, sizeof ln, f)) {
-        if (!strncmp(ln, "cheevos_enable ", 15)) ach = strstr(ln, "\"true\"") != NULL;
-        if (!strncmp(ln, "cheevos_hardcore_mode_enable ", 29)) hard = strstr(ln, "\"true\"") != NULL;
+    /* RetroArch's log says what is true for the game that is loaded: "Load started, hardcore active", "Identified game" (it has achievements) */
+    char lp[300] = "", ln[500]; FILE *f = fopen(cfg->ra_cfg, "r");
+    while (f && fgets(ln, sizeof ln, f)) if (!strncmp(ln, "log_dir", 7)) { char *q = strchr(ln, '"'); if (q) { snprintf(lp, sizeof lp, "%s", q + 1); lp[strcspn(lp, "\"\r\n")] = 0; } }
+    if (f) fclose(f);
+    if (lp[0]) {
+        strncat(lp, "/retroarch.log", sizeof lp - strlen(lp) - 1);
+        FILE *g = fopen(lp, "r");
+        if (g) {
+            int hc = 0, ident = 0, seen = 0;
+            while (fgets(ln, sizeof ln, g)) {
+                if (!strstr(ln, "RCHEEVOS")) continue;
+                if (strstr(ln, "Load started")) { seen = 1; hc = strstr(ln, "hardcore active") != NULL; ident = 0; }
+                else if (strstr(ln, "Identified game:")) ident = 1;
+                else if (strstr(ln, "ardcore") && !strstr(ln, "Load started")) {         /* switched on or off while playing */
+                    if (strstr(ln, "isabled") || strstr(ln, "paused") || strstr(ln, "off")) hc = 0; else if (strstr(ln, "nabled") || strstr(ln, "resumed")) hc = 1;
+                }
+            }
+            fclose(g);
+            if (seen) return hc && ident;
+        }
+    }
+    char l2[300]; int ach = 0, hard = 0; f = fopen(cfg->ra_cfg, "r");
+    while (f && fgets(l2, sizeof l2, f)) {
+        if (!strncmp(l2, "cheevos_enable ", 15)) ach = strstr(l2, "\"true\"") != NULL;
+        if (!strncmp(l2, "cheevos_hardcore_mode_enable ", 29)) hard = strstr(l2, "\"true\"") != NULL;
     }
     if (f) fclose(f); return ach && hard;
 }
@@ -674,7 +699,7 @@ static void reply_jump(void) {
     logf_("reply: jumping to the chat with %s", g_reply_to);
     popup_retroarch(&g_rcfg, "Saving - opening chat...");
     time_t t0 = time(NULL) - 1;
-    if (!hc) { ra_send(&g_rcfg, "SAVE_STATE"); usleep(g_rcfg.force_ra ? 100000 : 1200000); }
+    if (!hc) { ra_send(&g_rcfg, "SAVE_STATE"); for (int i = 0; i < 20; i++) { usleep(100000); if (fresh_state_exists(&g_rcfg, t0)) break; } }   /* normally done in well under a second */
     if (!hc && !fresh_state_exists(&g_rcfg, t0)) {                       /* hardcore mode (or no room): closing the game now would lose where you are */
         logf_("reply: no save state was written, staying in the game");
         unlink(p); char rp[300]; cfg_path(rp, sizeof rp, "resume.sh"); unlink(rp);
