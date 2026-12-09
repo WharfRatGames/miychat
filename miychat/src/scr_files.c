@@ -237,7 +237,7 @@ static void c_draw(SDL_Surface *s) {
         if (g_catn[i] < 0) snprintf(sub, sizeof sub, "%s - lots of files", p); else snprintf(sub, sizeof sub, "%s - %d file%s", p, g_catn[i], g_catn[i] == 1 ? "" : "s");
         text_draw(s, F.s20b, X + 20, ry + 6, lab[i], C_INK); text_draw(s, F.s16, X + 20, ry + 32, sub, i == g_csel ? C_INK : C_SUB);
     }
-    wrapped(s, F.s16, 16, LIST_Y + 3 * RH + 18, SCR_W - 32, "Only saves, save states and ROMs can be sent. Files go straight to your friend's Miyoo whenever the networks allow it.", C_INK, 0);
+    wrapped(s, F.s16, 16, LIST_Y + 3 * RH + 18, SCR_W - 32, "Only saves, save states and ROMs can be sent. You are responsible for what you share: only send files you have the legal right to send.", C_INK, 0);
     ui_hints(s, "A|Open;B|Back");
 }
 const Screen scr_sendcat = { "sendcat", c_enter, c_draw, c_key, NULL };

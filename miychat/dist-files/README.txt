@@ -47,6 +47,8 @@ REPLYING FROM A GAME
   Miychat warns first (press L + R twice again to confirm). For hardcore play, switch Reply from games off.
 
 SENDING FILES
+  YOU ARE RESPONSIBLE FOR WHAT YOU SHARE. Only send files you have the legal right to send (your own saves and
+  states, ROMs you own or may copy). The makers of Miychat take no responsibility for what users send or receive.
   In a chat press X > Send a file... and pick a save, a save state or a ROM.
   Only those can be sent: save files (.srm .sav ...), save states (.state, .state1 ...) and ROMs (.gba .nes .sfc .zip ...).
   Miychat also looks inside: a picture, song, video or program renamed to a save/ROM name is refused, and a .zip
