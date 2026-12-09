@@ -478,14 +478,14 @@ static void banner_child(const char *text, int ms) {
     unsigned char *save[4] = { 0 }; int saved[4] = { 0 };
     for (int p = 0; p < pages; p++) save[p] = malloc(band * BN_H);
     long long end = mono_ms() + ms;
-    while (mono_ms() < end) {
-        if (ioctl(fd, FBIOGET_VSCREENINFO, &v) == 0) {
-            int p = (int)(v.yoffset / v.yres); if (p >= pages) p = 0;
-            unsigned char *base = fb + ((size_t)p * v.yres + row0) * stride;
-            if (!saved[p]) { for (int y = 0; y < BN_H; y++) memcpy(save[p] + y * band, base + y * stride, band); saved[p] = 1; }
-            for (int y = 0; y < BN_H; y++) memcpy(base + y * stride, rot + y * W, band);
+    unsigned char *top[4];
+    for (int p = 0; p < pages; p++) top[p] = fb + ((size_t)p * v.yres + row0) * stride;
+    while (mono_ms() < end) {                                      /* a game redraws every frame: keep the banner on every page, fast */
+        for (int p = 0; p < pages; p++) {
+            if (!saved[p]) { for (int y = 0; y < BN_H; y++) memcpy(save[p] + y * band, top[p] + y * stride, band); saved[p] = 1; }
+            for (int y = 0; y < BN_H; y++) if (memcmp(top[p] + y * stride, rot + y * W, band)) memcpy(top[p] + y * stride, rot + y * W, band);
         }
-        usleep(15000);
+        usleep(1000);
     }
     for (int p = 0; p < pages; p++) {                              /* put back what was underneath */
         if (!saved[p]) continue;
