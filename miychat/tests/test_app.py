@@ -138,6 +138,12 @@ class TestApp(AppBase):
         self.assertEqual(rc, 0, err + out)
         self.assertEqual(self.srv.db.execute("select status,bio from users where name='crumbo'").fetchone(), ("grinding Zelda", "Miyoo tinkerer"))
 
+    async def test_exit_asks_first(self):
+        rc, out, err = await self.run_app("demo\nkey b\nexpect screen exit\nshot exit_stay\nkey b\n")      # B stays (the app goes on)
+        self.assertEqual(rc, 0, err + out)
+        rc, out, err = await self.run_app("demo\nkey b\nexpect screen exit\nkey right\nshot exit_exit\nkey a\n")                    # Exit leaves the app
+        self.assertEqual(rc, 0, err + out)
+
     async def test_bad_password_shows_error_and_stays_on_login(self):
         await self.user("crumbo")
         rc, out, err = await self.run_app(LOGIN.replace("expect screen friends\nshot friends_empty", "wait 1500\nexpect screen login\nshot bad_login"))

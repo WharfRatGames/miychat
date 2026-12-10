@@ -68,8 +68,8 @@ static void key(int b) {
         case B_A: bar_run(g_bar); break;
         case B_X: app_push(&scr_addfriend, NULL); break;
         case B_Y: app_push(&scr_settings, NULL); break;
-        case B_B: if (M.nf) g_bar = -1; else app_quit(); break;      /* back to the list; no friends: leave */
-        case B_MENU: app_quit(); break;
+        case B_B: if (M.nf) g_bar = -1; else app_push(&scr_exit, NULL); break;      /* back to the list; no friends: ask to leave */
+        case B_MENU: app_push(&scr_exit, NULL); break;
         }
         return;
     }
@@ -83,7 +83,7 @@ static void key(int b) {
     case B_RIGHT: if (si >= 0) app_push(&scr_profile, M.f[g_item[si].f].user); break;
     case B_X: app_push(&scr_addfriend, NULL); break;
     case B_Y: g_sort = (g_sort + 1) % 4; g_top = 0; break;
-    case B_B: case B_MENU: app_quit(); break;                   /* B leaves the app from the first screen */
+    case B_B: case B_MENU: app_push(&scr_exit, NULL); break;    /* B leaves the app from the first screen, after asking */
     }
     clamp();
 }
@@ -169,6 +169,32 @@ static void draw(SDL_Surface *s) {
 
 static void event(const J *ev) { (void)ev; clamp(); }
 const Screen scr_friends = { "friends", enter, draw, key, event };
+
+/* ---------- leaving the app: a box over the friends list ---------- */
+static int g_xsel = 0;                                                                            /* 0 Stay, 1 Exit */
+static void x_enter(void *arg) { (void)arg; g_xsel = 0; }
+static void x_draw(SDL_Surface *s) {
+    draw(s); gfx_rect_alpha(s, 0, 0, SCR_W, 480, 0x001428, 140);
+    const int x = 70, y = 120, w = 500, h = 230;
+    gfx_box(s, x, y, w, h, 4, C_INK, C_PANEL, 3); gfx_rect(s, x + 4, y + 4, w - 8, 36, C_TITLE);
+    const char *t = "Leave Miychat?", *q = "Close the app?";
+    text_draw(s, F.s24b, x + (w - text_width(F.s24b, t)) / 2, y + 4 + (36 - font_height(F.s24b)) / 2, t, C_WHITE);
+    text_draw(s, F.s24b, x + (w - text_width(F.s24b, q)) / 2, y + 80, q, C_INK);
+    const char *lab[2] = { "Stay", "Exit" };
+    for (int i = 0; i < 2; i++) {
+        int bx = 100 + i * 230, by = 262, sel = i == g_xsel;
+        gfx_box(s, bx, by, 210, 56, 3, C_INK, sel ? C_GREEN : C_BLUE, 0);
+        text_draw(s, F.s24b, bx + (210 - text_width(F.s24b, lab[i])) / 2, by + (56 - font_height(F.s24b)) / 2, lab[i], sel ? C_INK : C_WHITE);
+    }
+    ui_hints(s, "A|Choose;Left/Right|Move;B|Stay");
+}
+static void x_key(int b) {
+    if (b == B_LEFT) g_xsel = 0; else if (b == B_RIGHT) g_xsel = 1;
+    else if (b == B_A) { if (g_xsel) app_quit(); else app_pop(); }
+    else if (b == B_B) app_pop();
+    else if (b == B_MENU) app_quit();                                                             /* Menu twice is a quick way out */
+}
+const Screen scr_exit = { "exit", x_enter, x_draw, x_key, NULL };
 
 /* played time: "<1m", "35m", "14h 20m" */
 static void fmt_play(long long secs, char out[16]) {
