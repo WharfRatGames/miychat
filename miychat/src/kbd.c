@@ -102,7 +102,11 @@ static void draw(SDL_Surface *s) {
     for (int i = 0; i < nl; i++) {
         int ty = fy + 12 + i * (font_height(F.s20) + 2);
         text_draw(s, F.s20, fx + 14, ty, lines[i], C_INK);
-        if (i == nl - 1) gfx_rect(s, fx + 14 + text_width(F.s20, lines[i]) + 2, ty + font_height(F.s20) - 6, 12, 4, C_INK);   /* caret */
+        if (i == nl - 1) {                                            /* caret: wrapping drops trailing spaces, so add them back */
+            int sp = 0; for (size_t k = strlen(shown); k > 0 && shown[k - 1] == ' '; k--) sp++;
+            int spw = text_width(F.s20, "a a") - text_width(F.s20, "aa"); if (spw < 4) spw = 4;
+            gfx_rect(s, fx + 14 + text_width(F.s20, lines[i]) + sp * spw + 2, ty + font_height(F.s20) - 6, 12, 4, C_INK);   /* caret */
+        }
     }
     (void)n;
     /* keys */

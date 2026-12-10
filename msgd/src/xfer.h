@@ -573,7 +573,7 @@ static void xfer_tick(void) {
         if (!have_cfg) { cfg_load(&cfg); have_cfg = 1; }
         switch (x->st) {
         case X_HASHING: hash_slice(x); break;
-        case X_OFFERING: if (now - x->t_state > 45000) xf_fail(x, "timeout", 0); break;
+        case X_OFFERING: if (now - x->t_state > 600000) xf_fail(x, "timeout", 0); break;
         case X_OFFERED_IN: if (now - x->t_state > 7 * 86400000LL) xf_release(x); break;
         case X_SETUP: case X_DIRECT:
             if (x->st == X_SETUP && (!x->have_peer || x->us < 0 || !cfg.p2p)) {                 /* no direct path possible: waiting for the relay or giving up */

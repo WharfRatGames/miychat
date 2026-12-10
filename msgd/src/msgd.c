@@ -1056,7 +1056,10 @@ static void icon_child(int count, int mui, int vx, int vy) {
             for (int p = 0; p < pages; p++) for (int y = 0; y < IC_H; y++) if (xe[y] > xs[y]) memcpy(top[p] + y * stride + xs[y] * 4, rot + y * IC_W + xs[y], (size_t)(xe[y] - xs[y]) * 4);
         }
         if ((++spins & 63) == 0 && mui > 0 && kill(mui, 0)) break;  /* the menu is gone (a game starts): stop drawing at once */
-        if (!spinner) { if (ioctl(fd, FBIO_WAITFORVSYNC, &zero)) usleep(10000); } else sched_yield();
+        if (!spinner) {                                              /* wait for the next frame; never spin: on some devices the wait returns at once */
+            long long t0 = mono_ms(); int fail = ioctl(fd, FBIO_WAITFORVSYNC, &zero);
+            if (fail) usleep(10000); else if (mono_ms() - t0 < 4) usleep(8000);
+        } else sched_yield();                                        /* lowest priority: repaint the instant the menu stops drawing (a pause here brings the flicker back) */
     }
     for (int p = 0; p < pages; p++)                                  /* put back what was underneath (only where it still shows our icon) */
         for (int y = 0; y < IC_H; y++) for (int x = xs[y]; x < xe[y]; x++) {
@@ -1211,7 +1214,6 @@ static void presence_tick(Conn *c, int force) {
     int changed = strcmp(game, lastgame) != 0; snprintf(lastgame, sizeof lastgame, "%s", game);
     int idle = user_idle(&f, changed && game[0]);
     char key[300]; snprintf(key, sizeof key, "%s|%s|%s|%d", f.activity, game, sys, idle);
-    { static int lg = -1; if (lg != idle) { lg = idle; logf_("idle=%d screen_off=%d", idle, screen_off()); } }
     if (!strcmp(key, last)) return;
     jesc_buf(eg, sizeof eg, game); jesc_buf(es, sizeof es, sys);
     snprintf(out, sizeof out, "{\"t\":\"presence_set\",\"level\":\"%s\",\"playing\":\"%s\",\"system\":\"%s\",\"idle\":%s}", f.activity, eg, es, idle ? "true" : "false");
