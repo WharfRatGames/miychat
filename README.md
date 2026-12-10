@@ -61,14 +61,12 @@ In the app:
 |---|---|
 | `miychat/` | The app: C + SDL 1.2, screens, bitmap-font renderer, OTA updater. Shows up under Apps. |
 | `msgd/` | The background helper (C): keeps the connection to the server, shows pop-ups and banners, vibrates, watches the L+R chord, and runs file transfers while the app is closed. The app talks to it over a local socket. |
-| `tools/` | `release.py` (builds and signs releases), a LAN-only web test page. |
-| `mockups/` | The screen designs the app was built from. |
 
-The chat server is a separate piece and is not part of this repository. The app and helper find it through a small text file, `App/Miychat/server`, that is added when a release is built (it is not in the source): `host=` and `path=` for the chat connection and `ota=` for the update address. See `tools/release.py` (it reads `tools/server.local`).
+The chat server is a separate piece and is not part of this repository. The app and helper find it through a small text file, `App/Miychat/server`, that is added when a release is built (it is not in the source): `host=` and `path=` for the chat connection and `ota=` for the update address.  The release script that writes it is not part of this repository.
 
 ## Install on a Miyoo Mini
 
-1. Get a release zip (`tools/release.py build` makes one) and unzip it into the **root of the SD card**, merging folders. It adds `App/Miychat`, `.miychat/msgd` and `.tmp_update/startup/msgd.sh`.
+1. Get a release zip (the release script, not included here, makes one) and unzip it into the **root of the SD card**, merging folders. It adds `App/Miychat`, `.miychat/msgd` and `.tmp_update/startup/msgd.sh`.
 2. Reboot with WiFi on, open **Apps > Miychat**, and log in or sign up.
 
 Controls: D-pad move, **A** select, **B** back, **L / R** switch friend in a chat, **Menu** exit. Full instructions are in `miychat/dist-files/README.txt`.
@@ -90,7 +88,7 @@ cd ../miychat && make
 python3 -m unittest discover -s tests
 ```
 
-`tools/release.py build` assembles a release (zip and signed OTA manifest); signing needs your own key, created with `release.py keygen`.
+Releases (zip and signed OTA manifest) are assembled by a release script that is not part of this repository; signing needs your own key.
 
 ## Fonts
 
