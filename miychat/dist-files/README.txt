@@ -29,9 +29,15 @@ SETTINGS (Y on the friends list)
 
 FRIEND ACTIVITY
   The friends list shows who is online and which game they are playing (name, system, how long). Press Right on a
-  friend for their profile: what they play now and their last games. Y sorts the list (online / playing / unread / A-Z).
+  friend (online or offline) for their profile: their status and About, what they play now, and their recent games and apps,
+  each listed once with when it was last played (from when it was closed), the total time played and the last two weeks.
+  Time is counted from the day the server started recording (10 Dec 2026). Y sorts the list (online / playing / unread / A-Z).
+  Your own profile (Friends > My profile) has Status and About: pick one to see the current text, then Edit.
   Settings > Who sees my games chooses what your friends see: Everything, Game only, Online only or Invisible.
   The game name comes from RetroArch (the helper asks it every 10 seconds while a game is running).
+
+LEAVING
+  B or Menu on the friends screen asks "Leave Miychat?": Stay (default) or Exit. Pop-ups keep working after you exit.
 
 POP-UPS
   A message shows as a small "NEW MESSAGE" card at the top of the screen, over games, the OnionOS menu and other apps,
@@ -58,6 +64,12 @@ SENDING FILES
   Files go straight from Miyoo to Miyoo with no size limit. If a direct connection is not possible you
   are asked before the Miychat server is used instead (up to 128 MB).
   Only the SD card is used: the App, miyoo, RetroArch and Emu folders and hidden folders are never offered.
+
+CAN'T CONNECT?
+  Sign-in and sign-up say why in red: no internet / can't find the server (check WiFi), can't connect, certificate
+  dates (the Miyoo's clock is wrong: set the date in OnionOS), or the server refused. The same reason, with the Miyoo's
+  date, is written to .miychat/msgd.log on a line starting "why:" - send the last lines of that file if you need help.
+  Restart the Miyoo after installing or updating so the background helper starts.
 
 UPDATES
   Settings > Check for updates downloads and installs new versions over WiFi (the app
