@@ -54,14 +54,17 @@ void ui_title(SDL_Surface *s, const char *left, const char *right) {
     if (right && right[0]) text_draw(s, F.s16, SCR_W - 12 - text_width(F.s16, right), (TITLE_H - 4 - font_height(F.s16)) / 2, right, 0xbfe6ff);
 }
 
-/* battery level (device file, re-read every 30 s; test override MIYCHAT_BATTERY_DIR). -1 = no battery reported */
+/* battery: OnionOS's batmon writes the level to /tmp/percBat (the Miyoo has no power_supply); /sys/class/power_supply is the fallback.
+ * Test override: MIYCHAT_BATTERY_DIR holding percBat (and optionally status). -1 = nothing reported. Re-read every 30 s. */
 static int battery_read(int *charging) {
     static int pct = -2, chg = 0; static Uint32 at = 0;
     if (pct != -2 && SDL_GetTicks() - at < 30000) { *charging = chg; return pct; }
     at = SDL_GetTicks(); pct = -1; chg = 0;
-    const char *d[] = { getenv("MIYCHAT_BATTERY_DIR"), "/sys/class/power_supply/battery", "/sys/class/power_supply/BAT0" };
-    for (int i = 0; i < 3; i++) if (d[i]) {
-        char p[300], b[40]; snprintf(p, sizeof p, "%s/capacity", d[i]); FILE *f = fopen(p, "r"); if (!f) continue;
+    const char *ov = getenv("MIYCHAT_BATTERY_DIR"); char p[300], b[40];
+    const char *d[] = { ov, "/tmp", "/sys/class/power_supply/battery", "/sys/class/power_supply/BAT0" };
+    for (int i = 0; i < 4; i++) if (d[i]) {
+        if (ov && i > 0) break;                                    /* tests look only where told */
+        snprintf(p, sizeof p, "%s/%s", d[i], i < 2 ? "percBat" : "capacity"); FILE *f = fopen(p, "r"); if (!f) continue;
         int v = -1; if (fscanf(f, "%d", &v) != 1) v = -1; fclose(f); if (v < 0 || v > 100) continue;
         pct = v; snprintf(p, sizeof p, "%s/status", d[i]); f = fopen(p, "r");
         if (f) { if (fgets(b, sizeof b, f)) chg = !strncmp(b, "Charging", 8) || !strncmp(b, "Full", 4); fclose(f); }
@@ -69,20 +72,42 @@ static int battery_read(int *charging) {
     }
     *charging = chg; return pct;
 }
-/* title bar with the battery icon + percentage at the LEFT of the right-hand text */
+/* WiFi bars 0..4 from /proc/net/wireless (signal level, dBm); -1 = no wireless interface. Test override: MIYCHAT_WIRELESS (file in the same format). Re-read every 10 s. */
+static int wifi_read(void) {
+    static int bars = -2; static Uint32 at = 0;
+    if (bars != -2 && SDL_GetTicks() - at < 10000) return bars;
+    at = SDL_GetTicks(); bars = -1;
+    const char *path = getenv("MIYCHAT_WIRELESS"); FILE *f = fopen(path ? path : "/proc/net/wireless", "r"); if (!f) return bars;
+    char line[200];
+    while (fgets(line, sizeof line, f)) {
+        char *c = strstr(line, "wlan0:"); if (!c) continue;
+        double q = 0, lv = 0; int st = 0; if (sscanf(c + 6, "%x %lf %lf", &st, &q, &lv) < 3) break;
+        bars = q <= 0 || lv >= 0 || lv <= -100 ? 0 : lv >= -55 ? 4 : lv >= -65 ? 3 : lv >= -75 ? 2 : lv >= -85 ? 1 : 0;
+        break;
+    }
+    fclose(f); return bars;
+}
+/* title bar with WiFi bars + battery icon and % at the LEFT of the right-hand text */
 void ui_title_bat(SDL_Surface *s, const char *left, const char *right) {
     ui_title(s, left, right);
-    int chg, pct = battery_read(&chg); if (pct < 0) return;
-    char t[16]; snprintf(t, sizeof t, "%d%%", pct);
-    int rw = right && right[0] ? text_width(F.s16, right) + 22 : 0, th = font_height(F.s16);
-    int x = SCR_W - 12 - rw - text_width(F.s16, t), cy = (TITLE_H - 4) / 2;
-    text_draw(s, F.s16, x, cy - th / 2, t, pct <= 20 && !chg ? 0xffd0cc : C_WHITE);
-    int bx = x - 14 - 40;                                   /* cell 40 wide incl. border, nub 4 */
-    gfx_rect(s, bx, cy - 11, 38, 22, C_WHITE); gfx_rect(s, bx + 3, cy - 8, 32, 16, C_INK); gfx_rect(s, bx + 38, cy - 5, 4, 10, C_WHITE);
-    int fw = 28 * pct / 100; if (pct > 0 && fw < 4) fw = 4;
-    uint32_t col = chg ? 0x58e03a : pct <= 20 ? 0xff5a4d : 0x58e03a;
-    for (int px = 0; px < fw; px += 7) gfx_rect(s, bx + 5 + px, cy - 6, (px + 5 < fw ? 5 : fw - px), 12, col);
-    if (chg) { gfx_rect(s, bx + 17, cy - 8, 4, 8, C_WHITE); gfx_rect(s, bx + 15, cy - 1, 6, 3, C_WHITE); gfx_rect(s, bx + 17, cy + 1, 4, 7, C_WHITE); }
+    int chg, pct = battery_read(&chg), bars = wifi_read(); if (pct < 0 && bars < 0) return;
+    int rw = right && right[0] ? text_width(F.s16, right) + 22 : 0, th = font_height(F.s16), cy = (TITLE_H - 4) / 2;
+    int x = SCR_W - 12 - rw;                                       /* everything below grows to the left of this edge */
+    if (pct >= 0) {
+        char t[16]; snprintf(t, sizeof t, "%d%%", pct);
+        x -= text_width(F.s16, t); text_draw(s, F.s16, x, cy - th / 2, t, pct <= 20 && !chg ? 0xffd0cc : C_WHITE);
+        int bx = x - 14 - 40;                                       /* cell 40 wide incl. border, nub 4 */
+        gfx_rect(s, bx, cy - 11, 38, 22, C_WHITE); gfx_rect(s, bx + 3, cy - 8, 32, 16, C_INK); gfx_rect(s, bx + 38, cy - 5, 4, 10, C_WHITE);
+        int fw = 28 * pct / 100; if (pct > 0 && fw < 4) fw = 4;
+        uint32_t col = chg ? 0x58e03a : pct <= 20 ? 0xff5a4d : 0x58e03a;
+        for (int px = 0; px < fw; px += 7) gfx_rect(s, bx + 5 + px, cy - 6, (px + 5 < fw ? 5 : fw - px), 12, col);
+        if (chg) { gfx_rect(s, bx + 17, cy - 8, 4, 8, C_WHITE); gfx_rect(s, bx + 15, cy - 1, 6, 3, C_WHITE); gfx_rect(s, bx + 17, cy + 1, 4, 7, C_WHITE); }
+        x = bx;
+    }
+    if (bars >= 0) {
+        static const int H[4] = { 5, 9, 13, 18 }; int wx = x - 14 - 26;
+        for (int k = 0; k < 4; k++) gfx_rect(s, wx + k * 7, cy + 9 - H[k], 5, H[k], k < bars ? (bars == 1 ? 0xff5a4d : C_WHITE) : 0x0b3a6b);
+    }
 }
 
 void ui_hints(SDL_Surface *s, const char *spec) {
@@ -111,12 +136,12 @@ void ui_actionbar(SDL_Surface *s, const char *const *labels, const char *const *
         gfx_box(s, x, BAR_Y, w, BAR_H, 3, C_INK, on ? C_GREEN : dim ? 0x78a0b8 : C_BLUE, 3);
         char full[48], shrt[48]; snprintf(full, sizeof full, "%s", labels[i] + dim); shrt[0] = 0;
         char *bar = strchr(full, '|'); if (bar) { *bar = 0; snprintf(shrt, sizeof shrt, "%s", bar + 1); }
-        int tagw = tags && tags[i] ? text_width(F.s16b, tags[i]) + 14 + 6 : 0, room = w - 16 - tagw;
+        int tagw = 0, room = w - 16;                                                                     /* the tag hangs on the corner: the label keeps the whole button */
         const char *t = full; if (text_width(F.s20b, t) > room && shrt[0]) t = shrt;
         char fit[48]; ui_fit(F.s20b, t, room, fit, sizeof fit);
         int tw = text_width(F.s20b, fit), tx = x + (w - tw - tagw) / 2, ty = BAR_Y + (BAR_H - font_height(F.s20b)) / 2;
         if (on) text_draw(s, F.s20b, tx, ty, fit, C_INK); else if (dim) text_draw(s, F.s20b, tx, ty, fit, 0xdce8f0); else text_draw_shadow(s, F.s20b, tx, ty, fit, C_WHITE, C_INK);
-        if (tagw) ui_badge(s, tx + tw + tagw, BAR_Y + (BAR_H - 24) / 2, tags[i]);
+        if (tags && tags[i]) ui_badge(s, x + w - 4, BAR_Y - 14, tags[i]);
     }
 }
 

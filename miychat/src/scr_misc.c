@@ -86,7 +86,14 @@ typedef struct { const char *label, *key; int def; } Tog;
 static const Tog TOGS[] = { { "Receive messages", "receive", 1 }, { "Pop-ups over games", "popups", 1 }, { "Reply from games", "reply", 1 }, { "Vibration", "vibe", 1 }, { "Do not disturb", "dnd", 0 }, { "Unread icon on menu", "icon", 1 }, { "Message sound", "sound", 1 }, { "Friend online alerts", "online_alerts", 0 } };
 #define NT ((int)(sizeof TOGS / sizeof *TOGS))
 static int g_ssel = 0;      /* 0..NT-1 toggles, NT activity, NT+1 font, NT+2 email, NT+3 updates, NT+4 log out */
-static void s_email(const char *t, int ok, void *ud) { (void)ud; if (!ok) return; char e[200], line[300]; j_escape(e, sizeof e, t); snprintf(line, sizeof line, "{\"t\":\"set_email\",\"email\":\"%s\"}", e); ipc_send(line); }
+static int g_email_wait = 0; static long long g_email_seen = 0; static Uint32 g_note_until = 0; static char g_note[60];       /* settings: show the answer to an email request in the title bar */
+static void s_email(const char *t, int ok, void *ud) { (void)ud; if (!ok) return; char e[200], line[300]; j_escape(e, sizeof e, t); snprintf(line, sizeof line, "{\"t\":\"set_email\",\"email\":\"%s\"}", e); g_email_seen = M.err_seq; g_email_wait = 1; g_note[0] = 0; ipc_send(line); }
+void settings_email_verified(void) { snprintf(g_note, sizeof g_note, "email verified"); g_note_until = SDL_GetTicks() + 4000; }
+static void s_event(const J *ev) {
+    const char *t = j_str(ev, "t", "");
+    if (!strcmp(t, "email_code_sent")) verify_open();
+    else if (!strcmp(t, "email_set") && M.has_email) { settings_email_verified(); app_dirty(); }
+}
 static void s_ra(const char *t, int ok, void *ud) { (void)ud; if (!ok) return; char e[80], line[140]; j_escape(e, sizeof e, t); snprintf(line, sizeof line, "{\"t\":\"set_ra\",\"user\":\"%s\"}", e); ipc_send(line); }
 static void s_toggle(int i) {
     int v = !cfg_get_int(TOGS[i].key, TOGS[i].def); cfg_set_val(TOGS[i].key, v ? "1" : "0");
@@ -163,7 +170,7 @@ static void s_key(int b) {
         if (g_ssel < NT) s_toggle(g_ssel);
         else if (g_ssel == NT) { if (b == B_A) app_push(&scr_activity, NULL); }
         else if (g_ssel == NT + 1) { int n = ui_font_count(); if (n) ui_set_font((ui_font_current() + (b == B_LEFT ? n - 1 : 1)) % n); }
-        else if (g_ssel == NT + 2) { if (b == B_A) { KbdArg a = { "Recovery email (empty removes it)", "Save", "", 90, 0, s_email, NULL }; kbd_open(&a); } }
+        else if (g_ssel == NT + 2) { if (b == B_A) { KbdArg a = { "Recovery email (we email you a code)", "Send code", "", 90, 0, s_email, NULL }; snprintf(a.text, sizeof a.text, "%s", M.pending_email); kbd_open(&a); } }
         else if (g_ssel == NT + 3) { if (b == B_A) app_push(&scr_update, NULL); }
         else if (g_ssel == NT + 4) { if (b == B_A) { KbdArg a = { "RetroAchievements name (empty unlinks)", "Link", "", 32, 0, s_ra, NULL }; snprintf(a.text, sizeof a.text, "%s", M.ra_user); kbd_open(&a); } }
         else if (b == B_A) app_push(&scr_logout, NULL);
@@ -174,7 +181,8 @@ static void s_key(int b) {
     }
 }
 static void s_draw(SDL_Surface *s) {
-    ui_background(s); ui_title(s, "Settings", M.user);
+    ui_background(s);
+    { const char *r = M.user; if (g_note[0] && SDL_GetTicks() < g_note_until) r = g_note; else if (g_email_wait && M.err_seq != g_email_seen && M.err_msg[0]) r = M.err_msg; ui_title(s, "Settings", r); }
     const int TY = (44 - font_height(F.s20b)) / 2;
     int y = TITLE_H + 8, rowh = 44, total = NT + 6, vis = (SCR_H - HINTS_H - 30 - y - 6) / rowh, top = g_ssel >= vis ? g_ssel - vis + 1 : 0;
     ui_list_frame(s, 12, y, SCR_W - 24, vis * rowh + 6);
@@ -191,7 +199,7 @@ static void s_draw(SDL_Surface *s) {
             text_draw(s, F.s20b, 30, ry + TY, "Font", C_INK); const char *v = ui_font_label(ui_font_current());
             text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + TY, v, C_INK);
         } else if (i == NT + 2) {
-            text_draw(s, F.s20b, 30, ry + TY, "Recovery email", C_INK); char ef[100]; if (M.has_email && M.email[0]) ui_fit(F.s20b, M.email, SCR_W - 60 - text_width(F.s20b, "Recovery email") - 16, ef, sizeof ef); else snprintf(ef, sizeof ef, "%s", M.has_email ? "set" : "not set"); const char *v = ef;
+            text_draw(s, F.s20b, 30, ry + (M.pending_email[0] ? 2 : TY), "Recovery email", C_INK); if (M.pending_email[0]) { char pw[100], pf[100]; snprintf(pw, sizeof pw, "waiting for code: %s", M.pending_email); ui_fit(F.s16, pw, SCR_W - 60, pf, sizeof pf); text_draw(s, F.s16, 30, ry + 24, pf, M.has_email || sel ? C_INK : C_SUB); } char ef[100]; if (M.has_email && M.email[0]) ui_fit(F.s20b, M.email, SCR_W - 60 - text_width(F.s20b, "Recovery email") - 16, ef, sizeof ef); else snprintf(ef, sizeof ef, "%s", M.has_email ? "set" : "not set"); const char *v = ef;
             text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + TY, v, M.has_email ? 0x1f8a2c : C_RED);
         } else if (i == NT + 3) {
             text_draw(s, F.s20b, 30, ry + TY, "Check for updates", C_INK);
@@ -207,4 +215,4 @@ static void s_draw(SDL_Surface *s) {
     if (g_ssel == 2) { char fit[120]; ui_fit(F.s16, "Hardcore: the game restarts from power on", SCR_W - 24, fit, sizeof fit); text_draw_shadow(s, F.s16b, 12, y + vis * rowh + 10, fit, C_WHITE, C_INK); }
     ui_hints(s, g_ssel == NT + 1 ? "A|Next font;B|Back" : g_ssel == NT + 4 && M.ra_user[0] ? "A|Link;X|View mine;B|Back" : "A|Change;B|Back");
 }
-const Screen scr_settings = { "settings", NULL, s_draw, s_key, NULL };
+const Screen scr_settings = { "settings", NULL, s_draw, s_key, s_event };

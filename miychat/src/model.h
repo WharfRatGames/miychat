@@ -24,6 +24,7 @@ typedef struct {
     char incoming[MAX_REQ][20]; int ni;
     char outgoing[MAX_REQ][20]; int no;
     char err_code[32], err_msg[100]; long long err_seq;   /* last server error; err_seq bumps on each new one */
+    char pending_email[100];                        /* a new address whose emailed code has not been entered yet */
     char email[100];                                /* that email address (only ever sent to the account owner) */
     char my_status[44], my_bio[170]; Played my_recent[5]; int my_nrecent;   /* my own profile texts and recent activity */
     char ra_user[40];                               /* my linked RetroAchievements name, "" if none */

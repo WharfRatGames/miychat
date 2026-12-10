@@ -517,12 +517,8 @@ static long long mono_ms(void);
 static pid_t g_banner = 0;
 static volatile sig_atomic_t g_bn_stop = 0;
 static void bn_term(int sig) { (void)sig; g_bn_stop = 1; }
-static int bn_inside(int x, int y, int inset) {                  /* inside the card's rounded rectangle, shrunk by inset */
-    int r = 12 - inset, w = BN_W - 2 * inset, h = BN_H - 2 * inset; x -= inset; y -= inset;
-    if (x < 0 || y < 0 || x >= w || y >= h) return 0;
-    int cx = x < r ? r - x - 1 : x >= w - r ? x - (w - r) : -1, cy = y < r ? r - y - 1 : y >= h - r ? y - (h - r) : -1;
-    if (cx < 0 || cy < 0) return 1;
-    return cx * cx + cy * cy <= r * r;
+static int bn_inside(int x, int y, int inset) {                  /* inside the card (square corners, like the app's screens), shrunk by inset */
+    return x >= inset && y >= inset && x < BN_W - inset && y < BN_H - inset;
 }
 static int bn_text_ex(unsigned int *img, int IMW, int IMH, const BGlyph *g, const unsigned char *pool, int asc, int x, int base, const char *t, unsigned int col, int maxx) {
     for (; *t; t++) {
@@ -543,6 +539,27 @@ static int bn_text(unsigned int *img, const BGlyph *g, const unsigned char *pool
 static int bn_width(const BGlyph *g, const char *t) { int w = 0; for (; *t; t++) { int c = (unsigned char)*t; if (c < 32 || c > 126) c = '?'; w += g[c - 32].adv; } return w; }
 static int g_bn_colon = 1;                               /* "name:" before the text; alerts like "Finkleroy is online" have none */
 static const char *g_bn_label = "NEW MESSAGE";           /* the small caption on the card: FILE OFFER for a friend sending a file */
+/* the card in the app's style (0xAARRGGBB): dark-blue pixel border, blue header strip with the label, light panel, green sender + dark text */
+static void bn_compose(unsigned int *img, unsigned char *inmask, const char *who, const char *msg, const char *hint) {
+    const unsigned int INK = 0xFF10223A, BLUE = 0xFF1B6FC8, PANEL = 0xFFF2FAFF, GREEN = 0xFF1F8A2C, WHITE = 0xFFFFFFFF, LBLUE = 0xFFBFE6FF;
+    for (int y = 0; y < BN_H; y++) for (int x = 0; x < BN_W; x++) {
+        int o = bn_inside(x, y, 0), i = bn_inside(x, y, 3);
+        inmask[y * BN_W + x] = (unsigned char)o;
+        img[y * BN_W + x] = !o ? 0 : !i || (y >= 23 && y < 26) ? INK : y < 23 ? BLUE : PANEL;
+    }
+    char head[80]; const char *cap = g_bn_label; snprintf(head, sizeof head, hint && hint[0] ? "%s  -  %s" : "%s", cap, hint ? hint : "");
+    bn_text(img, bf12_g, bf12_pool, BF12_ASC, 11, 19, head, INK, BN_W - 100); bn_text(img, bf12_g, bf12_pool, BF12_ASC, 10, 18, head, WHITE, BN_W - 100);   /* shadowed like the title bars */
+    int mw = bn_width(bf12_g, "MIYCHAT"); bn_text(img, bf12_g, bf12_pool, BF12_ASC, BN_W - 10 - mw, 18, "MIYCHAT", LBLUE, BN_W);
+    char lab[64]; snprintf(lab, sizeof lab, g_bn_colon ? "%.40s:" : "%.40s", who);
+    int x = bn_text(img, bf20_g, bf20_pool, BF20_ASC, 12, 53, lab, GREEN, BN_W - 12) + bn_width(bf20_g, " ");
+    char m[200]; snprintf(m, sizeof m, "%s", msg);
+    if (x + bn_width(bf20_g, m) > BN_W - 12) {                     /* too long: cut it and add ... */
+        size_t n = strlen(m); char t3[210];
+        while (n > 0) { n--; snprintf(t3, sizeof t3, "%.*s...", (int)n, m); if (x + bn_width(bf20_g, t3) <= BN_W - 12) break; }
+        snprintf(m, sizeof m, "%s", t3);
+    }
+    bn_text(img, bf20_g, bf20_pool, BF20_ASC, x, 53, m, INK, BN_W - 12);
+}
 static void banner_child(const char *who, const char *msg, const char *hint, int ms) {
     const char *dev = getenv("MIYCHAT_FB"); if (!dev) dev = "/dev/fb0";
     int fd = open(dev, O_RDWR); if (fd < 0) _exit(1);
@@ -556,23 +573,7 @@ static void banner_child(const char *who, const char *msg, const char *hint, int
     /* the card as the viewer sees it, then turned 180 degrees into the panel's layout (the panel is mounted upside down) */
     static unsigned int img[BN_W * BN_H], rot[BN_W * BN_H];
     static unsigned char inmask[BN_W * BN_H]; static int xs[BN_H], xe[BN_H];
-    for (int y = 0; y < BN_H; y++) for (int x = 0; x < BN_W; x++) {
-        int o = bn_inside(x, y, 0), i = bn_inside(x, y, 2);
-        inmask[y * BN_W + x] = (unsigned char)o; img[y * BN_W + x] = !o ? 0 : i ? 0xFF1E1E1E : 0xFFFF9628;      /* BGRA: dark grey card, orange border */
-    }
-    const unsigned int ORANGE = 0xFFFF9628, GREY = 0xFF969696, WHITE = 0xFFFFFFFF;
-    char head[80]; const char *cap = g_bn_label; snprintf(head, sizeof head, hint && hint[0] ? "%s  -  %s" : "%s", cap, hint ? hint : "");
-    bn_text(img, bf12_g, bf12_pool, BF12_ASC, 16, 24, head, GREY, BN_W - 100);
-    int mw = bn_width(bf12_g, "MIYCHAT"); bn_text(img, bf12_g, bf12_pool, BF12_ASC, BN_W - 16 - mw, 24, "MIYCHAT", ORANGE, BN_W);
-    char lab[64]; snprintf(lab, sizeof lab, g_bn_colon ? "%.40s:" : "%.40s", who);
-    int x = bn_text(img, bf20_g, bf20_pool, BF20_ASC, 16, 56, lab, ORANGE, BN_W - 16) + bn_width(bf20_g, " ");
-    char m[200]; snprintf(m, sizeof m, "%s", msg);
-    if (x + bn_width(bf20_g, m) > BN_W - 16) {                     /* too long: cut it and add ... */
-        size_t n = strlen(m); char t3[210];
-        while (n > 0) { n--; snprintf(t3, sizeof t3, "%.*s...", (int)n, m); if (x + bn_width(bf20_g, t3) <= BN_W - 16) break; }
-        snprintf(m, sizeof m, "%s", t3);
-    }
-    bn_text(img, bf20_g, bf20_pool, BF20_ASC, x, 56, m, WHITE, BN_W - 16);
+    bn_compose(img, inmask, who, msg, hint);
     for (int y = 0; y < BN_H; y++) for (int xx = 0; xx < BN_W; xx++) { rot[(BN_H - 1 - y) * BN_W + (BN_W - 1 - xx)] = img[y * BN_W + xx]; }
     for (int y = 0; y < BN_H; y++) { xs[y] = BN_W; xe[y] = 0; for (int xx = 0; xx < BN_W; xx++) if (inmask[(BN_H - 1 - y) * BN_W + (BN_W - 1 - xx)]) { if (xx < xs[y]) xs[y] = xx; xe[y] = xx + 1; } }
     int row0 = H - BN_Y - BN_H, col0 = W - BN_X - BN_W;
@@ -811,6 +812,7 @@ static void notify(const Cfg *cfg, const char *from, const char *text) { notify_
 static void notify_as(const Cfg *cfg, const char *label, const char *from, const char *text) {
     if (apps_n() > 0) return;                                  /* the app is open: no pop-up or buzz */
     if (cfg->dnd || in_quiet_hours(cfg)) return;
+    if (!strcmp(label, "NEW MESSAGE")) chime(cfg, "message");        /* first of all: starting the player is the slow part, so nothing may delay it */
     if (cfg->popups) {                                         /* the same banner on every screen, RetroArch included */
         int ra = retroarch_running(cfg);
         char w[48], t[160]; ra_text(w, sizeof w, from, ""); w[strcspn(w, ":")] = 0; ra_text(t, sizeof t, "", text);
@@ -819,7 +821,6 @@ static void notify_as(const Cfg *cfg, const char *label, const char *from, const
         g_bn_label = "NEW MESSAGE";
         if (ra) reply_arm(cfg, from);
     }
-    if (!strcmp(label, "NEW MESSAGE")) chime(cfg, "message");        /* right after the card appears, before the (slow) vibration */
     if (cfg->vibe) vibrate(cfg);
 }
 
@@ -949,7 +950,7 @@ static void anon_exchange(App *a, const char *line) {
     free(pl); conn_close(&c);
 }
 
-static const char *const FORWARD[] = { "set_email", "set_profile", "send", "history", "friend_req", "friend_ok", "friend_rm", "block", "read", "presence_set", "roster", "set_ra", "ra_get", "ra_badge", NULL };
+static const char *const FORWARD[] = { "set_email", "confirm_email", "set_profile", "send", "history", "friend_req", "friend_ok", "friend_rm", "block", "read", "presence_set", "roster", "set_ra", "ra_get", "ra_badge", NULL };
 
 static void handle_app_line(App *a, char *line) {
     if (line[0] != '{') return;
@@ -1387,6 +1388,10 @@ int main(int argc, char **argv) {
         for (int i = 0; i < 100 && !ra_alive(&c); i++) usleep(200000);
         sleep(1); ra_send(&c, argv[2]); return 0;
     }
+    if (argc >= 4 && !strcmp(argv[1], "bannerppm")) {              /* bannerppm FILE.ppm who msg [hint]: the card as a picture (design check) */
+        static unsigned int img[BN_W * BN_H]; static unsigned char mk[BN_W * BN_H]; bn_compose(img, mk, argv[3], argc > 4 ? argv[4] : "", argc > 5 ? argv[5] : "");
+        FILE *f = fopen(argv[2], "wb"); if (!f) return 1; fprintf(f, "P6\n%d %d\n255\n", BN_W, BN_H);
+        for (int i = 0; i < BN_W * BN_H; i++) { unsigned c = img[i]; fputc((c >> 16) & 255, f); fputc((c >> 8) & 255, f); fputc(c & 255, f); } fclose(f); return 0; }
     if (argc >= 3 && !strcmp(argv[1], "bannertest")) { Cfg c; cfg_load(&c); banner_child(argv[2], argc > 3 ? argv[3] : "", argc > 5 ? argv[5] : "", argc > 4 ? atoi(argv[4]) : 4000); return 0; }
     if (argc >= 3 && !strcmp(argv[1], "popuptest")) { Cfg c; cfg_load(&c); c.force_ra = 1; char t[160]; ra_text(t, sizeof t, "test", argv[2]); popup_retroarch(&c, t); return 0; }
     mkdir(g_dir, 0700);

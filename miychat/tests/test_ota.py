@@ -147,19 +147,38 @@ class TestOta(OtaCase):
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
 
 
+class TestEmailVerifyScreens(unittest.TestCase):
+    """Settings -> Recovery email: the code screen opens when the server says a code was sent, shows wrong-code errors, and closes when the email is verified."""
+    def test_flow(self):
+        downs = "key down\n" * 10
+        script = ("demo\n" + "key down\n" * 5 + "key right\nkey a\nexpect screen settings\n" + downs +
+                  'event {"t":"email_code_sent","email":"a@example.com","minutes":15}\nexpect screen verify\nshot v1\n'
+                  'event {"t":"error","code":"bad_code","msg":"That code didn\'t work (4 tries left)"}\nshot v2\n'
+                  'event {"t":"email_set","has_email":true,"email":"a@example.com","pending_email":""}\nexpect screen settings\nshot s1\n'
+                  'event {"t":"email_set","has_email":true,"email":"a@example.com","pending_email":"b@example.com"}\nshot s2\n')
+        with tempfile.TemporaryDirectory() as t:
+            env = dict(os.environ, SDL_VIDEODRIVER="dummy", MC_ASSETS=os.path.dirname(APP), MIYCHAT_ROOT=t)
+            open(t + "/s.txt", "w").write(script)
+            r = subprocess.run([APP, "--script", t + "/s.txt", "--out", t], env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            h = lambda n: hashlib.md5(open("%s/%s.bmp" % (t, n), "rb").read()).hexdigest()
+            self.assertEqual(len({h("v1"), h("v2"), h("s1"), h("s2")}), 4)
+
+
 if __name__ == "__main__":
     unittest.main()
 
 
 class TestBattery(unittest.TestCase):
     """Friends title bar shows the battery % (device file) left of the online text; nothing when there is no battery."""
-    def shot(self, bat):
+    def shot(self, bat, wl=None):
         import hashlib
         with tempfile.TemporaryDirectory() as t:
             env = dict(os.environ, SDL_VIDEODRIVER="dummy", MC_ASSETS=os.path.join(os.path.dirname(APP)), MIYCHAT_ROOT=t,
-                       MIYCHAT_BATTERY_DIR=os.path.join(t, "none"))
+                       MIYCHAT_BATTERY_DIR=os.path.join(t, "none"), MIYCHAT_WIRELESS=os.path.join(t, "nowl"))
+            if wl is not None: open(t + "/wl", "w").write("Inter-| sta\n face | tus\n wlan0: 0000   88.  %s.  -256.  0 0 0 0 0 0\n" % wl); env["MIYCHAT_WIRELESS"] = t + "/wl"
             if bat:
-                os.mkdir(t + "/b"); open(t + "/b/capacity", "w").write("%d\n" % bat[0]); open(t + "/b/status", "w").write(bat[1] + "\n"); env["MIYCHAT_BATTERY_DIR"] = t + "/b"
+                os.mkdir(t + "/b"); open(t + "/b/percBat", "w").write("%d\n" % bat[0]); open(t + "/b/status", "w").write(bat[1] + "\n"); env["MIYCHAT_BATTERY_DIR"] = t + "/b"
             open(t + "/s.txt", "w").write("demo\nshot f\n")
             r = subprocess.run([APP, "--script", t + "/s.txt", "--out", t], env=env, capture_output=True, text=True, timeout=60)
             self.assertEqual(r.returncode, 0, r.stderr)
@@ -167,3 +186,7 @@ class TestBattery(unittest.TestCase):
     def test_battery_icon_drawn_only_when_reported(self):
         none = self.shot(None); a = self.shot((87, "Discharging")); b = self.shot((15, "Discharging")); c = self.shot((87, "Charging"))
         self.assertEqual(len({none, a, b, c}), 4)
+
+    def test_wifi_bars_follow_signal_and_hide_without_interface(self):
+        none = self.shot(None); shots = [self.shot(None, w) for w in ("-50", "-60", "-70", "-80", "-95")]
+        self.assertEqual(len(set(shots + [none])), 6)          # 4,3,2,1 bars, no signal, and no wireless at all all look different
