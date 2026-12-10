@@ -170,6 +170,11 @@ static void draw(SDL_Surface *s) {
 static void event(const J *ev) { (void)ev; clamp(); }
 const Screen scr_friends = { "friends", enter, draw, key, event };
 
+/* played time: "<1m", "35m", "14h 20m" */
+static void fmt_play(long long secs, char out[16]) {
+    if (secs < 60) { snprintf(out, 16, "<1m"); return; }
+    long long m = secs / 60; if (m < 60) snprintf(out, 16, "%lldm", m); else snprintf(out, 16, "%lldh %02lldm", m / 60, m % 60);
+}
 /* ---------- a friend's profile: status, about, what they play now and lately, buttons ---------- */
 static char g_pu[20] = ""; static int g_psel = 0;
 static int p_self(void) { return !strcmp(g_pu, M.user); }
@@ -277,7 +282,7 @@ static void p_draw(SDL_Surface *s) {
         if (f->system[0]) text_draw(s, F.s16, x + w - 14 - text_width(F.s16, sys_long(f->system)), y + 33, sys_long(f->system), C_SUB);
         y += 70;
     }
-    int rh = font_height(F.s20) + 4, nr = nrec > 5 ? 5 : nrec, rmin = 34 + (nr < 2 ? (nr ? nr : 1) : 2) * rh;   /* recent activity keeps room for 2 rows */
+    int rh = font_height(F.s20) + font_height(F.s16) + 3, nr = nrec > 5 ? 5 : nrec, rmin = 34 + (nr < 2 ? (nr ? nr : 1) : 2) * rh;   /* recent activity keeps room for 2 rows */
     if (bio[0]) {                                                                                 /* about: as many lines (1-3) as fit */
         int lh = font_height(F.s16) + 2, maxl = (bottom - y - rmin - 8 - 26) / lh; if (maxl > 3) maxl = 3; if (maxl < 1) maxl = 1;
         char ln[3][100]; int nl = p_wrap(F.s16, bio, w - 28, ln, maxl), h = 26 + nl * lh + 6;
@@ -290,12 +295,14 @@ static void p_draw(SDL_Surface *s) {
     gfx_box(s, x, y, w, 34 + (n ? n : 1) * rh, 3, C_INK, C_PANEL, 3); text_draw(s, F.s16, x + 14, y + 6, "RECENT ACTIVITY", C_SUB);
     if (!nrec) text_draw(s, F.s20, x + 14, y + 32, "Nothing shared yet.", C_SUB);
     for (int i = 0; i < n; i++) {
-        int ry = y + 30 + i * rh; char ago[24]; fmt_ago_short(rec[i].ts, ago);
+        int ry = y + 30 + i * rh; char ago[40];
+        if (rec[i].now) snprintf(ago, sizeof ago, "playing now"); else { char a2[24]; fmt_ago_short(rec[i].ts, a2); snprintf(ago, sizeof ago, "last played %s", a2); }
         int tg = rec[i].system[0] ? text_width(F.s16, rec[i].system) + 14 : 0, agew = text_width(F.s16, ago);
         ui_fit(F.s20, rec[i].game, w - 28 - agew - tg - 24, fit, sizeof fit);
         text_draw(s, F.s20, x + 14, ry, fit, C_INK);
         if (tg) { int tx = x + w - 14 - agew - 14 - tg; gfx_box(s, tx, ry + 1, tg, font_height(F.s20) - 3, 2, C_INK, 0xbfe6ff, 0); text_draw(s, F.s16, tx + 7, ry + (font_height(F.s20) - font_height(F.s16)) / 2 - 1, rec[i].system, C_INK); }
-        text_draw(s, F.s16, x + w - 14 - agew, ry + (font_height(F.s20) - font_height(F.s16)) / 2, ago, C_SUB);
+        text_draw(s, F.s16, x + w - 14 - agew, ry + (font_height(F.s20) - font_height(F.s16)) / 2, ago, rec[i].now ? 0x1e8c32 : C_SUB);
+        if (rec[i].total >= 0) { char t1[16], t2[16], l[80]; fmt_play(rec[i].total, t1); fmt_play(rec[i].d14 < 0 ? 0 : rec[i].d14, t2); snprintf(l, sizeof l, "Total %s    2 weeks %s", t1, t2); text_draw(s, F.s16, x + 14, ry + font_height(F.s20) - 1, l, C_SUB); }
     }
     static const char *const mine[3] = { "Status", "About", "RA" };
     const char *lab[4] = { "Chat", "Quick reply|Quick", "Send file|File", f && f->ra ? "RA" : "~no RA" };

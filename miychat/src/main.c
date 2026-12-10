@@ -52,6 +52,10 @@ static void demo(void) {   /* the same fake data as the approved mockups, for sc
     snprintf(M.f[0].status, 44, "grinding Zelda tonight"); snprintf(M.f[0].bio, 170, "Retro collector from Ohio. Hardcore RA runs, Metroid fan, always up for a rematch."); M.f[0].ra = 1;
     snprintf(M.f[0].recent[3].game, 64, "Mixtape"); snprintf(M.f[0].recent[3].system, 16, "APP"); M.f[0].recent[3].ts = now - 4 * 86400; M.f[0].nrecent = 4;
     snprintf(M.f[1].status, 44, "grinding Zelda"); snprintf(M.f[2].status, 44, "brb dinner");
+    { static const long long tot[5] = { 51600, 4200, 24000, 32700, 2100 }, w2[5] = { 11100, 4200, 8100, 3000, 2100 };         /* demo play time */
+      for (int k = 0; k < 5; k++) { M.f[0].recent[k].total = tot[k]; M.f[0].recent[k].d14 = w2[k]; }
+      for (int fi = 1; fi < M.nf; fi++) for (int k = 0; k < M.f[fi].nrecent; k++) { M.f[fi].recent[k].total = tot[k]; M.f[fi].recent[k].d14 = w2[k]; }
+      M.f[0].recent[0].now = 0; }
     snprintf(M.my_status, 44, "building Miychat"); snprintf(M.my_bio, 170, "Miyoo tinkerer."); snprintf(M.my_recent[0].game, 64, "Super Metroid"); snprintf(M.my_recent[0].system, 16, "SNES"); M.my_recent[0].ts = now - 3600; M.my_nrecent = 1;
     snprintf(M.incoming[M.ni++], 20, "zoomer99"); snprintf(M.incoming[M.ni++], 20, "noobslayer");
     Conv *c = model_conv("Finkleroy"); c->loaded = 1;

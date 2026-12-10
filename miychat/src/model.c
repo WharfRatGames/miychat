@@ -40,7 +40,7 @@ static void read_activity(Friend *f, const J *c) {      /* what the friend is pl
     f->idle = j_bool(c, "idle", 0); f->idle_since = j_int(c, "idle_since", 0);
     f->nrecent = 0; const J *r = j_get(c, "recent");
     for (const J *x = r ? r->child : NULL; x && f->nrecent < 5; x = x->next) {
-        Played *p = &f->recent[f->nrecent++]; snprintf(p->game, sizeof p->game, "%s", j_str(x, "game", "")); snprintf(p->system, sizeof p->system, "%s", j_str(x, "system", "")); p->ts = j_int(x, "ts", 0);
+        Played *p = &f->recent[f->nrecent++]; snprintf(p->game, sizeof p->game, "%s", j_str(x, "game", "")); snprintf(p->system, sizeof p->system, "%s", j_str(x, "system", "")); p->ts = j_int(x, "ts", 0); p->total = j_int(x, "total", -1); p->d14 = j_int(x, "d14", -1); p->now = j_bool(x, "now", 0);
     }
 }
 
@@ -50,7 +50,7 @@ static void read_own_profile(const J *ev) {                 /* hello / friends /
     const J *r = j_get(ev, "my_recent"); if (!r) return;
     M.my_nrecent = 0;
     for (const J *x = r->child; x && M.my_nrecent < 5; x = x->next) {
-        Played *p = &M.my_recent[M.my_nrecent++]; snprintf(p->game, sizeof p->game, "%s", j_str(x, "game", "")); snprintf(p->system, sizeof p->system, "%s", j_str(x, "system", "")); p->ts = j_int(x, "ts", 0);
+        Played *p = &M.my_recent[M.my_nrecent++]; snprintf(p->game, sizeof p->game, "%s", j_str(x, "game", "")); snprintf(p->system, sizeof p->system, "%s", j_str(x, "system", "")); p->ts = j_int(x, "ts", 0); p->total = j_int(x, "total", -1); p->d14 = j_int(x, "d14", -1); p->now = j_bool(x, "now", 0);
     }
 }
 
