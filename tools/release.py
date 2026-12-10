@@ -81,6 +81,7 @@ def publish():
     sh("rsync", "-t", "--chmod=F644", os.path.join(rel, "ota", "manifest.json"), "%s:%s/ota/manifest.json.new" % (PI, PIDIR))
     sh("rsync", "-t", "--chmod=F644", os.path.join(rel, "ota", "manifest.sig"), "%s:%s/ota/manifest.sig.new" % (PI, PIDIR))
     sh("ssh", PI, "cd %s/ota && mv -f manifest.sig.new manifest.sig && mv -f manifest.json.new manifest.json" % PIDIR)
+    sh("ssh", PI, "cd %s && ls -1 miychat-*.zip | sort | head -n -5 | xargs -r rm -f" % PIDIR)   # the builds page keeps the 5 newest installs
     print("published", ver)
 
 if __name__ == "__main__":
