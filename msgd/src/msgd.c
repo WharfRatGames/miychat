@@ -63,7 +63,7 @@ typedef struct {
     int port, tls, popups, vibe, dnd, quiet_start, quiet_end;   /* minutes since midnight, -1 = off */
     int vibe_gpio, vibe_active_low, ra_port, force_ra, reply, reply_window, p2p, p2p_timeout, resume_slot;
     char app_cmd[200], app_cmd_file[100], quick_flag[100], ra_cfg[160];
-    int icon, icon_x, icon_y, online_alerts, alert_gap, sound;                           /* the unread-message icon on the OnionOS menu */
+    int icon, icon_x, icon_y, online_alerts, alert_gap, sound, idle_secs;                           /* the unread-message icon on the OnionOS menu */
     char ra_host[64], activity[16];     /* what friends may see: everything / game / online / invisible */
 } Cfg;
 
@@ -76,7 +76,7 @@ static int parse_hhmm(const char *v) {
 
 static void cfg_load(Cfg *c) {
     memset(c, 0, sizeof *c);
-    c->host[0] = 0; strcpy(c->path, "/miychat/ws"); strcpy(c->ra_host, "127.0.0.1"); strcpy(c->activity, "everything"); c->alert_gap = 60; c->sound = 1; c->icon = 1; c->icon_x = 420; c->icon_y = 8;
+    c->host[0] = 0; strcpy(c->path, "/miychat/ws"); strcpy(c->ra_host, "127.0.0.1"); strcpy(c->activity, "everything"); c->alert_gap = 60; c->sound = 1; c->idle_secs = 600; c->icon = 1; c->icon_x = 420; c->icon_y = 8;
     c->port = 443; c->tls = 1; c->popups = 1; c->vibe = 1; c->quiet_start = c->quiet_end = -1;
     c->vibe_gpio = 48; c->vibe_active_low = 1; c->ra_port = 55355; c->reply = 1; c->reply_window = 15; c->p2p = 1; c->p2p_timeout = 10; c->resume_slot = 0;
     snprintf(c->app_cmd, sizeof c->app_cmd, "sh /mnt/SDCARD/App/Miychat/launch.sh"); snprintf(c->app_cmd_file, sizeof c->app_cmd_file, "/mnt/SDCARD/.tmp_update/cmd_to_run.sh"); snprintf(c->quick_flag, sizeof c->quick_flag, "/tmp/quick_switch"); snprintf(c->ra_cfg, sizeof c->ra_cfg, "/mnt/SDCARD/RetroArch/.retroarch/retroarch.cfg");
@@ -95,6 +95,7 @@ static void cfg_load(Cfg *c) {
         else if (!strcmp(k, "activity")) { if (!strcmp(v, "everything") || !strcmp(v, "game") || !strcmp(v, "online") || !strcmp(v, "invisible")) snprintf(c->activity, sizeof c->activity, "%s", v); }
         else if (!strcmp(k, "icon")) c->icon = atoi(v);
         else if (!strcmp(k, "sound")) c->sound = atoi(v);
+        else if (!strcmp(k, "idle_secs")) c->idle_secs = atoi(v);
         else if (!strcmp(k, "online_alerts")) c->online_alerts = atoi(v);
         else if (!strcmp(k, "alert_gap")) c->alert_gap = atoi(v);
         else if (!strcmp(k, "icon_x")) c->icon_x = atoi(v);
@@ -1155,16 +1156,35 @@ static int ra_game(const Cfg *cfg, char *game, size_t gn, char *sys, size_t sn) 
 }
 
 /* tell the server what we are doing; only when it changed (or after a new login: force) */
+/* idle = no button pressed for idle_secs (10 min) or the screen is off. The input device is only read here, so reply_arm's own reader is unaffected. */
+static int g_idlefd = -2; static long long g_last_input = 0;
+static int screen_off(void) {
+    const char *dir = getenv("MIYCHAT_BACKLIGHT"); if (!dir) dir = "/sys/class/pwm/pwmchip0/pwm0";
+    char p[200], b[32]; FILE *f; int en = 1, duty = 1;
+    snprintf(p, sizeof p, "%s/enable", dir); if ((f = fopen(p, "r"))) { if (fgets(b, sizeof b, f)) en = atoi(b); fclose(f); } else return 0;
+    snprintf(p, sizeof p, "%s/duty_cycle", dir); if ((f = fopen(p, "r"))) { if (fgets(b, sizeof b, f)) duty = atoi(b); fclose(f); }
+    return en == 0 || duty == 0;
+}
+static int user_idle(const Cfg *f, int game_changed) {
+    long long now = mono_ms();
+    if (g_idlefd == -2) { const char *dev = getenv("MIYCHAT_IDLE_EVDEV"); if (!dev) dev = "/dev/input/event0"; g_idlefd = open(dev, O_RDONLY | O_NONBLOCK); g_last_input = now; }
+    if (g_idlefd >= 0) { struct input_event ev[32]; ssize_t n; while ((n = read(g_idlefd, ev, sizeof ev)) > 0) for (size_t k = 0; k < (size_t)n / sizeof ev[0]; k++) if (ev[k].type == EV_KEY) g_last_input = now; }
+    if (game_changed) g_last_input = now;
+    if (screen_off()) return 1;
+    return f->idle_secs > 0 && now - g_last_input > 1000LL * f->idle_secs;
+}
 static void presence_tick(Conn *c, int force) {
-    static char last[300] = "";
+    static char last[300] = "", lastgame[100] = "";
     if (force) last[0] = 0;
     Cfg f; cfg_load(&f);
     char game[96] = "", sys[16] = "", eg[200] = "", es[40] = "", out[500];
     if (strcmp(f.activity, "invisible") && strcmp(f.activity, "online") && (f.force_ra || retroarch_running(&f))) ra_game(&f, game, sizeof game, sys, sizeof sys);
-    char key[300]; snprintf(key, sizeof key, "%s|%s|%s", f.activity, game, sys);
+    int changed = strcmp(game, lastgame) != 0; snprintf(lastgame, sizeof lastgame, "%s", game);
+    int idle = user_idle(&f, changed && game[0]);
+    char key[300]; snprintf(key, sizeof key, "%s|%s|%s|%d", f.activity, game, sys, idle);
     if (!strcmp(key, last)) return;
     jesc_buf(eg, sizeof eg, game); jesc_buf(es, sizeof es, sys);
-    snprintf(out, sizeof out, "{\"t\":\"presence_set\",\"level\":\"%s\",\"playing\":\"%s\",\"system\":\"%s\"}", f.activity, eg, es);
+    snprintf(out, sizeof out, "{\"t\":\"presence_set\",\"level\":\"%s\",\"playing\":\"%s\",\"system\":\"%s\",\"idle\":%s}", f.activity, eg, es, idle ? "true" : "false");
     if (ws_send(c, 1, out, strlen(out)) >= 0) snprintf(last, sizeof last, "%s", key);
 }
 

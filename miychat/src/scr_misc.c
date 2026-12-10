@@ -32,10 +32,10 @@ static void q_key(int b) {
 }
 static void q_draw(SDL_Surface *s) {
     ui_background(s); ui_title(s, "Quick replies", g_qto);
-    int rowh = 40, y = TITLE_H + 12, vis = (SCR_H - HINTS_H - y - 10) / rowh, top = g_qsel >= vis ? g_qsel - vis + 1 : 0;
+    int rowh = 50, y = TITLE_H + 12, vis = (SCR_H - HINTS_H - y - 10) / rowh, top = g_qsel >= vis ? g_qsel - vis + 1 : 0;
     for (int i = top; i < g_nq && i < top + vis; i++, y += rowh) {
         int sel = i == g_qsel; gfx_box(s, 12, y, SCR_W - 24, rowh - 6, 3, C_INK, sel ? C_GREEN : C_WHITE, 3);
-        char fit[80]; ui_fit(F.s20b, g_q[i], SCR_W - 70, fit, sizeof fit); text_draw(s, F.s20b, 28, y + 5, fit, C_INK);
+        char fit[80]; ui_fit(F.s20b, g_q[i], SCR_W - 70, fit, sizeof fit); text_draw(s, F.s20b, 28, y + (rowh - 6 - font_height(F.s20b)) / 2, fit, C_INK);
     }
     ui_hints(s, "A|Send;B|Back");
 }
@@ -66,16 +66,17 @@ static void a_key(int b) {
 }
 static void a_draw(SDL_Surface *s) {
     ui_background(s); ui_title(s, "Add friend", "");
-    int y = TITLE_H + 12;
-    gfx_box(s, 12, y, SCR_W - 24, 44, 3, C_INK, g_asel == 0 ? C_GREEN : C_WHITE, 3); text_draw(s, F.s20b, 28, y + 8, "Add by username...", C_INK); y += 56;
-    if (M.ni) { text_draw(s, F.s16b, 14, y, "Friend requests", C_INK); y += 24; }
-    for (int i = 0; i < M.ni && y < SCR_H - HINTS_H - 80; i++, y += 46) {
-        int sel = g_asel == i + 1; gfx_box(s, 12, y, SCR_W - 24, 40, 3, C_INK, sel ? C_GREEN : C_WHITE, 3);
-        text_draw(s, F.s20b, 28, y + 6, M.incoming[i], C_INK); text_draw(s, F.s16, SCR_W - 220, y + 10, sel ? "A Accept  X Decline" : "wants to be friends", C_INK);
+    int y = TITLE_H + 12, fh = font_height(F.s20b);
+    gfx_box(s, 12, y, SCR_W - 24, 56, 3, C_INK, g_asel == 0 ? C_GREEN : C_WHITE, 3); text_draw(s, F.s20b, 28, y + (56 - fh) / 2, "Add by username...", C_INK); y += 70;
+    if (M.ni) { text_draw(s, F.s16b, 14, y, "Friend requests", C_INK); y += 30; }
+    for (int i = 0; i < M.ni && y < SCR_H - HINTS_H - 110; i++, y += 60) {
+        int sel = g_asel == i + 1; gfx_box(s, 12, y, SCR_W - 24, 54, 3, C_INK, sel ? C_GREEN : C_WHITE, 3);
+        text_draw(s, F.s20b, 28, y + (54 - fh) / 2, M.incoming[i], C_INK);
+        const char *t = sel ? "A Accept  X Decline" : "wants to add you"; text_draw(s, F.s16, SCR_W - 26 - text_width(F.s16, t), y + (54 - font_height(F.s16)) / 2, t, C_INK);
     }
-    if (M.no) { char t[120] = "Waiting for:"; for (int i = 0; i < M.no; i++) { strncat(t, " ", sizeof t - strlen(t) - 1); strncat(t, M.outgoing[i], sizeof t - strlen(t) - 1); } text_draw(s, F.s16, 14, SCR_H - HINTS_H - 56, t, C_INK); }
-    if (g_aerr != M.err_seq && M.err_msg[0]) text_draw(s, F.s16b, 14, SCR_H - HINTS_H - 32, M.err_msg, C_RED);
-    else if (g_amsg[0]) text_draw(s, F.s16b, 14, SCR_H - HINTS_H - 32, g_amsg, C_INK);
+    if (M.no) { char t[120] = "Waiting for:"; for (int i = 0; i < M.no; i++) { strncat(t, " ", sizeof t - strlen(t) - 1); strncat(t, M.outgoing[i], sizeof t - strlen(t) - 1); } text_draw(s, F.s16, 14, SCR_H - HINTS_H - 62, t, C_INK); }
+    if (g_aerr != M.err_seq && M.err_msg[0]) text_draw(s, F.s16b, 14, SCR_H - HINTS_H - 34, M.err_msg, C_RED);
+    else if (g_amsg[0]) text_draw(s, F.s16b, 14, SCR_H - HINTS_H - 34, g_amsg, C_INK);
     ui_hints(s, g_asel ? "A|Accept;X|Decline;B|Back" : "A|Add;B|Back");
 }
 const Screen scr_addfriend = { "addfriend", a_enter, a_draw, a_key, NULL };
@@ -174,34 +175,37 @@ static void s_key(int b) {
 }
 static void s_draw(SDL_Surface *s) {
     ui_background(s); ui_title(s, "Settings", M.user);
-    int y = TITLE_H + 8, rowh = 25;
-    ui_list_frame(s, 12, y, SCR_W - 24, (NT + 6) * rowh + 6);
-    for (int i = 0; i <= NT + 5; i++) {
-        int ry = y + 3 + i * rowh, sel = i == g_ssel;
+    const int TY = (44 - font_height(F.s20b)) / 2;
+    int y = TITLE_H + 8, rowh = 44, total = NT + 6, vis = (SCR_H - HINTS_H - 30 - y - 6) / rowh, top = g_ssel >= vis ? g_ssel - vis + 1 : 0;
+    ui_list_frame(s, 12, y, SCR_W - 24, vis * rowh + 6);
+    for (int i = top; i < total && i < top + vis; i++) {
+        int ry = y + 3 + (i - top) * rowh, sel = i == g_ssel;
         if (sel) { gfx_rect(s, 15, ry, SCR_W - 30, rowh, C_GREEN); gfx_rect(s, 15, ry, SCR_W - 30, 3, C_INK); gfx_rect(s, 15, ry + rowh - 3, SCR_W - 30, 3, C_INK); }
         if (i < NT) {
-            text_draw(s, F.s20b, 30, ry + 5, TOGS[i].label, C_INK); int on = cfg_get_int(TOGS[i].key, TOGS[i].def);
-            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, on ? "ON" : "OFF"), ry + 5, on ? "ON" : "OFF", on ? 0x1f8a2c : C_SUB);
+            text_draw(s, F.s20b, 30, ry + TY, TOGS[i].label, C_INK); int on = cfg_get_int(TOGS[i].key, TOGS[i].def);
+            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, on ? "ON" : "OFF"), ry + TY, on ? "ON" : "OFF", on ? 0x1f8a2c : C_SUB);
         } else if (i == NT) {
-            text_draw(s, F.s20b, 30, ry + 5, "Who sees my games", C_INK); const char *v = act_label(act_current());
-            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + 5, v, C_INK);
+            text_draw(s, F.s20b, 30, ry + TY, "Who sees my games", C_INK); const char *v = act_label(act_current());
+            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + TY, v, C_INK);
         } else if (i == NT + 1) {
-            text_draw(s, F.s20b, 30, ry + 5, "Font", C_INK); const char *v = ui_font_label(ui_font_current());
-            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + 5, v, C_INK);
+            text_draw(s, F.s20b, 30, ry + TY, "Font", C_INK); const char *v = ui_font_label(ui_font_current());
+            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + TY, v, C_INK);
         } else if (i == NT + 2) {
-            text_draw(s, F.s20b, 30, ry + 5, "Recovery email", C_INK); char ef[100]; if (M.has_email && M.email[0]) ui_fit(F.s20b, M.email, SCR_W - 60 - text_width(F.s20b, "Recovery email") - 16, ef, sizeof ef); else snprintf(ef, sizeof ef, "%s", M.has_email ? "set" : "not set"); const char *v = ef;
-            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + 5, v, M.has_email ? 0x1f8a2c : C_RED);
+            text_draw(s, F.s20b, 30, ry + TY, "Recovery email", C_INK); char ef[100]; if (M.has_email && M.email[0]) ui_fit(F.s20b, M.email, SCR_W - 60 - text_width(F.s20b, "Recovery email") - 16, ef, sizeof ef); else snprintf(ef, sizeof ef, "%s", M.has_email ? "set" : "not set"); const char *v = ef;
+            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + TY, v, M.has_email ? 0x1f8a2c : C_RED);
         } else if (i == NT + 3) {
-            text_draw(s, F.s20b, 30, ry + 5, "Check for updates", C_INK);
+            text_draw(s, F.s20b, 30, ry + TY, "Check for updates", C_INK);
             const char *v = O.state == OTA_AVAILABLE ? "NEW!" : O.state == OTA_READY ? "restart" : NULL; char vb[40];
             if (!v) { snprintf(vb, sizeof vb, "v%s", O.cur); v = vb; }
-            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + 5, v, O.state == OTA_AVAILABLE || O.state == OTA_READY ? 0x1f8a2c : C_SUB);
+            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + TY, v, O.state == OTA_AVAILABLE || O.state == OTA_READY ? 0x1f8a2c : C_SUB);
         } else if (i == NT + 4) {
-            text_draw(s, F.s20b, 30, ry + 4, "RetroAchievements", C_INK); const char *v = M.ra_user[0] ? M.ra_user : "not linked";
-            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + 4, v, g_ssel == NT + 4 ? C_INK : M.ra_user[0] ? 0x1f8a2c : C_SUB);
-        } else text_draw(s, F.s20b, 30, ry + 4, "Log out", C_RED);
+            text_draw(s, F.s20b, 30, ry + TY, "RetroAchievements", C_INK); const char *v = M.ra_user[0] ? M.ra_user : "not linked";
+            text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + TY, v, g_ssel == NT + 4 ? C_INK : M.ra_user[0] ? 0x1f8a2c : C_SUB);
+        } else text_draw(s, F.s20b, 30, ry + TY, "Log out", C_RED);
     }
-    if (g_ssel == 2) { char fit[120]; ui_fit(F.s16, "Hardcore achievements: the game restarts from power on", SCR_W - 24, fit, sizeof fit); text_draw_shadow(s, F.s16b, 12, y + (NT + 6) * rowh + 10, fit, C_WHITE, C_INK); }
+    if (top > 0) text_draw(s, F.s16b, SCR_W - 34, y - 6, "^", C_INK);
+    if (top + vis < total) text_draw(s, F.s16b, SCR_W - 34, y + vis * rowh - 4, "v", C_INK);
+    if (g_ssel == 2) { char fit[120]; ui_fit(F.s16, "Hardcore: the game restarts from power on", SCR_W - 24, fit, sizeof fit); text_draw_shadow(s, F.s16b, 12, y + vis * rowh + 10, fit, C_WHITE, C_INK); }
     ui_hints(s, g_ssel == NT + 1 ? "A|Next font;B|Back" : g_ssel == NT + 4 && M.ra_user[0] ? "A|Link;X|View mine;B|Back" : "A|Change;B|Back");
 }
 const Screen scr_settings = { "settings", NULL, s_draw, s_key, NULL };

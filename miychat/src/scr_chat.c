@@ -78,9 +78,9 @@ static void draw(SDL_Surface *s) {
     Conv *c = model_conv(g_user); const Friend *f = model_friend(g_user);
     ui_background(s);
     char right[64] = "";
-    if (f) { if (f->online) snprintf(right, sizeof right, "%s", f->playing[0] ? f->playing : "online"); else fmt_ago(f->last_seen, right); }
+    if (f) { if (f->online) { if (f->idle) { char d[16]; fmt_dur(net_now() - f->idle_since, d); snprintf(right, sizeof right, "idle %s", d); } else snprintf(right, sizeof right, "%s", f->playing[0] ? f->playing : "online"); } else fmt_ago(f->last_seen, right); }
     char pr[80]; snprintf(pr, sizeof pr, "%s", right); ui_title(s, "", pr);
-    ui_dot(s, 12, 10, f && f->online); text_draw_shadow(s, F.s20b, 36, (TITLE_H - 4 - font_height(F.s20b)) / 2, f && f->display[0] ? f->display : g_user, C_WHITE, C_INK);
+    ui_dot(s, SCR_W - 12 - text_width(F.s16, pr) - 28, 8, friend_state(f)); text_draw_shadow(s, F.s20b, 12, (TITLE_H - 4 - font_height(F.s20b)) / 2, f && f->display[0] ? f->display : g_user, C_WHITE, C_INK);
 
     int total = 0; static Lay L[MAX_MSGS];
     for (int i = 0; i < c->n; i++) { layout(&c->msgs[i], &L[i]); total += L[i].h + 12; }
@@ -128,7 +128,7 @@ static void draw(SDL_Surface *s) {
         ui_hints(s, cx->st == XS_OFFER ? "A|Accept;X|Decline;B|Back" : cx->st <= XS_P2PFAIL ? "A|Details;X|Send;B|Back" : "X|Send;Y|Quick;B|Back"); return;
     }
     draw_bar(s);
-    ui_hints(s, g_bar >= 0 ? "A|Choose;Left/Right|Move;Up|Messages;B|Back" : "A|Write;Down|Buttons;X|File;Y|Quick;L|;R|Switch;B|Back");
+    ui_hints(s, g_bar >= 0 ? "A|Choose;Left/Right|Move;Up|Messages;B|Back" : "A|Write;X|File;Y|Quick;L|;R|Switch;B|Back");
 }
 
 static void event(const J *ev) {

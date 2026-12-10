@@ -34,7 +34,7 @@ static void key(int b) {
     case B_A: if (g_focus == 0) (signup_reset(), app_push(&scr_signup, NULL)); else if (g_focus == 1) edit_user(); else if (g_focus == 2) edit_pass(); else if (g_focus == 3) submit(); else reset_open(g_user); break;
     case B_X: if (g_focus == 1) edit_user(); else if (g_focus == 2) edit_pass(); break;
     case B_START: submit(); break;
-    case B_MENU: app_quit(); break;
+    case B_B: case B_MENU: app_quit(); break;
     }
 }
 
@@ -71,7 +71,7 @@ static void draw(SDL_Surface *s) {
     if (M.notice[0]) text_draw(s, F.s16b, 14, y, M.notice, 0x1f8a2c);
     else if (M.err_msg[0] && (g_seen_err != M.err_seq || g_seen_err == -1)) text_draw(s, F.s16b, 14, y, M.err_msg, C_RED);
     else text_draw(s, F.s16, 14, y, "Your login is saved. You only type this once.", C_INK);
-    ui_hints(s, "A|Select;X|Type;Start|Go;Menu|Exit");
+    ui_hints(s, "A|Select;X|Type;Start|Go;B|Exit");
 }
 
 static void event(const J *ev) { (void)ev; }
@@ -82,7 +82,7 @@ static void nh_draw(SDL_Surface *s) {
     ui_background(s); ui_title(s, "Miychat", "Starting");
     text_draw(s, F.s24b, 40, 150, "Waiting for the", C_INK); text_draw(s, F.s24b, 40, 182, "message helper…", C_INK);
     text_draw(s, F.s16, 40, 230, "If this stays, restart the Miyoo.", C_INK);
-    ui_hints(s, "Menu|Exit");
+    ui_hints(s, "B|Exit");
 }
 static void nh_key(int b) { if (b == B_MENU || b == B_B) app_quit(); }
 const Screen scr_nohelper = { "nohelper", NULL, nh_draw, nh_key, NULL };

@@ -25,3 +25,4 @@ Config: `p2p=0` turns the direct path off (relay only), `p2p_timeout=10` seconds
 - **Message sound:** `sound=1` (default). Plays `App/Miychat/chime.wav` (48 kHz stereo, same as the Miyoo audio output - other rates leave the audio server at the wrong speed) with OnionOS's `ffplay` and `LD_PRELOAD=libpadsp.so`.
 - **Server address:** read from `App/Miychat/server` (`host=`, `path=`, `ota=`), added at release time, not in the source.
 - **Tests:** `MIYCHAT_BANNER_LOG=file` records banners (`from|text|hint[|label]`), `ICON|n` and `SOUND` lines instead of drawing/playing.
+- **Idle:** `presence_set` carries `idle` (screen off via the backlight PWM, or no button press for `idle_secs`, default 600). The helper reads `/dev/input/event0` only to note when a button was last pressed (`MIYCHAT_IDLE_EVDEV`, `MIYCHAT_BACKLIGHT` for tests).

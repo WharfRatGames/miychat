@@ -78,7 +78,7 @@ class Base(unittest.IsolatedAsyncioTestCase):
             f.write("host=127.0.0.1\nport=%d\ntls=0\nvibe=0\nforce_retroarch=1\nreply=0\nra_port=%d\n"
                     % (self.srv.port, self.udp.getsockname()[1]))
         self.blog = t + "/banner.log"
-        self.env = dict(os.environ, MIYCHAT_DIR=self.dir, MIYCHAT_SOCK=self.sock, MIYCHAT_BANNER_LOG=self.blog)
+        self.env = dict(os.environ, MIYCHAT_DIR=self.dir, MIYCHAT_SOCK=self.sock, MIYCHAT_BANNER_LOG=self.blog, MIYCHAT_IDLE_EVDEV="/dev/null")
         self.procs, self.clients, self.apps = [], [], []
 
     async def asyncTearDown(self):
@@ -426,6 +426,50 @@ class TestUnreadIcon(Base):
         await self.wait_banner(lambda l: l.startswith("alice|one"))
         await asyncio.sleep(3)
         self.assertEqual(self.icon_lines(), [])
+
+
+class TestIdle(Base):
+    """A friend sees you as idle when the screen is off, or after idle_secs without a button press."""
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.bl = self.tmp.name + "/bl"
+        os.mkdir(self.bl)
+        self.setbl(1, 50)
+        self.env["MIYCHAT_BACKLIGHT"] = self.bl
+        self.fifo = self.tmp.name + "/ev"
+        os.mkfifo(self.fifo)
+        self.env["MIYCHAT_IDLE_EVDEV"] = self.fifo
+
+    def setbl(self, en, duty):
+        open(self.bl + "/enable", "w").write("%d\n" % en)
+        open(self.bl + "/duty_cycle", "w").write("%d\n" % duty)
+
+    async def pair(self):
+        a, _ = await self.logged_in_app()
+        al = await self.alice()
+        await al.send({"t": "friend_req", "user": "dev"})
+        await a.until("friend_req")
+        await a.send({"t": "friend_ok", "user": "alice"})
+        await self.until(al, "friend_ok")
+        return a, al
+
+    async def dev_status(self, al):
+        await al.send({"t": "roster"})
+        r = await self.until(al, "friends")
+        return [f for f in r["friends"] if f["user"] == "dev"][0]
+
+    async def test_screen_off_means_idle(self):
+        self.setbl(0, 0)
+        a, al = await self.pair()
+        await asyncio.sleep(1)
+        p = await self.dev_status(al)
+        self.assertEqual((p["online"], p.get("idle")), (True, True))
+
+    async def test_screen_on_and_active_is_not_idle(self):
+        a, al = await self.pair()
+        await asyncio.sleep(1)
+        p = await self.dev_status(al)
+        self.assertEqual((p["online"], "idle" in p), (True, False))
 
 
 class TestActivity(Base):

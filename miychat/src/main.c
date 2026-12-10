@@ -47,6 +47,7 @@ static void demo(void) {   /* the same fake data as the approved mockups, for sc
         if (i == 0) { snprintf(f->system, 16, "GBC"); f->since = now - 24 * 60; snprintf(f->recent[0].game, 64, "Zelda - Minish Cap"); snprintf(f->recent[0].system, 16, "GBA"); f->recent[0].ts = now - 86400;
             snprintf(f->recent[1].game, 64, "Metroid Fusion"); snprintf(f->recent[1].system, 16, "GBA"); f->recent[1].ts = now - 172800; snprintf(f->recent[2].game, 64, "Kirby Nightmare in Dreamland"); snprintf(f->recent[2].system, 16, "GBA"); f->recent[2].ts = now - 4 * 86400; f->nrecent = 3; }
         if (i == 1) { snprintf(f->system, 16, "SNES"); f->since = now - 65 * 60; }
+        if (i == 2) { f->idle = 1; f->idle_since = now - 14 * 60; }
         if (i == 3) { snprintf(f->recent[0].game, 64, "Tetris"); f->recent[0].ts = now - 7200; f->nrecent = 1; } }
     snprintf(M.incoming[M.ni++], 20, "zoomer99"); snprintf(M.incoming[M.ni++], 20, "noobslayer");
     Conv *c = model_conv("Finkleroy"); c->loaded = 1;

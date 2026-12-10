@@ -17,8 +17,8 @@
 #define C_OFFLINE 0x9aa7b4
 
 #define TITLE_H 40
-#define HINTS_H 36
-#define BAR_H 40                                      /* action bar (row of D-pad selectable buttons) above the hint bar */
+#define HINTS_H 40
+#define BAR_H 48                                      /* action bar (row of D-pad selectable buttons) above the hint bar */
 #define BAR_Y (SCR_H - HINTS_H - 6 - BAR_H)
 
 typedef struct { Font *s16, *s16b, *s20, *s20b, *s24b; } Fonts;
@@ -40,6 +40,6 @@ void ui_list_frame(SDL_Surface *s, int x, int y, int w, int h);
 void ui_badge(SDL_Surface *s, int right_x, int y, const char *text);
 void ui_fit(const Font *f, const char *in, int max_w, char *out, int cap);   /* shorten with .. to fit */
 int ui_tick(SDL_Surface *s, int x, int y, int dbl, uint32_t rgb);
-void ui_dot(SDL_Surface *s, int x, int y, int online);
+void ui_dot(SDL_Surface *s, int x, int y, int state);          /* round status light, 20x20: 0 offline red, 1 online green, 2 idle yellow */
 
 #endif

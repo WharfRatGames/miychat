@@ -90,7 +90,16 @@ void ui_actionbar(SDL_Surface *s, const char *const *labels, const char *const *
 
 void ui_list_frame(SDL_Surface *s, int x, int y, int w, int h) { gfx_box(s, x, y, w, h, 3, C_INK, C_PANEL, 3); }
 
-void ui_dot(SDL_Surface *s, int x, int y, int online) { gfx_box(s, x, y, 14, 14, 3, C_INK, online ? C_ONLINE : C_OFFLINE, 0); }
+void ui_dot(SDL_Surface *s, int x, int y, int state) {
+    uint32_t fill = state == 1 ? 0x3cd246 : state == 2 ? 0xfacd32 : 0xe2483d;
+    const int R = 10;
+    for (int dy = 0; dy < 2 * R; dy++) {                                 /* a filled circle with a dark outline, a pixel row at a time */
+        int yy = 2 * dy - 2 * R + 1, w = R; while (w > 0 && (2 * w - 1) * (2 * w - 1) + yy * yy > 4 * R * R) w--;
+        gfx_rect(s, x + R - w, y + dy, 2 * w, 1, C_INK);
+        if (w > 3) gfx_rect(s, x + R - w + 3, y + dy, 2 * (w - 3), 1, fill);
+    }
+    gfx_rect(s, x + 6, y + 5, 3, 3, 0xffffff);                           /* small shine */
+}
 
 void ui_badge(SDL_Surface *s, int right_x, int y, const char *text) {
     int w = text_width(F.s16b, text) + 14;

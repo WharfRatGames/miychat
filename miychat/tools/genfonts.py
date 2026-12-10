@@ -30,12 +30,16 @@ FAMILIES = {
     "PressStart2P": ("PressStart2P-Regular.ttf", "Press Start 2P", {16: 12, 20: 16, 24: 20}, False),
 }
 _OVERRIDE = None
+UI_SCALE = 1.4
+FAM_SCALE = {"VT323": 1.15, "Jersey10": 1.15, "Jersey15": 1.15, "Handjet": 1.15, "PixelifySans": 1.3, "BitcountSingle": 1.25, "Micro5": 1.2, "Silkscreen": 1.2, "PressStart2P": 1.1}   # wide or already large fonts grow less
 AA = bool(os.environ.get("AA"))                       # keep partial coverage (smooth fonts); the app blends it
 
 def render(ttf, size, weight):
     fam = next((k for k in SCALE if k in ttf), None)
     px = (BOLD_SCALE if weight >= 700 else SCALE)[fam].get(size, size) if fam else size
     if _OVERRIDE: px = _OVERRIDE.get(size, size)
+    fk = next((k for k in FAM_SCALE if k.lower() in os.path.basename(ttf).lower()), None)
+    px = int(round(px * (FAM_SCALE[fk] if fk else UI_SCALE)))                    # bigger, easier to read text (1.3x since the 2026-12-10 redesign)
     font = ImageFont.truetype(ttf, px, layout_engine=ImageFont.Layout.BASIC)
     fake_bold = False
     try:

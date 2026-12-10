@@ -8,7 +8,7 @@
 #define MAX_MSGS 200
 
 typedef struct { char game[64], system[16]; long long ts; } Played;
-typedef struct { char user[20], display[24], playing[64], system[16]; int online, unread, nrecent, ra; long long last_seen, since; char preview[64]; long long preview_ts; Played recent[3]; } Friend;
+typedef struct { char user[20], display[24], playing[64], system[16]; int online, idle, unread, nrecent, ra; long long last_seen, since, idle_since; char preview[64]; long long preview_ts; Played recent[3]; } Friend;
 typedef struct { long long id; char from[20], text[256]; long long ts; int mine, state, cid; } Msg;   /* state: 0 sending, 1 sent, 2 delivered, 3 read */
 typedef struct { char with[20]; Msg msgs[MAX_MSGS]; int n; int loaded; } Conv;
 
@@ -41,6 +41,8 @@ int model_apply(const J *ev);                       /* 1 if the frame changed so
 Friend *model_friend(const char *user);
 Conv *model_conv(const char *user);                 /* creates on demand */
 int model_online_count(void);
+int model_idle_count(void);
+int friend_state(const Friend *f);
 void model_send_text(const char *to, const char *text);
 void model_open_chat(const char *user);             /* requests history, marks read */
 Xfer *model_xfer(const char *xid);                  /* by id, or NULL */

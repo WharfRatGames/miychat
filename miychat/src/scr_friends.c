@@ -5,8 +5,8 @@
 #include <string.h>
 
 #include <strings.h>
-#define ROW_H 60
-#define HEAD_H 26
+#define ROW_H 72
+#define HEAD_H 32
 #define LIST_Y (TITLE_H + 12)
 static int g_top = 0, g_bar = -1;                       /* g_bar: -1 = the list has focus, 0.. = a button on the action bar */
 static int g_sort = 0;                                  /* 0 online first, 1 playing first, 2 unread first, 3 A-Z */
@@ -68,6 +68,7 @@ static void key(int b) {
         case B_A: bar_run(g_bar); break;
         case B_X: app_push(&scr_addfriend, NULL); break;
         case B_Y: app_push(&scr_settings, NULL); break;
+        case B_B: if (M.nf) g_bar = -1; else app_quit(); break;      /* back to the list; no friends: leave */
         case B_MENU: app_quit(); break;
         }
         return;
@@ -82,7 +83,7 @@ static void key(int b) {
     case B_RIGHT: if (si >= 0) app_push(&scr_profile, M.f[g_item[si].f].user); break;
     case B_X: app_push(&scr_addfriend, NULL); break;
     case B_Y: g_sort = (g_sort + 1) % 4; g_top = 0; break;
-    case B_MENU: app_quit(); break;
+    case B_B: case B_MENU: app_quit(); break;                   /* B leaves the app from the first screen */
     }
     clamp();
 }
@@ -109,12 +110,12 @@ static void draw_row(SDL_Surface *s, const Friend *f, int ry, int sel, int last)
     if (sel && g_bar >= 0) { gfx_rect(s, X + 3, ry, W - 6, ROW_H, 0xd6ecfa); gfx_rect(s, X + 3, ry, W - 6, 3, 0x8fb4cc); gfx_rect(s, X + 3, ry + ROW_H - 3, W - 6, 3, 0x8fb4cc); }
     else if (sel) { gfx_rect(s, X + 3, ry, W - 6, ROW_H, C_GREEN); gfx_rect(s, X + 3, ry, W - 6, 3, C_INK); gfx_rect(s, X + 3, ry + ROW_H - 3, W - 6, 3, C_INK); }
     else if (!last) gfx_rect(s, X + 3, ry + ROW_H - 3, W - 6, 3, C_ROWLINE);
-    ui_dot(s, X + 15, ry + ROW_H / 2 - 7, f->online);
+    ui_dot(s, X + 12, ry + ROW_H / 2 - 10, friend_state(f));
     int bw = f->unread ? 60 : 0; char bt[8];
     if (f->unread) { snprintf(bt, sizeof bt, "%d", f->unread > 99 ? 99 : f->unread); ui_badge(s, X + W - 14, ry + ROW_H / 2 - 12, bt); }
     char name[40]; ui_fit(F.s20b, f->display[0] ? f->display : f->user, W - 60 - bw - 70, name, sizeof name);
-    text_draw(s, F.s20b, X + 40, ry + 6, name, f->online ? C_INK : C_SUB);
-    int sy = ry + 6 + 26, tx = X + 40, maxw = W - 60 - bw;
+    text_draw(s, F.s20b, X + 40, ry + 7, name, f->online ? C_INK : C_SUB);
+    int sy = ry + 7 + 32, tx = X + 40, maxw = W - 60 - bw;
     char tmp[96], fit[96];
     if (f->online && f->playing[0]) {
         char dur[16] = ""; if (f->since) fmt_dur(net_now() - f->since, dur);
@@ -126,7 +127,8 @@ static void draw_row(SDL_Surface *s, const Friend *f, int ry, int sel, int last)
         if (dur[0]) text_draw(s, F.s16, X + W - 14 - bw - text_width(F.s16, dur), sy, dur, sel ? C_INK : C_SUB);
         return;
     }
-    if (f->online) snprintf(tmp, sizeof tmp, "online");
+    if (f->online && f->idle) { char d[16] = ""; if (f->idle_since) fmt_dur(net_now() - f->idle_since, d); snprintf(tmp, sizeof tmp, "idle %s", d); }
+    else if (f->online) snprintf(tmp, sizeof tmp, "online");
     else if (f->nrecent) { char ago[24]; fmt_ago_short(f->recent[0].ts, ago); snprintf(tmp, sizeof tmp, "last played %s - %s", f->recent[0].game, ago); }
     else fmt_ago(f->last_seen, tmp);
     ui_fit(F.s16, tmp, maxw, fit, sizeof fit);
@@ -137,7 +139,7 @@ static void draw(SDL_Surface *s) {
     clamp(); ui_background(s);
     char right[48];
     if (!strcmp(M.state, "connected")) {
-        if (g_sort) snprintf(right, sizeof right, "sort: %s", SORTS[g_sort]); else snprintf(right, sizeof right, "%d online", model_online_count());
+        if (g_sort) snprintf(right, sizeof right, "sort: %s", SORTS[g_sort]); else { int on = model_online_count(), id = model_idle_count(); if (id) snprintf(right, sizeof right, "%d online  %d idle", on, id); else snprintf(right, sizeof right, "%d online", on); }
         if (M.ni && !g_sort) { size_t n = strlen(right); snprintf(right + n, sizeof right - n, "  %d request%s", M.ni, M.ni == 1 ? "" : "s"); }
     }
     else snprintf(right, sizeof right, "%s", !strcmp(M.state, "connecting") ? "connecting…" : !strcmp(M.state, "banned") ? "account disabled" : "offline - reconnecting");
@@ -146,7 +148,7 @@ static void draw(SDL_Surface *s) {
         gfx_box(s, 12, LIST_Y, SCR_W - 24, 120, 3, C_INK, C_PANEL, 3);
         text_draw(s, F.s20b, 36, LIST_Y + 22, "No friends yet.", C_INK);
         text_draw(s, F.s16, 36, LIST_Y + 60, "Choose Add friend below.", C_SUB);
-        draw_bar(s); ui_hints(s, "A|Choose;Left/Right|Move;Menu|Exit"); return;
+        draw_bar(s); ui_hints(s, "A|Choose;Left/Right|Move;B|Exit"); return;
     }
     const int X = 12, W = SCR_W - 24; int si = sel_item();
     int h = 0, last = g_top; while (last < g_nitem && h + item_h(last) <= avail_h()) h += item_h(last++);
@@ -163,7 +165,7 @@ static void draw(SDL_Surface *s) {
     if (g_top > 0) text_draw(s, F.s16b, SCR_W - 34, LIST_Y - 2, "^", C_INK);
     if (last < g_nitem) text_draw(s, F.s16b, SCR_W - 34, LIST_Y + h + 8, "v", C_INK);
     draw_bar(s);
-    ui_hints(s, g_bar >= 0 ? "A|Choose;Left/Right|Move;Up|List;Menu|Exit" : "A|Chat;Right|Profile;Y|Sort;Down|Buttons");
+    ui_hints(s, g_bar >= 0 ? "A|Choose;Left/Right|Move;B|Back" : "A|Chat;Right|Profile;Y|Sort;B|Exit");
 }
 
 static void event(const J *ev) { (void)ev; clamp(); }
@@ -221,8 +223,9 @@ static void p_draw(SDL_Surface *s) {
         p_ra_panel(s, y + 82); ui_hints(s, "A|Open;B|Back"); return;
     }
     if (!f) { ui_title(s, "Friend", ""); ui_hints(s, "B|Back"); return; }
-    char right[32]; if (f->online) snprintf(right, sizeof right, "online"); else fmt_ago(f->last_seen, right);
+    char right[32]; if (f->online && f->idle) { char d[16] = ""; if (f->idle_since) fmt_dur(net_now() - f->idle_since, d); snprintf(right, sizeof right, "idle %s", d); } else if (f->online) snprintf(right, sizeof right, "online"); else fmt_ago(f->last_seen, right);
     ui_title(s, f->display[0] ? f->display : f->user, right);
+    ui_dot(s, SCR_W - 12 - text_width(F.s16, right) - 28, 8, friend_state(f));                  /* status light next to the text, top right */
     int x = 12, w = SCR_W - 24, y = TITLE_H + 10;
     gfx_box(s, x, y, w, 92, 3, C_INK, C_PANEL, 3);
     text_draw(s, F.s16, x + 16, y + 8, "NOW PLAYING", C_SUB);

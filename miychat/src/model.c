@@ -19,6 +19,8 @@ Conv *model_conv(const char *u) {
     Conv *c = &g_conv[g_nconv++]; memset(c, 0, sizeof *c); snprintf(c->with, sizeof c->with, "%s", u); return c;
 }
 
+int model_idle_count(void) { int n = 0; for (int i = 0; i < M.nf; i++) n += M.f[i].online && M.f[i].idle; return n; }
+int friend_state(const Friend *f) { return !f || !f->online ? 0 : f->idle ? 2 : 1; }      /* 0 offline (red), 1 online (green), 2 idle (yellow) */
 int model_online_count(void) { int n = 0; for (int i = 0; i < M.nf; i++) n += M.f[i].online; return n; }
 
 static void conv_add(Conv *c, const Msg *m) {
@@ -34,6 +36,7 @@ static void set_preview(Friend *f, const char *text, long long ts, int mine) {
 
 static void read_activity(Friend *f, const J *c) {      /* what the friend is playing and has played lately (the server only sends what they allow) */
     snprintf(f->playing, sizeof f->playing, "%s", j_str(c, "playing", "")); snprintf(f->system, sizeof f->system, "%s", j_str(c, "system", "")); f->since = j_int(c, "since", 0);
+    f->idle = j_bool(c, "idle", 0); f->idle_since = j_int(c, "idle_since", 0);
     f->nrecent = 0; const J *r = j_get(c, "recent");
     for (const J *x = r ? r->child : NULL; x && f->nrecent < 3; x = x->next) {
         Played *p = &f->recent[f->nrecent++]; snprintf(p->game, sizeof p->game, "%s", j_str(x, "game", "")); snprintf(p->system, sizeof p->system, "%s", j_str(x, "system", "")); p->ts = j_int(x, "ts", 0);
