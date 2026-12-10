@@ -36,10 +36,21 @@ static void set_preview(Friend *f, const char *text, long long ts, int mine) {
 
 static void read_activity(Friend *f, const J *c) {      /* what the friend is playing and has played lately (the server only sends what they allow) */
     snprintf(f->playing, sizeof f->playing, "%s", j_str(c, "playing", "")); snprintf(f->system, sizeof f->system, "%s", j_str(c, "system", "")); f->since = j_int(c, "since", 0);
+    snprintf(f->status, sizeof f->status, "%s", j_str(c, "status", "")); snprintf(f->bio, sizeof f->bio, "%s", j_str(c, "bio", ""));
     f->idle = j_bool(c, "idle", 0); f->idle_since = j_int(c, "idle_since", 0);
     f->nrecent = 0; const J *r = j_get(c, "recent");
-    for (const J *x = r ? r->child : NULL; x && f->nrecent < 3; x = x->next) {
+    for (const J *x = r ? r->child : NULL; x && f->nrecent < 5; x = x->next) {
         Played *p = &f->recent[f->nrecent++]; snprintf(p->game, sizeof p->game, "%s", j_str(x, "game", "")); snprintf(p->system, sizeof p->system, "%s", j_str(x, "system", "")); p->ts = j_int(x, "ts", 0);
+    }
+}
+
+static void read_own_profile(const J *ev) {                 /* hello / friends / profile: my status, bio and recent activity */
+    if (j_get(ev, "my_status")) snprintf(M.my_status, sizeof M.my_status, "%s", j_str(ev, "my_status", ""));
+    if (j_get(ev, "my_bio")) snprintf(M.my_bio, sizeof M.my_bio, "%s", j_str(ev, "my_bio", ""));
+    const J *r = j_get(ev, "my_recent"); if (!r) return;
+    M.my_nrecent = 0;
+    for (const J *x = r->child; x && M.my_nrecent < 5; x = x->next) {
+        Played *p = &M.my_recent[M.my_nrecent++]; snprintf(p->game, sizeof p->game, "%s", j_str(x, "game", "")); snprintf(p->system, sizeof p->system, "%s", j_str(x, "system", "")); p->ts = j_int(x, "ts", 0);
     }
 }
 
@@ -136,9 +147,10 @@ int model_apply(const J *ev) {
         snprintf(M.state, sizeof M.state, "%s", j_str(ev, "state", "offline")); snprintf(M.user, sizeof M.user, "%s", j_str(ev, "user", ""));
         M.msgd_up = 1; if (strcmp(M.state, "not_logged_in")) M.busy = 0;
     } else if (!strcmp(t, "auth_ok")) { snprintf(M.user, sizeof M.user, "%s", j_str(ev, "user", M.user)); M.busy = 0; }
-    else if (!strcmp(t, "hello") || !strcmp(t, "friends")) { apply_roster(ev); if (j_get(ev, "ra_user")) snprintf(M.ra_user, sizeof M.ra_user, "%s", j_str(ev, "ra_user", "")); if (j_get(ev, "has_email")) { M.has_email = j_bool(ev, "has_email", 0); snprintf(M.email, sizeof M.email, "%s", j_str(ev, "email", "")); } }
+    else if (!strcmp(t, "hello") || !strcmp(t, "friends")) { apply_roster(ev); read_own_profile(ev); if (j_get(ev, "ra_user")) snprintf(M.ra_user, sizeof M.ra_user, "%s", j_str(ev, "ra_user", "")); if (j_get(ev, "has_email")) { M.has_email = j_bool(ev, "has_email", 0); snprintf(M.email, sizeof M.email, "%s", j_str(ev, "email", "")); } }
     else if (!strncmp(t, "file_", 5)) { if (!apply_file(t, ev)) return 0; }
     else if (!strcmp(t, "ra_set")) snprintf(M.ra_user, sizeof M.ra_user, "%s", j_str(ev, "user", ""));
+    else if (!strcmp(t, "profile")) read_own_profile(ev);
     else if (!strcmp(t, "email_set")) { M.has_email = j_bool(ev, "has_email", 0); snprintf(M.email, sizeof M.email, "%s", j_str(ev, "email", "")); }
     else if (!strcmp(t, "presence")) {
         Friend *f = model_friend(j_str(ev, "user", ""));

@@ -122,11 +122,21 @@ class TestApp(AppBase):
         await b.send({"t": "friend_req", "user": "crumbo"}); await self.until(c, "friend_req")
         await c.send({"t": "friend_ok", "user": "beyoo"}); await self.until(b, "friends")
         script = LOGIN.replace("expect screen friends\nshot friends_empty",
-            "expect screen friends\nwait 800\nkey right\nexpect screen profile\nkey up\nshot ra_friend_profile\nkey a\nexpect screen ra\nwait 1000\nshot ra_friend_page\nkey b\nkey b\nexpect screen friends\n"
-            "key down\nkey right\nkey right\nkey a\nexpect screen profile\nshot ra_self_profile\nkey a\nexpect screen ra\nwait 1000\nshot ra_page\nkey b\nkey b\nexpect screen friends\n"
+            "expect screen friends\nwait 800\nkey right\nexpect screen profile\nkey right\nkey right\nkey right\nshot ra_friend_profile\nkey a\nexpect screen ra\nwait 1000\nshot ra_friend_page\nkey b\nkey b\nexpect screen friends\n"
+            "key down\nkey right\nkey right\nkey a\nexpect screen profile\nkey right\nkey right\nshot ra_self_profile\nkey a\nexpect screen ra\nwait 1000\nshot ra_page\nkey b\nkey b\nexpect screen friends\n"
             "key y\nkey y\nkey y\nkey y\nkey right\nexpect screen settings\n" + "key down\n" * 12 + "shot ra_settings_row")
         rc, out, err = await self.run_app(script)
         self.assertEqual(rc, 0, err + out)
+
+    async def test_status_and_bio_from_my_profile(self):
+        c = await WSClient.connect(self.url); self.clients.append(c)
+        await c.send({"t": "signup", "user": "crumbo", "pass": "secret123"})
+        while (await c.recv())["t"] != "auth_ok": pass
+        script = LOGIN.replace("expect screen friends\nshot friends_empty",
+            "expect screen friends\nwait 800\nkey right\nkey right\nkey a\nexpect screen profile\nkey a\nexpect screen keyboard\ntext grinding Zelda\nkey start\nexpect screen profile\nkey right\nkey a\nexpect screen keyboard\ntext Miyoo tinkerer\nkey start\nexpect screen profile\nwait 800\nshot my_profile")
+        rc, out, err = await self.run_app(script)
+        self.assertEqual(rc, 0, err + out)
+        self.assertEqual(self.srv.db.execute("select status,bio from users where name='crumbo'").fetchone(), ("grinding Zelda", "Miyoo tinkerer"))
 
     async def test_bad_password_shows_error_and_stays_on_login(self):
         await self.user("crumbo")

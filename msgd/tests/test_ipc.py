@@ -428,6 +428,45 @@ class TestUnreadIcon(Base):
         self.assertEqual(self.icon_lines(), [])
 
 
+class TestApps(Base):
+    """An app opened from Apps shows up as playing (system APP); RetroArch wins when both run."""
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.proc = self.tmp.name + "/proc"
+        self.root = self.tmp.name + "/App"
+        os.makedirs(self.proc + "/321")
+        os.makedirs(self.root + "/Mixtape")
+        os.makedirs(self.root + "/Miychat")
+        with open(self.root + "/Mixtape/config.json", "w") as f:
+            f.write('{"label":"Mixtape Player","icon":"x.png"}')
+        os.symlink(self.root + "/Mixtape", self.proc + "/321/cwd")
+        os.makedirs(self.proc + "/322")
+        os.symlink(self.root + "/Miychat", self.proc + "/322/cwd")
+        self.env["MIYCHAT_PROC"] = self.proc
+        self.env["MIYCHAT_APPS_ROOT"] = self.root
+
+    async def pair(self):
+        a, _ = await self.logged_in_app()
+        al = await self.alice()
+        await al.send({"t": "friend_req", "user": "dev"})
+        await a.until("friend_req")
+        await a.send({"t": "friend_ok", "user": "alice"})
+        await self.until(al, "friend_ok")
+        await asyncio.sleep(1)
+        await al.send({"t": "roster"})
+        r = await self.until(al, "friends")
+        return [f for f in r["friends"] if f["user"] == "dev"][0]
+
+    async def test_open_app_is_shown_with_its_label(self):
+        p = await self.pair()
+        self.assertEqual((p["playing"], p["system"]), ("Mixtape Player", "APP"))
+
+    async def test_miychat_itself_is_not_an_activity(self):
+        os.unlink(self.proc + "/321/cwd")
+        p = await self.pair()
+        self.assertNotIn("playing", p)
+
+
 class TestIdle(Base):
     """A friend sees you as idle when the screen is off, or after idle_secs without a button press."""
     async def asyncSetUp(self):

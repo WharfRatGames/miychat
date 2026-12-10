@@ -26,3 +26,5 @@ Config: `p2p=0` turns the direct path off (relay only), `p2p_timeout=10` seconds
 - **Server address:** read from `App/Miychat/server` (`host=`, `path=`, `ota=`), added at release time, not in the source.
 - **Tests:** `MIYCHAT_BANNER_LOG=file` records banners (`from|text|hint[|label]`), `ICON|n` and `SOUND` lines instead of drawing/playing.
 - **Idle:** `presence_set` carries `idle` (screen off via the backlight PWM, or no button press for `idle_secs`, default 600). The helper reads `/dev/input/event0` only to note when a button was last pressed (`MIYCHAT_IDLE_EVDEV`, `MIYCHAT_BACKLIGHT` for tests).
+- **Apps:** an app opened from Apps (a process whose working directory is `/mnt/SDCARD/App/<Name>`, label from its `config.json`) is shown to friends as playing with system `APP` when RetroArch is not running. Test hooks `MIYCHAT_PROC`, `MIYCHAT_APPS_ROOT`.
+- **Profile:** the app sends `set_profile {status?,bio?}`, forwarded to the server.

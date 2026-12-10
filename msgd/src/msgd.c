@@ -922,7 +922,7 @@ static void anon_exchange(App *a, const char *line) {
     free(pl); conn_close(&c);
 }
 
-static const char *const FORWARD[] = { "set_email", "send", "history", "friend_req", "friend_ok", "friend_rm", "block", "read", "presence_set", "roster", "set_ra", "ra_get", "ra_badge", NULL };
+static const char *const FORWARD[] = { "set_email", "set_profile", "send", "history", "friend_req", "friend_ok", "friend_rm", "block", "read", "presence_set", "roster", "set_ra", "ra_get", "ra_badge", NULL };
 
 static void handle_app_line(App *a, char *line) {
     if (line[0] != '{') return;
@@ -1156,6 +1156,29 @@ static int ra_game(const Cfg *cfg, char *game, size_t gn, char *sys, size_t sn) 
 }
 
 /* tell the server what we are doing; only when it changed (or after a new login: force) */
+/* An app launched from Apps runs with its folder as the working directory (/mnt/SDCARD/App/<Name>): that is how we tell what is open besides RetroArch. */
+static int running_app(char *label, size_t n) {
+    const char *proc = getenv("MIYCHAT_PROC"); if (!proc) proc = "/proc";
+    const char *root = getenv("MIYCHAT_APPS_ROOT"); if (!root) root = "/mnt/SDCARD/App";
+    DIR *d = opendir(proc); if (!d) return 0;
+    struct dirent *e; char folder[64] = ""; size_t rl = strlen(root);
+    while ((e = readdir(d))) {
+        if (e->d_name[0] < '0' || e->d_name[0] > '9') continue;
+        char p[320], t[300]; snprintf(p, sizeof p, "%s/%s/cwd", proc, e->d_name);
+        ssize_t k = readlink(p, t, sizeof t - 1); if (k <= 0) continue; t[k] = 0;
+        if (strncmp(t, root, rl) || t[rl] != '/') continue;
+        const char *name = t + rl + 1; size_t nl = strcspn(name, "/");
+        if (!nl || nl >= sizeof folder || (nl == 7 && !strncmp(name, "Miychat", 7))) continue;
+        memcpy(folder, name, nl); folder[nl] = 0; break;
+    }
+    closedir(d);
+    if (!folder[0]) return 0;
+    snprintf(label, n, "%s", folder);                                 /* nicer name: "label" from the app's config.json */
+    char cj[400]; snprintf(cj, sizeof cj, "%s/%s/config.json", root, folder);
+    FILE *f = fopen(cj, "r"); if (f) { char b[1024]; size_t r = fread(b, 1, sizeof b - 1, f); fclose(f); b[r] = 0; char l[64]; if (jstr(b, "label", l, sizeof l) && l[0]) snprintf(label, n, "%s", l); }
+    return 1;
+}
+
 /* idle = no button pressed for idle_secs (10 min) or the screen is off. The input device is only read here, so reply_arm's own reader is unaffected. */
 static int g_idlefd = -2; static long long g_last_input = 0;
 static int screen_off(void) {
@@ -1179,9 +1202,11 @@ static void presence_tick(Conn *c, int force) {
     Cfg f; cfg_load(&f);
     char game[96] = "", sys[16] = "", eg[200] = "", es[40] = "", out[500];
     if (strcmp(f.activity, "invisible") && strcmp(f.activity, "online") && (f.force_ra || retroarch_running(&f))) ra_game(&f, game, sizeof game, sys, sizeof sys);
+    if (!game[0] && strcmp(f.activity, "invisible") && strcmp(f.activity, "online") && running_app(game, sizeof game)) snprintf(sys, sizeof sys, "APP");
     int changed = strcmp(game, lastgame) != 0; snprintf(lastgame, sizeof lastgame, "%s", game);
     int idle = user_idle(&f, changed && game[0]);
     char key[300]; snprintf(key, sizeof key, "%s|%s|%s|%d", f.activity, game, sys, idle);
+    { static int lg = -1; if (lg != idle) { lg = idle; logf_("idle=%d screen_off=%d", idle, screen_off()); } }
     if (!strcmp(key, last)) return;
     jesc_buf(eg, sizeof eg, game); jesc_buf(es, sizeof es, sys);
     snprintf(out, sizeof out, "{\"t\":\"presence_set\",\"level\":\"%s\",\"playing\":\"%s\",\"system\":\"%s\",\"idle\":%s}", f.activity, eg, es, idle ? "true" : "false");

@@ -49,6 +49,10 @@ static void demo(void) {   /* the same fake data as the approved mockups, for sc
         if (i == 1) { snprintf(f->system, 16, "SNES"); f->since = now - 65 * 60; }
         if (i == 2) { f->idle = 1; f->idle_since = now - 14 * 60; }
         if (i == 3) { snprintf(f->recent[0].game, 64, "Tetris"); f->recent[0].ts = now - 7200; f->nrecent = 1; } }
+    snprintf(M.f[0].status, 44, "grinding Zelda tonight"); snprintf(M.f[0].bio, 170, "Retro collector from Ohio. Hardcore RA runs, Metroid fan, always up for a rematch."); M.f[0].ra = 1;
+    snprintf(M.f[0].recent[3].game, 64, "Mixtape"); snprintf(M.f[0].recent[3].system, 16, "APP"); M.f[0].recent[3].ts = now - 4 * 86400; M.f[0].nrecent = 4;
+    snprintf(M.f[1].status, 44, "grinding Zelda"); snprintf(M.f[2].status, 44, "brb dinner");
+    snprintf(M.my_status, 44, "building Miychat"); snprintf(M.my_bio, 170, "Miyoo tinkerer."); snprintf(M.my_recent[0].game, 64, "Super Metroid"); snprintf(M.my_recent[0].system, 16, "SNES"); M.my_recent[0].ts = now - 3600; M.my_nrecent = 1;
     snprintf(M.incoming[M.ni++], 20, "zoomer99"); snprintf(M.incoming[M.ni++], 20, "noobslayer");
     Conv *c = model_conv("Finkleroy"); c->loaded = 1;
     static const struct { const char *t; int mine, st; } m[] = { { "you up?", 0, 3 }, { "yep, one sec", 1, 3 }, { "rematch?", 0, 3 }, { "playing Zelda, brb", 1, 1 }, { "k, ping me when done :)", 0, 3 } };
