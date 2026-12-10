@@ -1038,7 +1038,7 @@ static void icon_child(int count, int mui, int vx, int vy) {
     for (int p = 0; p < pages; p++) { save[p] = malloc((size_t)IC_W * 4 * IC_H); top[p] = fb + ((size_t)p * v.yres + row0) * stride + (size_t)col0 * 4; }
     for (int p = 0; p < pages; p++) for (int y = 0; y < IC_H; y++) memcpy(save[p] + (size_t)y * IC_W * 4, top[p] + y * stride, (size_t)IC_W * 4);
     signal(SIGTERM, bn_term);
-    int rows[3] = { 0, IC_H / 2, IC_H - 1 }; unsigned spins = 0;
+    int rows[3] = { 0, IC_H / 2, IC_H - 1 }; unsigned spins = 0; long long last_fix = mono_ms();
     /* two helpers keep the icon on screen: one wakes at every vsync with a higher priority than the menu (puts it back before a new frame is shown),
      * one spins at the lowest priority (puts it back as soon as the menu stops drawing, e.g. while it waits for the flip) */
     setpgid(0, 0);
@@ -1046,6 +1046,7 @@ static void icon_child(int count, int mui, int vx, int vy) {
     pid_t twin = vs ? fork() : -1; int spinner = twin == 0 || !vs;
     if (!spinner) { if (nice(-10) == -1 && errno) {} } else if (nice(19)) {}
     while (!g_bn_stop) {
+        int did = 0;
         for (int rep = 0; rep < 2; rep++) {                          /* check, repair, and once more right away (the menu may still be drawing) */
             int bad = 0;
             for (int p = 0; p < pages && !bad; p++) for (int k = 0; k < 3 && !bad; k++) {
@@ -1053,13 +1054,17 @@ static void icon_child(int count, int mui, int vx, int vy) {
                 bad = memcmp(top[p] + y * stride + xs[y] * 4, rot + y * IC_W + xs[y], (size_t)(xe[y] - xs[y]) * 4) != 0;
             }
             if (!bad) break;
+            did = 1;
             for (int p = 0; p < pages; p++) for (int y = 0; y < IC_H; y++) if (xe[y] > xs[y]) memcpy(top[p] + y * stride + xs[y] * 4, rot + y * IC_W + xs[y], (size_t)(xe[y] - xs[y]) * 4);
         }
         if ((++spins & 63) == 0 && mui > 0 && kill(mui, 0)) break;  /* the menu is gone (a game starts): stop drawing at once */
         if (!spinner) {                                              /* wait for the next frame; never spin: on some devices the wait returns at once */
             long long t0 = mono_ms(); int fail = ioctl(fd, FBIO_WAITFORVSYNC, &zero);
             if (fail) usleep(10000); else if (mono_ms() - t0 < 4) usleep(8000);
-        } else sched_yield();                                        /* lowest priority: repaint the instant the menu stops drawing (a pause here brings the flicker back) */
+        } else {                                                     /* lowest priority repaint loop: spin only while the menu is drawing over the icon; rest when it has been quiet */
+            if (did) last_fix = mono_ms();
+            if (mono_ms() - last_fix > 1500) usleep(2000); else sched_yield();
+        }                                        /* lowest priority: repaint the instant the menu stops drawing (a pause here brings the flicker back) */
     }
     for (int p = 0; p < pages; p++)                                  /* put back what was underneath (only where it still shows our icon) */
         for (int y = 0; y < IC_H; y++) for (int x = xs[y]; x < xe[y]; x++) {

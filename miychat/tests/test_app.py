@@ -133,7 +133,7 @@ class TestApp(AppBase):
         await c.send({"t": "signup", "user": "crumbo", "pass": "secret123"})
         while (await c.recv())["t"] != "auth_ok": pass
         script = LOGIN.replace("expect screen friends\nshot friends_empty",
-            "expect screen friends\nwait 800\nkey right\nkey right\nkey a\nexpect screen profile\nkey a\nexpect screen keyboard\ntext grinding Zelda\nkey start\nexpect screen profile\nkey right\nkey a\nexpect screen keyboard\ntext Miyoo tinkerer\nkey start\nexpect screen profile\nwait 800\nshot my_profile")
+            "expect screen friends\nwait 800\nkey right\nkey right\nkey a\nexpect screen profile\nkey a\nexpect screen myfield\nshot my_status_empty\nkey a\nexpect screen keyboard\ntext grinding Zelda\nkey start\nexpect screen myfield\nwait 600\nshot my_status\nkey b\nexpect screen profile\nkey right\nkey a\nexpect screen myfield\nkey a\nexpect screen keyboard\ntext Miyoo tinkerer\nkey start\nexpect screen myfield\nwait 800\nshot my_about")
         rc, out, err = await self.run_app(script)
         self.assertEqual(rc, 0, err + out)
         self.assertEqual(self.srv.db.execute("select status,bio from users where name='crumbo'").fetchone(), ("grinding Zelda", "Miyoo tinkerer"))

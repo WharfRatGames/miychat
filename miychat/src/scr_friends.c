@@ -178,11 +178,11 @@ static void p_enter(void *arg) { snprintf(g_pu, sizeof g_pu, "%s", arg ? (const 
 static int p_n(void) { return p_self() ? 3 : 4; }
 static void p_save_status(const char *t, int ok, void *ud) { (void)ud; if (!ok) return; char e[100], line[200]; j_escape(e, sizeof e, t); snprintf(line, sizeof line, "{\"t\":\"set_profile\",\"status\":\"%s\"}", e); ipc_send(line); snprintf(M.my_status, sizeof M.my_status, "%.40s", t); }
 static void p_save_bio(const char *t, int ok, void *ud) { (void)ud; if (!ok) return; char e[400], line[460]; j_escape(e, sizeof e, t); snprintf(line, sizeof line, "{\"t\":\"set_profile\",\"bio\":\"%s\"}", e); ipc_send(line); snprintf(M.my_bio, sizeof M.my_bio, "%.160s", t); }
+static void mf_open(int which);
 static void p_open_ra(void) { if (p_self() && !M.ra_user[0]) app_push(&scr_settings, NULL); else app_push(&scr_ra, g_pu); }
 static void p_run(int i) {
     if (p_self()) {
-        if (i == 0) { KbdArg a = { "Your status (empty clears it)", "Save", "", 40, 0, p_save_status, NULL }; snprintf(a.text, sizeof a.text, "%s", M.my_status); kbd_open(&a); }
-        else if (i == 1) { KbdArg a = { "About you (empty clears it)", "Save", "", 160, 0, p_save_bio, NULL }; snprintf(a.text, sizeof a.text, "%s", M.my_bio); kbd_open(&a); }
+        if (i == 0 || i == 1) mf_open(i);                                                        /* shows the current text first; Edit opens the keyboard */
         else p_open_ra();
         return;
     }
@@ -227,6 +227,32 @@ static int p_wrap(const Font *f, const char *text, int w, char lines[][100], int
     }
     return n;
 }
+
+/* ---------- your own status / About: the current text, then Edit ---------- */
+static int g_mf = 0;                                                                              /* 0 status, 1 about */
+static void mf_open(int which) { g_mf = which; app_push(&scr_myfield, NULL); }
+static void mf_edit(void) {
+    if (g_mf == 0) { KbdArg a = { "Your status (empty clears it)", "Save", "", 40, 0, p_save_status, NULL }; snprintf(a.text, sizeof a.text, "%s", M.my_status); kbd_open(&a); }
+    else { KbdArg a = { "About you (empty clears it)", "Save", "", 160, 0, p_save_bio, NULL }; snprintf(a.text, sizeof a.text, "%s", M.my_bio); kbd_open(&a); }
+}
+static void mf_enter(void *arg) { (void)arg; }
+static void mf_draw(SDL_Surface *s) {
+    ui_background(s);
+    const char *cur = g_mf ? M.my_bio : M.my_status; int max = g_mf ? 160 : 40; char cnt[24];
+    snprintf(cnt, sizeof cnt, "%d / %d", (int)strlen(cur), max); ui_title(s, g_mf ? "My about" : "My status", cnt);
+    const int x = 12, w = SCR_W - 24; int y = TITLE_H + 14;
+    const Font *f = g_mf ? F.s20 : F.s24b; int lh = font_height(f) + 4;
+    char ln[6][100]; int nl = cur[0] ? p_wrap(f, cur, w - 28, ln, g_mf ? 6 : 2) : 1;
+    int h = 34 + nl * lh + 10;
+    gfx_box(s, x, y, w, h, 3, C_INK, C_PANEL, 3); text_draw(s, F.s16, x + 14, y + 6, "CURRENT", C_SUB);
+    if (!cur[0]) text_draw(s, F.s20, x + 14, y + 34, g_mf ? "Nothing set yet - friends see no About text" : "Nothing set yet - friends see no note", C_SUB);
+    else for (int i = 0; i < nl; i++) text_draw(s, f, x + 14, y + 34 + i * lh, ln[i], C_INK);
+    static const char *const lab[1] = { "Edit" };
+    ui_actionbar(s, lab, NULL, 1, 0);
+    ui_hints(s, "A|Edit;B|Back");
+}
+static void mf_key(int b) { if (b == B_B) app_pop(); else if (b == B_MENU) app_quit(); else if (b == B_A) mf_edit(); }
+const Screen scr_myfield = { "myfield", mf_enter, mf_draw, mf_key, NULL };
 static void p_draw(SDL_Surface *s) {
     ui_background(s); const Friend *f = pfriend(); int self = p_self();
     if (!self && !f) { ui_title(s, "Friend", ""); ui_hints(s, "B|Back"); return; }
