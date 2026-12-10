@@ -18,3 +18,5 @@ __pycache__/
 release/
 server/
 tools/server.local
+tools/
+mockups/
