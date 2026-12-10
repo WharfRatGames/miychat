@@ -114,7 +114,6 @@ static void cfg_load(Cfg *c) {
         else if (!strcmp(k, "ra_cfg")) snprintf(c->ra_cfg, sizeof c->ra_cfg, "%s", v);
         else if (!strcmp(k, "quick_flag")) snprintf(c->quick_flag, sizeof c->quick_flag, "%s", v);
         else if (!strcmp(k, "app_cmd_file")) snprintf(c->app_cmd_file, sizeof c->app_cmd_file, "%s", v);
-        else if (!strcmp(k, "force_retroarch")) c->force_ra = atoi(v);
         else if (!strcmp(k, "reply")) c->reply = atoi(v);
         else if (!strcmp(k, "p2p")) c->p2p = atoi(v);
         else if (!strcmp(k, "p2p_timeout")) { c->p2p_timeout = atoi(v); if (c->p2p_timeout < 1 || c->p2p_timeout > 120) c->p2p_timeout = 10; }
@@ -122,6 +121,7 @@ static void cfg_load(Cfg *c) {
     }
     fclose(f);
     }
+    c->force_ra = getenv("MIYCHAT_FORCE_RA") != NULL;               /* tests only: pretend RetroArch is running (not a config option) */
 }
 
 /* rewrite one key, keep the rest */
@@ -230,10 +230,20 @@ static int bio_recv(void *ctx, unsigned char *b, size_t n) {
     return r;
 }
 
-/* Cert dates can't be trusted until the clock is set (Miyoo boots with an old date): ignore date errors then. */
+#ifndef BUILD_EPOCH
+#define BUILD_EPOCH 1796860800LL                                    /* when this was built (release builds pass the real time): a clock earlier than this is wrong */
+#endif
+/* Why the last connection attempt failed, in words for the person at the Miyoo (shown in the app, also written to msgd.log). */
+static char g_why[100] = "";
+static void why_set(const char *fmt, ...) {
+    va_list ap; va_start(ap, fmt); vsnprintf(g_why, sizeof g_why, fmt, ap); va_end(ap);
+    time_t t = time(NULL); struct tm tm; gmtime_r(&t, &tm); char ts[32]; strftime(ts, sizeof ts, "%Y-%m-%d %H:%M UTC", &tm);
+    logf_("why: %s (Miyoo clock %s)", g_why, ts);
+}
+/* Cert dates can't be trusted while the clock is behind (a Miyoo without WiFi time can be months or years off): ignore date errors then. */
 static int verify_cb(void *ctx, mbedtls_x509_crt *crt, int depth, uint32_t *flags) {
     (void)ctx; (void)crt; (void)depth;
-    if (time(NULL) < 1735689600) *flags &= ~(uint32_t)(MBEDTLS_X509_BADCERT_EXPIRED | MBEDTLS_X509_BADCERT_FUTURE);
+    if (time(NULL) < BUILD_EPOCH) *flags &= ~(uint32_t)(MBEDTLS_X509_BADCERT_EXPIRED | MBEDTLS_X509_BADCERT_FUTURE);
     return 0;
 }
 
@@ -297,7 +307,7 @@ static int conn_open(Conn *c, const Cfg *cfg) {
     memset(c, 0, sizeof *c); c->fd = -1; c->tls = cfg->tls;
     struct addrinfo hints = { .ai_socktype = SOCK_STREAM }, *res = NULL; char port[8];
     snprintf(port, sizeof port, "%d", cfg->port);
-    if (getaddrinfo(cfg->host, port, &hints, &res) || !res) { logf_("dns failed for %s", cfg->host); return -1; }
+    if (getaddrinfo(cfg->host, port, &hints, &res) || !res) { logf_("dns failed for %s", cfg->host); why_set("No internet: can't find the server"); return -1; }
     int fd = -1;
     for (struct addrinfo *a = res; a && fd < 0; a = a->ai_next) {
         int s = socket(a->ai_family, SOCK_STREAM, 0); if (s < 0) continue;
@@ -309,10 +319,11 @@ static int conn_open(Conn *c, const Cfg *cfg) {
         if (r == 0) fd = s; else close(s);
     }
     freeaddrinfo(res);
-    if (fd < 0) { logf_("connect failed"); return -1; }
+    if (fd < 0) { logf_("connect failed"); why_set("Can't connect: check WiFi and internet"); return -1; }
     int one = 1; setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
     setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &one, sizeof one);
     c->fd = fd;
+    g_why[0] = 0;
     if (!c->tls) return 0;
     mbedtls_ssl_init(&c->ssl); mbedtls_ssl_config_init(&c->conf); mbedtls_x509_crt_init(&c->ca);
     mbedtls_ctr_drbg_init(&c->drbg); mbedtls_entropy_init(&c->entropy);
@@ -320,7 +331,7 @@ static int conn_open(Conn *c, const Cfg *cfg) {
     if ((rc = mbedtls_ctr_drbg_seed(&c->drbg, mbedtls_entropy_func, &c->entropy, (const unsigned char *)"msgd", 4)) ||
         (rc = mbedtls_x509_crt_parse(&c->ca, (const unsigned char *)CA_PEM, sizeof CA_PEM)) ||
         (rc = mbedtls_ssl_config_defaults(&c->conf, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT))) {
-        logf_("tls init failed: -0x%04x", -rc); conn_close(c); return -1;
+        logf_("tls init failed: -0x%04x", -rc); why_set("Secure connection setup failed (-0x%04x)", -rc); conn_close(c); return -1;
     }
     mbedtls_ssl_conf_min_tls_version(&c->conf, MBEDTLS_SSL_VERSION_TLS1_2);
     mbedtls_ssl_conf_authmode(&c->conf, MBEDTLS_SSL_VERIFY_REQUIRED);
@@ -328,7 +339,7 @@ static int conn_open(Conn *c, const Cfg *cfg) {
     mbedtls_ssl_conf_verify(&c->conf, verify_cb, NULL);
     mbedtls_ssl_conf_rng(&c->conf, mbedtls_ctr_drbg_random, &c->drbg);
     if ((rc = mbedtls_ssl_setup(&c->ssl, &c->conf)) || (rc = mbedtls_ssl_set_hostname(&c->ssl, cfg->host))) {
-        logf_("tls setup failed: -0x%04x", -rc); conn_close(c); return -1;
+        logf_("tls setup failed: -0x%04x", -rc); why_set("Secure connection setup failed (-0x%04x)", -rc); conn_close(c); return -1;
     }
     mbedtls_ssl_set_bio(&c->ssl, &c->fd, bio_send, bio_recv, NULL);
     time_t deadline = time(NULL) + 20;
@@ -340,7 +351,12 @@ static int conn_open(Conn *c, const Cfg *cfg) {
         }
         char eb[100]; mbedtls_strerror(rc, eb, sizeof eb);
         logf_("tls handshake failed: %s", eb);
-        if (rc == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED) logf_("certificate flags 0x%x", mbedtls_ssl_get_verify_result(&c->ssl));
+        if (rc == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED) {
+            uint32_t fl = mbedtls_ssl_get_verify_result(&c->ssl); logf_("certificate flags 0x%x", fl);
+            if (fl & (MBEDTLS_X509_BADCERT_EXPIRED | MBEDTLS_X509_BADCERT_FUTURE)) { time_t t = time(NULL); struct tm tm; gmtime_r(&t, &tm); why_set("Certificate dates fail: Miyoo clock is %04d-%02d-%02d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday); }
+            else why_set("Server certificate not trusted (0x%x)", fl);
+        } else if (rc == MBEDTLS_ERR_SSL_WANT_READ || rc == MBEDTLS_ERR_SSL_WANT_WRITE) why_set("Timed out: the server did not answer");
+        else why_set("Secure connection failed (-0x%04x)", -rc);
         conn_close(c); return -1;
     }
     return 0;
@@ -361,7 +377,7 @@ static int ws_handshake(Conn *c, const Cfg *cfg) {
         if (len >= 4 && !memcmp(resp + len - 4, "\r\n\r\n", 4)) break;
     }
     resp[len] = 0;
-    if (!strstr(resp, " 101 ")) { logf_("websocket upgrade refused: %.40s", resp); return -1; }
+    if (!strstr(resp, " 101 ")) { logf_("websocket upgrade refused: %.40s", resp); why_set("Server refused the connection: %.30s", resp); return -1; }
     /* verify Sec-WebSocket-Accept */
     uint8_t sha[20], want[40]; char in[80];
     snprintf(in, sizeof in, "%s258EAFA5-E914-47DA-95CA-C5AB0DC85B11", b64);
@@ -891,8 +907,12 @@ static void ipc_accept(void) {
 static int auth_exchange(const char *kind, const char *user, const char *pass, const char *email, char *tok, size_t toksz, char *err, size_t errsz) {
     Cfg cfg; cfg_load(&cfg); Conn c;
     snprintf(err, errsz, "{\"t\":\"error\",\"code\":\"unreachable\",\"msg\":\"could not reach server\"}");
-    if (conn_open(&c, &cfg) < 0) return 1;
-    if (ws_handshake(&c, &cfg) < 0) { conn_close(&c); return 1; }
+    g_why[0] = 0;
+    if (conn_open(&c, &cfg) < 0 || ws_handshake(&c, &cfg) < 0) {
+        if (c.fd >= 0) conn_close(&c);
+        char ew[220]; jesc_buf(ew, sizeof ew, g_why[0] ? g_why : "could not reach server");
+        snprintf(err, errsz, "{\"t\":\"error\",\"code\":\"unreachable\",\"msg\":\"%s\"}", ew); return 1;
+    }
     char eu[160], ep[300], out[600]; jesc_buf(eu, sizeof eu, user); jesc_buf(ep, sizeof ep, pass);
     snprintf(out, sizeof out, "{\"t\":\"%s\",\"user\":\"%s\",\"pass\":\"%s\"", kind, eu, ep);
     if (email && email[0]) { char ee[200]; jesc_buf(ee, sizeof ee, email); size_t n = strlen(out); snprintf(out + n, sizeof out - n, ",\"email\":\"%s\"", ee); }
@@ -916,9 +936,12 @@ static int auth_exchange(const char *kind, const char *user, const char *pass, c
 /* one-shot, not-logged-in exchange (password recovery): send the app's line, hand the server's answer back unchanged */
 static void anon_exchange(App *a, const char *line) {
     Cfg cfg; cfg_load(&cfg); Conn c;
-    const char *fail = "{\"t\":\"error\",\"code\":\"unreachable\",\"msg\":\"could not reach server\"}";
-    if (conn_open(&c, &cfg) < 0) { app_send(a, fail); return; }
-    if (ws_handshake(&c, &cfg) < 0) { conn_close(&c); app_send(a, fail); return; }
+    char fail[300]; g_why[0] = 0;
+    if (conn_open(&c, &cfg) < 0 || ws_handshake(&c, &cfg) < 0) {
+        if (c.fd >= 0) conn_close(&c);
+        char ew[220]; jesc_buf(ew, sizeof ew, g_why[0] ? g_why : "could not reach server");
+        snprintf(fail, sizeof fail, "{\"t\":\"error\",\"code\":\"unreachable\",\"msg\":\"%s\"}", ew); app_send(a, fail); return;
+    }
     ws_send(&c, 1, line, strlen(line));
     int op; char *pl = NULL; size_t pn;
     if (ws_recv(&c, 20000, &op, &pl, &pn) == 1 && pl && pl[0] == '{' && pn < 600) app_send(a, pl);
@@ -1063,7 +1086,7 @@ static void icon_child(int count, int mui, int vx, int vy) {
             if (fail) usleep(10000); else if (mono_ms() - t0 < 4) usleep(8000);
         } else {                                                     /* lowest priority repaint loop: spin only while the menu is drawing over the icon; rest when it has been quiet */
             if (did) last_fix = mono_ms();
-            if (mono_ms() - last_fix > 1500) usleep(2000); else sched_yield();
+            if (mono_ms() - last_fix > 250) usleep(1000); else sched_yield();
         }                                        /* lowest priority: repaint the instant the menu stops drawing (a pause here brings the flicker back) */
     }
     for (int p = 0; p < pages; p++)                                  /* put back what was underneath (only where it still shows our icon) */

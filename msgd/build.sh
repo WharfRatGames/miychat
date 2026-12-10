@@ -10,7 +10,7 @@ fi
 export PATH=/opt/miyoomini-toolchain/bin:$PATH
 python3 gen_certs.py 2>/dev/null || true
 mkdir -p dist
-arm-linux-gnueabihf-gcc -Os -Wall -march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=hard -ffunction-sections -fdata-sections \
+arm-linux-gnueabihf-gcc -Os -Wall -DBUILD_EPOCH=$(date +%s)LL -march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=hard -ffunction-sections -fdata-sections \
   -Ideps/stage/include -Isrc -o dist/msgd src/msgd.c deps/monocypher/monocypher.c deps/stage/lib/libmbedtls_all.a -Wl,--gc-sections
 arm-linux-gnueabihf-strip dist/msgd
 chown "${HOSTUID:-0}:${HOSTGID:-0}" dist dist/msgd 2>/dev/null || true

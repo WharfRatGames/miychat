@@ -75,10 +75,10 @@ class Base(unittest.IsolatedAsyncioTestCase):
         os.mkdir(self.dir)
         self.cfg = self.dir + "/config"
         with open(self.cfg, "w") as f:
-            f.write("host=127.0.0.1\nport=%d\ntls=0\nvibe=0\nforce_retroarch=1\nreply=0\nra_port=%d\n"
+            f.write("host=127.0.0.1\nport=%d\ntls=0\nvibe=0\nreply=0\nra_port=%d\n"
                     % (self.srv.port, self.udp.getsockname()[1]))
         self.blog = t + "/banner.log"
-        self.env = dict(os.environ, MIYCHAT_DIR=self.dir, MIYCHAT_SOCK=self.sock, MIYCHAT_BANNER_LOG=self.blog, MIYCHAT_IDLE_EVDEV="/dev/null")
+        self.env = dict(os.environ, MIYCHAT_DIR=self.dir, MIYCHAT_SOCK=self.sock, MIYCHAT_BANNER_LOG=self.blog, MIYCHAT_IDLE_EVDEV="/dev/null", MIYCHAT_FORCE_RA="1")
         self.procs, self.clients, self.apps = [], [], []
 
     async def asyncTearDown(self):
@@ -749,3 +749,20 @@ class TestReplyFromGame(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestWhy(Base):
+    """A failed sign-in says why in words (and the clock is shown when the certificate dates are the problem)."""
+    async def test_cannot_connect_says_so(self):
+        import socket
+        s = socket.socket(); s.bind(("127.0.0.1", 0)); dead = s.getsockname()[1]; s.close()      # a port nobody listens on
+        cfg = self.read_cfg(); cfg["port"] = str(dead)
+        with open(self.cfg, "w") as f:
+            f.write("".join("%s=%s\n" % kv for kv in cfg.items()))
+        await self.start_msgd()
+        a = await self.app()
+        await a.until_state("not_logged_in")
+        await a.send({"t": "signup", "user": "dev", "pass": "secret123"})
+        err = await a.until("error")
+        self.assertEqual(err["code"], "unreachable")
+        self.assertIn("Can't connect", err["msg"])
