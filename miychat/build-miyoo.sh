@@ -16,7 +16,7 @@ arm-linux-gnueabihf-gcc -Os -Wall -march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=ha
 arm-linux-gnueabihf-strip "$OUT/miychat"
 cp build/fonts.dat "$OUT/fonts.dat"; mkdir -p "$OUT/fonts"; cp build/fonts/*.dat build/fonts/fonts.txt "$OUT/fonts/"
 cp assets/ca.pem "$OUT/ca.pem"
-cp dist-files/App/Miychat/config.json dist-files/App/Miychat/launch.sh dist-files/App/Miychat/icon.png dist-files/App/Miychat/chime.wav "$OUT/"
+cp dist-files/App/Miychat/config.json dist-files/App/Miychat/launch.sh dist-files/App/Miychat/icon.png dist-files/App/Miychat/message.wav dist-files/App/Miychat/online.wav "$OUT/"
 date +%Y%m%d.%H%M > "$OUT/version.txt"
 chmod +x "$OUT/miychat" "$OUT/launch.sh"
 chown -R "${HOSTUID:-0}:${HOSTGID:-0}" dist 2>/dev/null || true

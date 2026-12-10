@@ -432,18 +432,19 @@ static void vibrate(const Cfg *cfg) {
     gpio_write(p, on); usleep(90000); gpio_write(p, off); usleep(90000); gpio_write(p, on); usleep(90000); gpio_write(p, off);
 }
 
-/* the message chime: ffplay (shipped with OnionOS) plays App/Miychat/chime.wav; started detached so nothing waits for it */
-static void chime(const Cfg *cfg) {
+/* sounds: ffplay (shipped with OnionOS) plays App/Miychat/message.wav (new message, a bubble pop) or online.wav (friend came online, a bell); started detached so nothing waits for it */
+static void chime(const Cfg *cfg, const char *file) {
     if (!cfg->sound) return;
     const char *tl = getenv("MIYCHAT_BANNER_LOG");
-    if (tl) { FILE *f = fopen(tl, "a"); if (f) { fputs("SOUND\n", f); fclose(f); } return; }
-    char wav[300]; snprintf(wav, sizeof wav, "%s/../App/Miychat/chime.wav", g_dir);
+    if (tl) { FILE *f = fopen(tl, "a"); if (f) { fprintf(f, "SOUND|%s\n", file); fclose(f); } return; }
+    char wav[300]; snprintf(wav, sizeof wav, "%s/../App/Miychat/%s.wav", g_dir, file);
     struct stat st; if (stat(wav, &st)) return;
     pid_t p = fork(); if (p < 0) return;
     if (p == 0) {
         if (fork() != 0) _exit(0);                                  /* detach: the grandchild plays, init reaps it */
         int nul = open("/dev/null", O_RDWR); if (nul >= 0) { dup2(nul, 0); dup2(nul, 1); dup2(nul, 2); }
-        setenv("LD_LIBRARY_PATH", "/mnt/SDCARD/miyoo/lib:/mnt/SDCARD/.tmp_update/lib:/lib:/config/lib:/customer/lib", 1);
+        setenv("LD_LIBRARY_PATH", "/lib:/config/lib:/mnt/SDCARD/miyoo/lib:/mnt/SDCARD/.tmp_update/lib:/mnt/SDCARD/.tmp_update/lib/parasyte", 1);
+        if (nice(-10) == -1 && errno) {}                              /* msgd itself runs at a low priority: the sound must not stutter */
         setenv("LD_PRELOAD", "/mnt/SDCARD/miyoo/lib/libpadsp.so", 1);   /* sound goes through the OnionOS audio server, as for games */
         execl("/mnt/SDCARD/.tmp_update/bin/ffplay", "ffplay", "-nodisp", "-autoexit", "-t", "3", "-loglevel", "quiet", wav, (char *)NULL);
         _exit(0);
@@ -593,11 +594,14 @@ static void banner_child(const char *who, const char *msg, const char *hint, int
         }
     _exit(0);
 }
+static void icon_stop(void);
+static void icon_forget(void);
 static void banner_show(const Cfg *cfg, const char *from, const char *text, const char *hint, int ms) {
     (void)cfg;
     const char *tl = getenv("MIYCHAT_BANNER_LOG");                  /* tests: record the banner instead of drawing it */
     if (tl) { FILE *f = fopen(tl, "a"); if (f) { fprintf(f, "%s|%s|%s%s%s\n", from, text, hint ? hint : "", strcmp(g_bn_label, "NEW MESSAGE") ? "|" : "", strcmp(g_bn_label, "NEW MESSAGE") ? g_bn_label : ""); fclose(f); } return; }
     if (g_banner > 0) { kill(g_banner, SIGTERM); waitpid(g_banner, NULL, 0); g_banner = 0; }
+    icon_stop(); icon_forget();                                       /* the icon helpers would keep repainting over the card: stop them first */
     char w[48], t[200], h[60]; snprintf(w, sizeof w, "%s", from); snprintf(t, sizeof t, "%s", text); snprintf(h, sizeof h, "%s", hint ? hint : "");
     pid_t p = fork(); if (p < 0) return;
     if (p == 0) banner_child(w, t, h, ms);
@@ -799,8 +803,8 @@ static void notify_as(const Cfg *cfg, const char *label, const char *from, const
         g_bn_label = "NEW MESSAGE";
         if (ra) reply_arm(cfg, from);
     }
+    if (!strcmp(label, "NEW MESSAGE")) chime(cfg, "message");        /* right after the card appears, before the (slow) vibration */
     if (cfg->vibe) vibrate(cfg);
-    if (!strcmp(label, "NEW MESSAGE")) chime(cfg);
 }
 
 /* ---------- inbox ---------- */
@@ -1061,6 +1065,7 @@ static void icon_child(int count, int mui, int vx, int vy) {
         }
     _exit(0);
 }
+static void icon_forget(void) { g_icon_n = 0; }
 static void icon_stop(void) { if (g_icon > 0) { kill(-g_icon, SIGTERM); waitpid(g_icon, NULL, 0); g_icon = 0; } }
 static void presence_flush(int force);
 static void icon_tick(void) {                                    /* about every 1.5 s: show, update or remove the icon */
@@ -1231,6 +1236,7 @@ static void alert_online(const char *user, const char *display, const char *game
     snprintf(t, sizeof t, "%s", m);
     g_bn_label = "FRIEND ONLINE"; g_bn_colon = 0;
     banner_show(&c, w, t, "", 3000);
+    chime(&c, "online");
     g_bn_label = "NEW MESSAGE"; g_bn_colon = 1;
 }
 static struct { char user[24], disp[40]; long long due; } g_pend = { "", "", 0 };   /* an alert waits ~2 s so a game that is announced right after "online" is named in it */

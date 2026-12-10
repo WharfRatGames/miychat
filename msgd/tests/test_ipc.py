@@ -329,7 +329,7 @@ class TestMessageSound(Base):
         await asyncio.sleep(0.5)
         await al.send({"t": "send", "to": "dev", "text": "hello"})
         await self.wait_banner(lambda l: l.startswith("alice|hello"))
-        self.assertIn("SOUND", open(self.blog).read())
+        self.assertIn("SOUND|message", open(self.blog).read())
 
 
 class TestOnlineAlerts(Base):
@@ -360,6 +360,7 @@ class TestOnlineAlerts(Base):
         line = await self.wait_banner(lambda l: l.startswith("alice|is online"))
         self.assertTrue(line.endswith("|FRIEND ONLINE"), line)
         self.assertNotIn(":", line)
+        self.assertIn("SOUND|online", open(self.blog).read())
 
     async def test_alert_names_the_game_when_it_follows_right_away(self):
         with open(self.cfg, "a") as f:
