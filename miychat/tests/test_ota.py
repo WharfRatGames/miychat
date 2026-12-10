@@ -131,6 +131,12 @@ class TestOta(OtaCase):
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.read("App/Miychat/version.txt"), NEW)
 
+    def test_launch_prompt_shows_over_the_first_screen_and_not_now_continues(self):
+        self.release()
+        r = self.run_app("expect screen nohelper\nota quiet\nota wait available\nexpect screen update\nshot launch\nkey b\nexpect screen nohelper\nota quiet\nota wait available\nexpect screen nohelper\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(self.read("App/Miychat/version.txt"), OLD)
+
     def test_update_screen_error_and_up_to_date(self):
         go = "demo\nkey down\nkey down\nkey down\nkey down\nkey down\nkey right\nkey a\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey a\nexpect screen update\n"
         self.release(sign=False)
@@ -143,3 +149,21 @@ class TestOta(OtaCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestBattery(unittest.TestCase):
+    """Friends title bar shows the battery % (device file) left of the online text; nothing when there is no battery."""
+    def shot(self, bat):
+        import hashlib
+        with tempfile.TemporaryDirectory() as t:
+            env = dict(os.environ, SDL_VIDEODRIVER="dummy", MC_ASSETS=os.path.join(os.path.dirname(APP)), MIYCHAT_ROOT=t,
+                       MIYCHAT_BATTERY_DIR=os.path.join(t, "none"))
+            if bat:
+                os.mkdir(t + "/b"); open(t + "/b/capacity", "w").write("%d\n" % bat[0]); open(t + "/b/status", "w").write(bat[1] + "\n"); env["MIYCHAT_BATTERY_DIR"] = t + "/b"
+            open(t + "/s.txt", "w").write("demo\nshot f\n")
+            r = subprocess.run([APP, "--script", t + "/s.txt", "--out", t], env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return hashlib.md5(open(t + "/f.bmp", "rb").read()).hexdigest()
+    def test_battery_icon_drawn_only_when_reported(self):
+        none = self.shot(None); a = self.shot((87, "Discharging")); b = self.shot((15, "Discharging")); c = self.shot((87, "Charging"))
+        self.assertEqual(len({none, a, b, c}), 4)

@@ -47,6 +47,7 @@ static void open_chat_request(void) {
 /* login screen when msgd says we're not logged in; friends once we are (never steals focus from the keyboard etc.) */
 void app_route(void) {
     const Screen *top = app_top();
+    if (top == &scr_update) return;                     /* the update question stays up until answered */
     if (!M.msgd_up) { if (top != &scr_nohelper) app_reset(&scr_nohelper, NULL); return; }
     if (!strcmp(M.state, "not_logged_in")) { if (top != &scr_login && top != &scr_signup && top != &scr_reset && top != &scr_kbd) app_reset(&scr_login, NULL); return; }
     if (top == &scr_login || top == &scr_signup || top == &scr_reset || top == &scr_nohelper) app_reset(&scr_friends, NULL);

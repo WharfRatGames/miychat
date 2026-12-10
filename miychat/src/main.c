@@ -33,6 +33,8 @@ static void pump_ipc(void) {
     int guard = 0; J *ev;
     while (guard++ < 40 && (ev = ipc_next())) { app_event(ev); j_free(ev); }
     if (ota_poll()) app_dirty();
+    { static int prompted = 0;                          /* start-up check found a newer version: ask once, before login too */
+      if (!prompted && O.state == OTA_AVAILABLE && O.silent) { prompted = 1; if (app_top() != &scr_update) app_push(&scr_update, NULL); app_dirty(); } }
     if (!g_demo && !ipc_connected() && M.msgd_up) { M.msgd_up = 0; snprintf(M.state, sizeof M.state, "offline"); app_route(); app_dirty(); }
 }
 
@@ -99,6 +101,7 @@ static int run_script(const char *file, const char *outdir) {
         }
         else if (!strcmp(line, "ota")) {                 /* ota check | ota install | ota wait STATE (max 20 s) */
             if (arg && !strcmp(arg, "check")) ota_check(0);
+            else if (arg && !strcmp(arg, "quiet")) ota_check(1);       /* the start-up check */
             else if (arg && !strcmp(arg, "install")) ota_install();
             else if (arg && !strncmp(arg, "wait ", 5)) {
                 static const char *nm[] = { "idle", "checking", "uptodate", "available", "downloading", "ready", "error" }; int okw = 0;

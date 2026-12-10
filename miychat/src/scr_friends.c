@@ -143,7 +143,7 @@ static void draw(SDL_Surface *s) {
         if (M.ni && !g_sort) { size_t n = strlen(right); snprintf(right + n, sizeof right - n, "  %d request%s", M.ni, M.ni == 1 ? "" : "s"); }
     }
     else snprintf(right, sizeof right, "%s", !strcmp(M.state, "connecting") ? "connecting…" : !strcmp(M.state, "banned") ? "account disabled" : "offline - reconnecting");
-    ui_title(s, "Friends", right);
+    ui_title_bat(s, "Friends", right);
     if (!M.nf) {
         gfx_box(s, 12, LIST_Y, SCR_W - 24, 120, 3, C_INK, C_PANEL, 3);
         text_draw(s, F.s20b, 36, LIST_Y + 22, "No friends yet.", C_INK);

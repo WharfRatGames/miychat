@@ -12,7 +12,7 @@ static void u_key(int b) {
         else if (O.state == OTA_READY) app_restart();
         else if (O.state == OTA_ERROR || O.state == OTA_UPTODATE) ota_check(0);
         break;
-    case B_B: if (O.state == OTA_CHECKING || O.state == OTA_DOWNLOADING) ota_cancel(); app_pop(); break;
+    case B_B: if (O.state == OTA_CHECKING || O.state == OTA_DOWNLOADING) ota_cancel(); app_pop(); app_route(); break;
     case B_MENU: app_quit(); break;
     }
 }

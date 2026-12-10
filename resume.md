@@ -1,6 +1,7 @@
 # Miychat - resume notes (as of 2026-12-10)
 
-Latest release **20261210.0237** (branch `onionos` on GitHub WharfRatGames/miychat; published on the Pi builds page, newest 5 zips kept). Pi server running the matching code (play time + profiles live since 2026-12-10 02:37).
+Latest release **20261210.0249** (launch update prompt before login; battery % left of "N online" in Friends title)
+(previous: 20261210.0237) (branch `onionos` on GitHub WharfRatGames/miychat; published on the Pi builds page, newest 5 zips kept). Pi server running the matching code (play time + profiles live since 2026-12-10 02:37).
 
 ## What exists
 - **Server** (Pi, user service `miychat`, gitignored `server/`): chat, friends, presence (activity levels, idle, silent-helper = idle), profiles (status 40 / About 160), play-time sessions (`sessions` table, `activity()`: each game once, last played = when closed, total, last 14 days), email recovery, file-offer signalling + 128 MiB relay. Old copies of `server.py` are kept on the Pi as `server.py.bak-<time>`.

@@ -32,6 +32,7 @@ int ui_set_font(int i);                               /* switch now and remember
 
 void ui_background(SDL_Surface *s);
 void ui_title(SDL_Surface *s, const char *left, const char *right);
+void ui_title_bat(SDL_Surface *s, const char *left, const char *right);   /* + battery icon and % left of the right text */
 /* spec: "A|Open;X|Add friend;Y|Settings;Menu|Exit" */
 void ui_hints(SDL_Surface *s, const char *spec);
 /* labels like "Quick reply|Quick" (the short form is used when the full one does not fit); tags[i] = small badge text or NULL; sel -1 = bar not focused */

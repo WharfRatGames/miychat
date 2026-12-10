@@ -54,6 +54,37 @@ void ui_title(SDL_Surface *s, const char *left, const char *right) {
     if (right && right[0]) text_draw(s, F.s16, SCR_W - 12 - text_width(F.s16, right), (TITLE_H - 4 - font_height(F.s16)) / 2, right, 0xbfe6ff);
 }
 
+/* battery level (device file, re-read every 30 s; test override MIYCHAT_BATTERY_DIR). -1 = no battery reported */
+static int battery_read(int *charging) {
+    static int pct = -2, chg = 0; static Uint32 at = 0;
+    if (pct != -2 && SDL_GetTicks() - at < 30000) { *charging = chg; return pct; }
+    at = SDL_GetTicks(); pct = -1; chg = 0;
+    const char *d[] = { getenv("MIYCHAT_BATTERY_DIR"), "/sys/class/power_supply/battery", "/sys/class/power_supply/BAT0" };
+    for (int i = 0; i < 3; i++) if (d[i]) {
+        char p[300], b[40]; snprintf(p, sizeof p, "%s/capacity", d[i]); FILE *f = fopen(p, "r"); if (!f) continue;
+        int v = -1; if (fscanf(f, "%d", &v) != 1) v = -1; fclose(f); if (v < 0 || v > 100) continue;
+        pct = v; snprintf(p, sizeof p, "%s/status", d[i]); f = fopen(p, "r");
+        if (f) { if (fgets(b, sizeof b, f)) chg = !strncmp(b, "Charging", 8) || !strncmp(b, "Full", 4); fclose(f); }
+        break;
+    }
+    *charging = chg; return pct;
+}
+/* title bar with the battery icon + percentage at the LEFT of the right-hand text */
+void ui_title_bat(SDL_Surface *s, const char *left, const char *right) {
+    ui_title(s, left, right);
+    int chg, pct = battery_read(&chg); if (pct < 0) return;
+    char t[16]; snprintf(t, sizeof t, "%d%%", pct);
+    int rw = right && right[0] ? text_width(F.s16, right) + 22 : 0, th = font_height(F.s16);
+    int x = SCR_W - 12 - rw - text_width(F.s16, t), cy = (TITLE_H - 4) / 2;
+    text_draw(s, F.s16, x, cy - th / 2, t, pct <= 20 && !chg ? 0xffd0cc : C_WHITE);
+    int bx = x - 14 - 40;                                   /* cell 40 wide incl. border, nub 4 */
+    gfx_rect(s, bx, cy - 11, 38, 22, C_WHITE); gfx_rect(s, bx + 3, cy - 8, 32, 16, C_INK); gfx_rect(s, bx + 38, cy - 5, 4, 10, C_WHITE);
+    int fw = 28 * pct / 100; if (pct > 0 && fw < 4) fw = 4;
+    uint32_t col = chg ? 0x58e03a : pct <= 20 ? 0xff5a4d : 0x58e03a;
+    for (int px = 0; px < fw; px += 7) gfx_rect(s, bx + 5 + px, cy - 6, (px + 5 < fw ? 5 : fw - px), 12, col);
+    if (chg) { gfx_rect(s, bx + 17, cy - 8, 4, 8, C_WHITE); gfx_rect(s, bx + 15, cy - 1, 6, 3, C_WHITE); gfx_rect(s, bx + 17, cy + 1, 4, 7, C_WHITE); }
+}
+
 void ui_hints(SDL_Surface *s, const char *spec) {
     gfx_rect(s, 0, SCR_H - HINTS_H, SCR_W, HINTS_H, C_GRASS); gfx_rect(s, 0, SCR_H - HINTS_H, SCR_W, 4, C_INK);
     int x = 12, cy = SCR_H - HINTS_H + 4 + (HINTS_H - 4) / 2;
