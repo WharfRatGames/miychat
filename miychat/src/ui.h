@@ -40,6 +40,7 @@ void ui_list_frame(SDL_Surface *s, int x, int y, int w, int h);
 void ui_badge(SDL_Surface *s, int right_x, int y, const char *text);
 void ui_fit(const Font *f, const char *in, int max_w, char *out, int cap);   /* shorten with .. to fit */
 int ui_tick(SDL_Surface *s, int x, int y, int dbl, uint32_t rgb);
+void ui_arrow(SDL_Surface *s, int cx, int cy, int up, int on);      /* scroll arrow */
 void ui_dot(SDL_Surface *s, int x, int y, int state);          /* round status light, 20x20: 0 offline red, 1 online green, 2 idle yellow */
 
 #endif

@@ -162,8 +162,7 @@ static void draw(SDL_Surface *s) {
         } else draw_row(s, &M.f[g_item[i].f], ry, i == si, i == last - 1 || (i + 1 < g_nitem && g_item[i + 1].f < 0));
         ry += item_h(i);
     }
-    if (g_top > 0) text_draw(s, F.s16b, SCR_W - 34, LIST_Y - 2, "^", C_INK);
-    if (last < g_nitem) text_draw(s, F.s16b, SCR_W - 34, LIST_Y + h + 8, "v", C_INK);
+    ui_arrow(s, SCR_W - 70, LIST_Y + h + 22, 1, g_top > 0); ui_arrow(s, SCR_W - 30, LIST_Y + h + 22, 0, last < g_nitem);
     draw_bar(s);
     ui_hints(s, g_bar >= 0 ? "A|Choose;Left/Right|Move;B|Back" : "A|Chat;Right|Profile;Y|Sort;B|Exit");
 }

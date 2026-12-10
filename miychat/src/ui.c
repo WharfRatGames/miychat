@@ -88,6 +88,13 @@ void ui_actionbar(SDL_Surface *s, const char *const *labels, const char *const *
     }
 }
 
+void ui_arrow(SDL_Surface *s, int cx, int cy, int up, int on) {          /* scroll arrow, 24 wide: lit when there is more in that direction */
+    uint32_t fill = on ? C_WHITE : 0x6f9fc4;
+    for (int i = 0; i < 12; i++) {
+        int w = 2 + i * 2, y = up ? cy - 7 + i : cy + 7 - i;
+        gfx_rect(s, cx - w / 2 - 2, y, w + 4, 1, C_INK); if (w > 2) gfx_rect(s, cx - w / 2, y, w, 1, fill);
+    }
+}
 void ui_list_frame(SDL_Surface *s, int x, int y, int w, int h) { gfx_box(s, x, y, w, h, 3, C_INK, C_PANEL, 3); }
 
 void ui_dot(SDL_Surface *s, int x, int y, int state) {

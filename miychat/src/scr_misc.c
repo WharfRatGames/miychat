@@ -203,8 +203,7 @@ static void s_draw(SDL_Surface *s) {
             text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + TY, v, g_ssel == NT + 4 ? C_INK : M.ra_user[0] ? 0x1f8a2c : C_SUB);
         } else text_draw(s, F.s20b, 30, ry + TY, "Log out", C_RED);
     }
-    if (top > 0) text_draw(s, F.s16b, SCR_W - 34, y - 6, "^", C_INK);
-    if (top + vis < total) text_draw(s, F.s16b, SCR_W - 34, y + vis * rowh - 4, "v", C_INK);
+    ui_arrow(s, SCR_W - 70, y + vis * rowh + 20, 1, top > 0); ui_arrow(s, SCR_W - 30, y + vis * rowh + 20, 0, top + vis < total);
     if (g_ssel == 2) { char fit[120]; ui_fit(F.s16, "Hardcore: the game restarts from power on", SCR_W - 24, fit, sizeof fit); text_draw_shadow(s, F.s16b, 12, y + vis * rowh + 10, fit, C_WHITE, C_INK); }
     ui_hints(s, g_ssel == NT + 1 ? "A|Next font;B|Back" : g_ssel == NT + 4 && M.ra_user[0] ? "A|Link;X|View mine;B|Back" : "A|Change;B|Back");
 }
