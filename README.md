@@ -7,27 +7,29 @@ Retro pixel look, made for a 640x480 screen and a D-pad.
 ## Features
 
 - **Friends-only chat.** Sign up with a username and password, add friends by name, and talk in simple text conversations with delivery and read ticks.
-- **Message pop-ups on any screen.** A small "NEW MESSAGE" card is drawn at the top of the screen over RetroArch, the OnionOS menu, other emulators and ports, with a buzz if vibration is on. It puts the picture back when it goes away.
+- **Message pop-ups on any screen.** A small "NEW MESSAGE" card (blue header strip, light panel, dark pixel border, in the same style as the app's own screens) is drawn at the top of the screen over RetroArch, the OnionOS menu, other emulators and ports, with a buzz if vibration is on. The sound starts first, before the card is drawn. The card puts the picture back when it goes away.
 - **Reply from a game.** Press **L + R** twice after a pop-up: the game is saved and closed, Miychat opens in that chat, and the game starts again from where you left it when you leave the app.
   > **Not advised with RetroAchievements hardcore mode.** Hardcore mode blocks loading save states, so the game cannot be put back where you left it: it starts again from power on and all progress since your last in-game save is lost. Miychat warns you first (press L + R twice again to confirm), but it is best to turn off *Reply from games* (Settings) for hardcore play.
 - **File sharing.** Send saves, save states and ROMs to a friend (nothing else - pictures, music, video or programs are refused, even if renamed to look like a save or ROM; a .zip must hold only ROMs). They get an offer in the chat and must accept before anything moves. Files go directly from Miyoo to Miyoo (no size limit); if that fails, a server relay can be used after asking. The receiver picks the folder and what to do if the name already exists.
 - **D-pad friendly.** Friends and chats have a bar of buttons at the bottom (Add friend, Settings / Write, Quick reply, Send file) alongside the X / Y shortcuts. Quick replies are editable.
-- **Profiles.** Each friend has a profile (offline friends too): a custom status (40 characters), an About text (160), what they are playing now, their recent games and apps, and a button to open their RetroAchievements. Each recent game or app appears once, with when it was last played (counted from when it was closed, or "playing now"), the total time played and the time in the last two weeks (counted from when the server started recording, 2026-12-10). You edit your own status and About from your own profile (Friends > My profile): pick Status or About to see the current text, then Edit.
+- **Profiles.** Each friend has a profile (offline friends too): a custom status (40 characters), an About text (160), what they are playing now, their recent games and apps, and a button to open their RetroAchievements. Each recent game or app appears once, with when it was last played (counted from when it was closed, or "playing now"), the total time played and the time in the last two weeks (counted from when the server started recording, 2026-12-10; games played before that show "Play time: not counted yet"). You edit your own status and About from your own profile (Friends > My profile): pick Status or About to see the current text, then Edit.
 - **Status lights.** Round lights show who is online (green), idle (yellow: screen off or no button for 10 minutes) or offline (red), next to the status text on chats and profiles.
 - **Friend activity.** The friends list shows who is online and what they are playing (read from RetroArch), sorted online-first / playing-first / unread-first / A-Z, with a profile showing their recent games. You choose who sees your games: everything, game only, online only or invisible.
-- **Unread envelope on the menu.** A small envelope with a count sits next to the battery on the OnionOS menu while you have unread messages (Settings: *Unread icon on menu*).
+- **Unread envelope on the menu.** A small envelope with a count sits next to the battery on the OnionOS menu while you have unread messages (Settings: *Unread icon on menu*). One low-priority helper repaints it; the menu stays fast.
+- **Battery and WiFi in the title bar.** The friends screen shows WiFi signal bars (1-4, red when weakest, dark when not connected) and the battery level with a percentage (red at 20% or less) to the left of the "N online" text. The battery comes from the file OnionOS keeps (`/tmp/percBat`), the signal from `/proc/net/wireless`; either is hidden if the device reports nothing.
+- **Recovery email needs a code.** Setting or changing the recovery email (Settings) mails a 6-digit code to the new address; it is only saved after you enter the code on the Verify email screen (number pad, six boxes; 15 minutes, 5 tries, resend with X). Until then the old address stays. Removing the email needs no code.
 - **Friend online alerts.** Optional card ("Name is online" / "Name is playing Game") when a friend connects (Settings, off by default).
 - **Message sound.** A short pop with each message pop-up, and a higher-pitched pop for friend-online alerts (Settings: *Message sound*), played through the OnionOS audio server. Sustained tones (a bell, a vibraphone, a plain beep) come out choppy on the Miyoo, so only short percussive sounds are used.
 - **Leaving asks first.** B or Menu on the friends screen shows "Leave Miychat? Close the app?" with Stay (default) and Exit.
 - **Says why it cannot connect.** A failed sign-in or sign-up shows the reason (no internet, server not found, wrong Miyoo clock, certificate problem); the same reason, with the Miyoo's date, goes to `.miychat/msgd.log` on a "why:" line. Certificate dates are ignored when the Miyoo's clock is behind the build date.
 - **Local time.** Times show in your time zone even if the Miyoo's own clock is wrong.
 - **11 fonts** to choose from in Settings (Share Tech Mono by default).
-- **Over-the-air updates** from inside the app (Settings > Check for updates). Releases are signed; only the author's signed releases install.
+- **Over-the-air updates.** When the app starts it checks for a new version; if there is one, an *Update available* screen comes up first (even before you log in, or if you have no account): **A** installs, **B** (Not now) carries on. Settings > Check for updates does the same on demand. Releases are signed; only the author's signed releases install.
 - **Do not disturb**, quiet hours, vibration, and optional start at boot.
 
 ## Screenshots
 
-Message banner drawn over the OnionOS menu (photo of the real screen, 640x480):
+Message banner over the OnionOS menu (the menu is a photo of the real screen; the card is the helper's own 640x480 rendering of the banner):
 
 ![Message banner over the OnionOS menu](docs/screenshots/banner-over-menu.png)
 
@@ -48,6 +50,10 @@ In the app:
 | Send menu | Quick replies | Settings |
 |---|---|---|
 | ![Send menu](docs/screenshots/send-menu.png) | ![Quick replies](docs/screenshots/quick-replies.png) | ![Settings](docs/screenshots/settings.png) |
+
+| Verify the recovery email |
+|---|
+| ![Email code with number pad](docs/screenshots/email-code.png) |
 
 ## How it fits together
 

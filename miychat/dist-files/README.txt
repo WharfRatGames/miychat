@@ -13,6 +13,8 @@ INSTALL
 FIRST RUN
   - Sign up with a username (3-16 letters, numbers or _) and a password (6+).
   - Add an email if you want to be able to recover a lost password. Without one it cannot be recovered.
+    (A new or changed recovery email in Settings is mailed a 6-digit code: enter it on the number pad to confirm.
+    The old address stays until you do.)
   - You can only message friends: press X on the friends list to send a friend request.
   - Your login is saved on the card, so you only type it once.
 
@@ -25,13 +27,16 @@ CONTROLS
 
 SETTINGS (Y on the friends list)
   Receive messages   ON keeps the helper running in the background (pop-ups while you play)
-  Pop-ups, Reply from games, Vibration, Do not disturb, Font (11 to choose from), Recovery email, Check for updates, Log out
+  Pop-ups, Reply from games, Vibration, Do not disturb, Font (11 to choose from), Recovery email (confirmed with a code by email), Check for updates, Log out
+
+TITLE BAR
+  The friends screen shows WiFi bars and the battery level (%) to the left of "N online". They are hidden if the Miyoo reports nothing.
 
 FRIEND ACTIVITY
   The friends list shows who is online and which game they are playing (name, system, how long). Press Right on a
   friend (online or offline) for their profile: their status and About, what they play now, and their recent games and apps,
   each listed once with when it was last played (from when it was closed), the total time played and the last two weeks.
-  Time is counted from the day the server started recording (10 Dec 2026). Y sorts the list (online / playing / unread / A-Z).
+  Time is counted from the day the server started recording (10 Dec 2026); older games show "Play time: not counted yet". Y sorts the list (online / playing / unread / A-Z).
   Your own profile (Friends > My profile) has Status and About: pick one to see the current text, then Edit.
   Settings > Who sees my games chooses what your friends see: Everything, Game only, Online only or Invisible.
   The game name comes from RetroArch (the helper asks it every 10 seconds while a game is running).
@@ -72,8 +77,8 @@ CAN'T CONNECT?
   Restart the Miyoo after installing or updating so the background helper starts.
 
 UPDATES
-  Settings > Check for updates downloads and installs new versions over WiFi (the app
-  checks by itself when it starts). Only releases signed by the Miychat author install.
+  When the app starts it checks for a new version; if one exists an "Update available" screen comes up first (also before you
+  log in): A installs it, B (Not now) carries on. Settings > Check for updates does the same any time. Only releases signed by the Miychat author install.
 
 NOTES
   - Only plain text up to 200 characters; emoji show as ?.
