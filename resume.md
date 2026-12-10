@@ -1,6 +1,7 @@
 # Miychat - resume notes (as of 2026-12-10)
 
-Latest release **20261210.0355** (banner in the menu style; WiFi + battery in Friends title, battery from /tmp/percBat; recovery email needs an emailed code; Settings badge on the button corner; sound starts first in msgd)
+Latest release **20261210.0432** (number pad for the email code; envelope icon = one low-priority repaint helper only, the vsync helper is gone and msgd kills stale orphan helpers on start; profiles show "Play time: not counted yet")
+(previous: 20261210.0355) (banner in the menu style; WiFi + battery in Friends title, battery from /tmp/percBat; recovery email needs an emailed code; Settings badge on the button corner; sound starts first in msgd)
 (previous: 20261210.0237) (branch `onionos` on GitHub WharfRatGames/miychat; published on the Pi builds page, newest 5 zips kept). Pi server running the matching code (play time + profiles live since 2026-12-10 02:37).
 
 ## What exists

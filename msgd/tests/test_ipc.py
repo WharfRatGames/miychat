@@ -429,6 +429,27 @@ class TestUnreadIcon(Base):
         self.assertEqual(self.icon_lines(), [])
 
 
+class TestStaleHelpers(Base):
+    """A leftover msgd process with no parent (an old icon helper) is killed when msgd starts; our own and unrelated processes are not."""
+    async def test_orphaned_msgd_is_killed_on_start(self):
+        import subprocess, signal
+        link = os.path.join(self.tmp.name, "msgd"); os.symlink("/bin/sleep", link)
+        other = os.path.join(self.tmp.name, "sleeper"); os.symlink("/bin/sleep", other)
+        subprocess.run(["sh", "-c", "%s 120 </dev/null >/dev/null 2>&1 & echo $! > %s/pid1; %s 120 </dev/null >/dev/null 2>&1 & echo $! > %s/pid2" % (link, self.tmp.name, other, self.tmp.name)], check=True)
+        await asyncio.sleep(0.3)
+        old = int(open(self.tmp.name + "/pid1").read()); unrelated = int(open(self.tmp.name + "/pid2").read())
+        try:
+            with open("/proc/%d/stat" % old) as f: ppid = int(f.read().rsplit(")", 1)[1].split()[1])
+            if ppid != 1: self.skipTest("orphans are not re-parented to pid 1 here (subreaper)")
+            await self.start_msgd(); await asyncio.sleep(1.0)
+            self.assertFalse(os.path.exists("/proc/%d" % old) and open("/proc/%d/stat" % old).read().rsplit(")", 1)[1].split()[0] != "Z", "the orphan is still running")
+            self.assertTrue(os.path.exists("/proc/%d" % unrelated), "an unrelated process was killed")
+        finally:
+            for pid in (old, unrelated):
+                try: os.kill(pid, signal.SIGKILL)
+                except OSError: pass
+
+
 class TestApps(Base):
     """An app opened from Apps shows up as playing (system APP); RetroArch wins when both run."""
     async def asyncSetUp(self):

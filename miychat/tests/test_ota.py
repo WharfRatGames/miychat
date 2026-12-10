@@ -153,7 +153,7 @@ class TestEmailVerifyScreens(unittest.TestCase):
         downs = "key down\n" * 10
         script = ("demo\n" + "key down\n" * 5 + "key right\nkey a\nexpect screen settings\n" + downs +
                   'event {"t":"email_code_sent","email":"a@example.com","minutes":15}\nexpect screen verify\nshot v1\n'
-                  'event {"t":"error","code":"bad_code","msg":"That code didn\'t work (4 tries left)"}\nshot v2\n'
+                  'key a\nkey a\nshot vk\nevent {"t":"error","code":"bad_code","msg":"That code didn\'t work (4 tries left)"}\nshot v2\n'
                   'event {"t":"email_set","has_email":true,"email":"a@example.com","pending_email":""}\nexpect screen settings\nshot s1\n'
                   'event {"t":"email_set","has_email":true,"email":"a@example.com","pending_email":"b@example.com"}\nshot s2\n')
         with tempfile.TemporaryDirectory() as t:
@@ -162,7 +162,7 @@ class TestEmailVerifyScreens(unittest.TestCase):
             r = subprocess.run([APP, "--script", t + "/s.txt", "--out", t], env=env, capture_output=True, text=True, timeout=60)
             self.assertEqual(r.returncode, 0, r.stderr)
             h = lambda n: hashlib.md5(open("%s/%s.bmp" % (t, n), "rb").read()).hexdigest()
-            self.assertEqual(len({h("v1"), h("v2"), h("s1"), h("s2")}), 4)
+            self.assertEqual(len({h("v1"), h("vk"), h("v2"), h("s1"), h("s2")}), 5)       # pad presses fill the boxes; a wrong-code error clears them
 
 
 if __name__ == "__main__":

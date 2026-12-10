@@ -328,7 +328,10 @@ static void p_draw(SDL_Surface *s) {
         text_draw(s, F.s20, x + 14, ry, fit, C_INK);
         if (tg) { int tx = x + w - 14 - agew - 14 - tg; gfx_box(s, tx, ry + 1, tg, font_height(F.s20) - 3, 2, C_INK, 0xbfe6ff, 0); text_draw(s, F.s16, tx + 7, ry + (font_height(F.s20) - font_height(F.s16)) / 2 - 1, rec[i].system, C_INK); }
         text_draw(s, F.s16, x + w - 14 - agew, ry + (font_height(F.s20) - font_height(F.s16)) / 2, ago, rec[i].now ? 0x1e8c32 : C_SUB);
-        if (rec[i].total >= 0) { char t1[16], t2[16], l[80]; fmt_play(rec[i].total, t1); fmt_play(rec[i].d14 < 0 ? 0 : rec[i].d14, t2); snprintf(l, sizeof l, "Total %s    2 weeks %s", t1, t2); text_draw(s, F.s16, x + 14, ry + font_height(F.s20) - 1, l, C_SUB); }
+        { char t1[16], t2[16], l[80];
+          if (rec[i].total >= 0) { fmt_play(rec[i].total, t1); fmt_play(rec[i].d14 < 0 ? 0 : rec[i].d14, t2); snprintf(l, sizeof l, "Total %s    2 weeks %s", t1, t2); }
+          else snprintf(l, sizeof l, "Play time: not counted yet");                    /* played before play time was kept */
+          text_draw(s, F.s16, x + 14, ry + font_height(F.s20) - 1, l, C_SUB); }
     }
     static const char *const mine[3] = { "Status", "About", "RA" };
     const char *lab[4] = { "Chat", "Quick reply|Quick", "Send file|File", f && f->ra ? "RA" : "~no RA" };

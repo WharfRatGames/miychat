@@ -1066,9 +1066,10 @@ static void icon_child(int count, int mui, int vx, int vy) {
     /* two helpers keep the icon on screen: one wakes at every vsync with a higher priority than the menu (puts it back before a new frame is shown),
      * one spins at the lowest priority (puts it back as soon as the menu stops drawing, e.g. while it waits for the flip) */
     setpgid(0, 0);
-    uint32_t zero = 0; int vs = ioctl(fd, FBIO_WAITFORVSYNC, &zero) == 0;
-    pid_t twin = vs ? fork() : -1; int spinner = twin == 0 || !vs;
-    if (!spinner) { if (nice(-10) == -1 && errno) {} } else if (nice(19)) {}
+    /* One low-priority repaint loop, nothing else: a second helper waiting for every frame (FBIO_WAITFORVSYNC) slowed the menu on the Miyoos
+     * that support it, and could hang in the kernel and survive a restart. That helper no longer exists. */
+    setpgid(0, 0);
+    if (nice(19)) {}
     while (!g_bn_stop) {
         int did = 0;
         for (int rep = 0; rep < 2; rep++) {                          /* check, repair, and once more right away (the menu may still be drawing) */
@@ -1082,13 +1083,9 @@ static void icon_child(int count, int mui, int vx, int vy) {
             for (int p = 0; p < pages; p++) for (int y = 0; y < IC_H; y++) if (xe[y] > xs[y]) memcpy(top[p] + y * stride + xs[y] * 4, rot + y * IC_W + xs[y], (size_t)(xe[y] - xs[y]) * 4);
         }
         if ((++spins & 63) == 0 && mui > 0 && kill(mui, 0)) break;  /* the menu is gone (a game starts): stop drawing at once */
-        if (!spinner) {                                              /* wait for the next frame; never spin: on some devices the wait returns at once */
-            long long t0 = mono_ms(); int fail = ioctl(fd, FBIO_WAITFORVSYNC, &zero);
-            if (fail) usleep(10000); else if (mono_ms() - t0 < 4) usleep(8000);
-        } else {                                                     /* lowest priority repaint loop: spin only while the menu is drawing over the icon; rest when it has been quiet */
-            if (did) last_fix = mono_ms();
-            if (mono_ms() - last_fix > 250) usleep(1000); else sched_yield();
-        }                                        /* lowest priority: repaint the instant the menu stops drawing (a pause here brings the flicker back) */
+        if (did) last_fix = mono_ms();
+        /* never a hot loop: re-reading the screen memory flat out slows the menu. Active: ~3000 checks/s (a frame is 16 ms); quiet: rest longer. */
+        if (mono_ms() - last_fix > 250) usleep(2000); else usleep(300);
     }
     for (int p = 0; p < pages; p++)                                  /* put back what was underneath (only where it still shows our icon) */
         for (int y = 0; y < IC_H; y++) for (int x = xs[y]; x < xe[y]; x++) {
@@ -1376,6 +1373,25 @@ static int cmd_auth(const char *kind, const char *user, const char *pass) {
 
 static void on_sig(int s) { (void)s; g_stop = 1; }
 
+/* Helpers left over from older versions (an icon helper waiting for the screen, orphaned when msgd was restarted) must not survive an update:
+ * once we are the one running msgd, kill every other msgd process that has no parent left (not ours, not the supervisor's). */
+static void sweep_stale_helpers(void) {
+    DIR *d = opendir("/proc"); if (!d) return;
+    struct dirent *e; pid_t me = getpid();
+    while ((e = readdir(d))) {
+        if (!isdigit((unsigned char)e->d_name[0])) continue;
+        pid_t pid = (pid_t)atoi(e->d_name); if (pid == me) continue;
+        char p[64], b[300]; snprintf(p, sizeof p, "/proc/%s/stat", e->d_name);
+        FILE *f = fopen(p, "r"); if (!f) continue;
+        size_t n = fread(b, 1, sizeof b - 1, f); fclose(f); b[n] = 0;
+        char *lp = strchr(b, '('), *rp = strrchr(b, ')'); if (!lp || !rp || rp < lp) continue;
+        if (strncmp(lp + 1, "msgd", (size_t)(rp - lp - 1)) || rp - lp - 1 != 4) continue;
+        int ppid = 0; char st; if (sscanf(rp + 2, "%c %d", &st, &ppid) != 2) continue;
+        if (ppid == 1) { kill(pid, SIGKILL); logf_("stopped a leftover helper (pid %d) from an older version", (int)pid); }
+    }
+    closedir(d);
+}
+
 int main(int argc, char **argv) {
     const char *d = getenv("MIYCHAT_DIR"); if (d) snprintf(g_dir, sizeof g_dir, "%s", d);
     signal(SIGPIPE, SIG_IGN); signal(SIGTERM, on_sig); signal(SIGINT, on_sig);
@@ -1398,6 +1414,7 @@ int main(int argc, char **argv) {
     int io = ipc_open();
     if (io == -1) { fprintf(stderr, "msgd is already running\n"); return 0; }
     if (io < 0) return 1;
+    sweep_stale_helpers();
     long long last_id = inbox_last_id(); int backoff = 2;
     logf_("msgd started (dir %s)", g_dir);
     while (!g_stop) {
