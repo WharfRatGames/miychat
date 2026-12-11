@@ -7,7 +7,7 @@ typedef struct {
     OtaState state;
     char cur[24], new_ver[24];     /* installed / offered version ("20261204.2032") */
     char err[96];                  /* shown when state == OTA_ERROR */
-    char notes[160];               /* optional release note from the manifest */
+    char notes[1024];               /* optional release note from the manifest */
     long long done, total;         /* bytes downloaded / to download */
     int silent;                    /* the check was automatic: don't show errors */
     int restart_msgd;              /* helper was replaced: launch.sh will restart it (flag file .miychat/restart_msgd) */

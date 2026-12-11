@@ -46,7 +46,7 @@ class OtaCase(unittest.TestCase):
         os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, "wb") as f: f.write(data if isinstance(data, bytes) else data.encode())
 
-    def release(self, version=NEW, files=None, sign=True, key=None, tamper=None):
+    def release(self, version=NEW, files=None, sign=True, key=None, tamper=None, notes="Test release"):
         files = files or {"App/Miychat/miychat": "new-binary", "App/Miychat/launch.sh": "same-launcher",
                           ".miychat/msgd": "new-msgd", "App/Miychat/version.txt": version}
         ent = []
@@ -55,7 +55,7 @@ class OtaCase(unittest.TestCase):
             ent.append({"p": p, "size": len(b), "sha512": hashlib.sha512(b).hexdigest()})
             if ".." not in p and not p.startswith("/"):       # (never let the fixture itself write outside web/)
                 self.write(self.web + "/files/" + p, tamper.get(p, b) if tamper and p in tamper else b)
-        man = json.dumps({"version": version, "notes": "Test release", "files": ent}).encode()
+        man = json.dumps({"version": version, "notes": notes, "files": ent}).encode()
         self.write(self.web + "/manifest.json", man)
         sig = (key or self.key).sign(man).hex() if sign else "00" * 64
         self.write(self.web + "/manifest.sig", sig + "\n")
@@ -136,6 +136,15 @@ class TestOta(OtaCase):
         r = self.run_app("expect screen nohelper\nota quiet\nota wait available\nexpect screen update\nshot launch\nkey b\nexpect screen nohelper\nota quiet\nota wait available\nexpect screen nohelper\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.read("App/Miychat/version.txt"), OLD)
+
+    def test_long_release_notes_are_shown_in_full_and_scroll(self):
+        notes = "\n".join("- Change number %d: something that was fixed or added in this release of Miychat" % i for i in range(1, 13))
+        self.release(notes=notes)
+        r = self.run_app("expect screen nohelper\nota quiet\nota wait available\nexpect screen update\nshot notes1\n" + "key down\n" * 30 + "shot notes2\nkey up\nshot notes3\n")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        import hashlib as h
+        d = lambda n: h.md5(open(os.path.join(self.out, n + ".bmp"), "rb").read()).hexdigest()
+        self.assertNotEqual(d("notes1"), d("notes2")); self.assertNotEqual(d("notes2"), d("notes3"))
 
     def test_update_screen_error_and_up_to_date(self):
         go = "demo\nkey down\nkey down\nkey down\nkey down\nkey down\nkey right\nkey a\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey a\nexpect screen update\n"
