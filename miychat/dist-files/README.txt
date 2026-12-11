@@ -67,8 +67,8 @@ SENDING FILES
   Your friend gets a "File offer" screen on top of whatever they are doing in Miychat (or as soon as they open
   the app, after seeing the pop-up) and must press A (Accept) before anything is sent. B declines, X means Later. They choose
   the folder (a sensible one is suggested), and if the name already exists they pick Keep both / Replace.
-  Files go straight from Miyoo to Miyoo with no size limit. If a direct connection is not possible you
-  are asked before the Miychat server is used instead (up to 750 MB).
+  Files go straight from Miyoo to Miyoo with no size limit. If a direct connection is not possible the
+  Miychat server carries the file instead (up to 750 MB) and deletes it as soon as it has arrived.
   Only the SD card is used: the App, miyoo, RetroArch and Emu folders and hidden folders are never offered.
 
 CAN'T CONNECT?
