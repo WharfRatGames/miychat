@@ -168,6 +168,20 @@ static void button(SDL_Surface *s, int x, int y, int w, int h, const char *label
     gfx_box(s, x, y, w, h, 3, C_INK, sel ? C_GREEN : C_WHITE, 3); text_draw(s, F.s20b, x + (w - text_width(F.s20b, label)) / 2, y + (h - font_height(F.s20b)) / 2, label, fg);
 }
 static void centered(SDL_Surface *s, const Font *f, int y, const char *t, uint32_t c) { text_draw(s, f, (SCR_W - text_width(f, t)) / 2, y, t, c); }
+
+/* the file panel shared by the offer, save-to and transfer screens: icon, name (wraps to 2 lines), size, and an optional wrapped status line; returns the y below it */
+static int file_panel(SDL_Surface *s, int y, const char *name, const char *size_txt, const char *status, uint32_t scol) {
+    const int tx = 76, tw = SCR_W - 24 - (tx - 12) - 14; char ln[2][256], st[2][256]; int n = text_wrap(F.s20b, name, tw, ln, 2), ns = 0;
+    if (n == 2) { const char *rest = strstr(name, ln[1]); if (rest && rest[strlen(ln[1])]) { char tmp[256]; ui_fit(F.s20b, rest, tw, tmp, sizeof tmp); snprintf(ln[1], 256, "%s", tmp); } }
+    if (status && status[0]) ns = text_wrap(F.s16b, status, tw, st, 2);
+    int fh = font_height(F.s20b), f16 = font_height(F.s16), f16b = font_height(F.s16b);
+    int h = 10 + n * (fh + 2) + f16 + 6 + (ns ? 4 + ns * (f16b + 2) : 0) + 8;
+    gfx_box(s, 12, y, SCR_W - 24, h, 3, C_INK, C_PANEL, 3); icon_file(s, 28, y + h / 2 - 11);
+    int ty = y + 10; for (int i = 0; i < n; i++, ty += fh + 2) text_draw(s, F.s20b, tx, ty, ln[i], C_INK);
+    text_draw(s, F.s16, tx, ty + 2, size_txt, C_SUB); ty += f16 + 6;
+    for (int i = 0; i < ns; i++, ty += f16b + 2) text_draw(s, F.s16b, tx, ty + 4, st[i], scol);
+    return y + h;
+}
 static void wrapped(SDL_Surface *s, const Font *f, int x, int y, int w, const char *t, uint32_t c, int center) {
     char ln[6][256]; int n = text_wrap(f, t, w, ln, 6);
     for (int i = 0; i < n; i++) text_draw(s, f, center ? x + (w - text_width(f, ln[i])) / 2 : x, y + i * (font_height(f) + 2), ln[i], c);
@@ -353,13 +367,13 @@ static void d_draw(SDL_Surface *s) {
     if (!x) { ui_title(s, "File", ""); centered(s, F.s20b, 180, "This offer is gone.", C_INK); ui_hints(s, "B|Back"); return; }
     char right[40], z[24], name[140], pr[200], sub[100]; snprintf(right, sizeof right, "from %s", x->peer); ui_title(s, "Save file received", right);
     fmt_size(x->size, z, sizeof z);
-    gfx_box(s, 12, LIST_Y, SCR_W - 24, 64, 3, C_INK, C_PANEL, 3); ui_fit(F.s20b, x->name, SCR_W - 60, name, sizeof name);
-    icon_file(s, 24, LIST_Y + 20); text_draw(s, F.s20b, 58, LIST_Y + 8, name, C_INK); text_draw(s, F.s16, 58, LIST_Y + 34, z, C_SUB);
-    text_draw(s, F.s16b, 16, LIST_Y + 80, g_dchosen ? "Save to:" : "Save to (picked from the file type):", C_INK);
-    int fy = LIST_Y + 106; gfx_box(s, 12, fy, SCR_W - 24, 56, 3, C_INK, C_GREEN, 3); pretty(g_dir, pr, sizeof pr); ui_fit(F.s20b, pr, SCR_W - 60, name, sizeof name);
+    int py = file_panel(s, LIST_Y, x->name, z, NULL, 0);
+    text_draw(s, F.s16b, 16, py + 12, "Save to:", C_INK);
+    int fy = py + 12 + font_height(F.s16b) + 6; gfx_box(s, 12, fy, SCR_W - 24, 56, 3, C_INK, C_GREEN, 3); pretty(g_dir, pr, sizeof pr); ui_fit(F.s20b, pr, SCR_W - 60, name, sizeof name);
     text_draw(s, F.s20b, 28, fy + 6, name, C_INK);
     if (is_dir(g_dir)) snprintf(sub, sizeof sub, "%d item%s already here", g_dfiles, g_dfiles == 1 ? "" : "s"); else snprintf(sub, sizeof sub, "new folder");
-    text_draw(s, F.s16, 28, fy + 32, sub, C_INK);
+    if (!g_dchosen) { size_t n = strlen(sub); snprintf(sub + n, sizeof sub - n, " - by file type"); }
+    { char sf[100]; ui_fit(F.s16, sub, SCR_W - 56, sf, sizeof sf); text_draw(s, F.s16, 28, fy + 6 + font_height(F.s20b) + 2, sf, C_INK); }
     static const char *const lab[3] = { "Save here", "Change folder", "Cancel" }; int by = fy + 74;
     for (int i = 0; i < 3; i++) button(s, 12, by + i * 50, SCR_W - 24, 42, lab[i], g_dsel == i, i == 2 && g_dsel != 2 ? C_RED : C_INK);
     ui_hints(s, "A|Choose;B|Cancel");
@@ -395,16 +409,16 @@ static void o_draw(SDL_Surface *s) {
         centered(s, F.s20b, LIST_Y + 100, t, C_INK); if (x) { char n[140]; ui_fit(F.s16, x->name, SCR_W - 60, n, sizeof n); centered(s, F.s16, LIST_Y + 136, n, C_SUB); }
         ui_hints(s, "B|Close"); return;
     }
-    char right[40], z[24], name[140], l2[80]; int n = 0; for (int i = 0; i < M.nx; i++) if (!M.x[i].out && M.x[i].st == XS_OFFER && !M.x[i].later) n++;
+    char right[40], z[24], l2[80]; int n = 0; for (int i = 0; i < M.nx; i++) if (!M.x[i].out && M.x[i].st == XS_OFFER && !M.x[i].later) n++;
     snprintf(right, sizeof right, "from %s", x->peer); ui_title(s, "File offer", right); fmt_size(x->size, z, sizeof z);
-    gfx_box(s, 12, LIST_Y, SCR_W - 24, 110, 3, C_INK, C_PANEL, 3); icon_file(s, 28, LIST_Y + 34);
-    ui_fit(F.s20b, x->name, SCR_W - 120, name, sizeof name); text_draw(s, F.s20b, 76, LIST_Y + 12, name, C_INK); text_draw(s, F.s16, 76, LIST_Y + 44, z, C_SUB);
-    snprintf(l2, sizeof l2, "%s wants to send you a file", x->peer); ui_fit(F.s16b, l2, SCR_W - 100, name, sizeof name); text_draw(s, F.s16b, 76, LIST_Y + 72, name, 0x1f8a2c);
-    text_draw(s, F.s16, 16, LIST_Y + 122, "You choose where it is saved next.", C_INK);
-    if (n > 1) { char c[24]; snprintf(c, sizeof c, "1 of %d", n); text_draw(s, F.s16b, SCR_W - 16 - text_width(F.s16b, c), LIST_Y + 122, c, C_INK); }
-    gfx_box(s, 12, LIST_Y + 154, SCR_W - 24, 44, 3, C_INK, C_GREEN, 3); gfx_box(s, 12, LIST_Y + 208, SCR_W - 24, 44, 3, C_INK, C_RED, 3); gfx_box(s, 12, LIST_Y + 262, SCR_W - 24, 44, 3, C_INK, 0x9fd3f5, 3);
-    static const char *const lab[3] = { "Accept", "Decline", "Later" };
-    for (int i = 0; i < 3; i++) text_draw(s, F.s20b, (SCR_W - text_width(F.s20b, lab[i])) / 2, LIST_Y + 154 + i * 54 + (44 - font_height(F.s20b)) / 2, lab[i], C_INK);
+    snprintf(l2, sizeof l2, "%s wants to send you a file", x->peer);
+    int py = file_panel(s, LIST_Y, x->name, z, l2, 0x1f8a2c), hy = py + 10;
+    text_draw(s, F.s16, 16, hy, "You choose where it is saved next.", C_INK);
+    if (n > 1) { char c[24]; snprintf(c, sizeof c, "1 of %d", n); text_draw(s, F.s16b, SCR_W - 16 - text_width(F.s16b, c), hy + font_height(F.s16) + 2, c, C_INK); }
+    int by = hy + font_height(F.s16) + 10; if (n > 1) by += 0;
+    static const char *const lab[3] = { "Accept", "Decline", "Later" }; static const uint32_t bg[3] = { C_GREEN, C_RED, 0x9fd3f5 };
+    for (int i = 0; i < 3; i++) { gfx_box(s, 12, by + i * 54, SCR_W - 24, 44, 3, C_INK, bg[i], 3);
+        text_draw(s, F.s20b, (SCR_W - text_width(F.s20b, lab[i])) / 2, by + i * 54 + (44 - font_height(F.s20b)) / 2, lab[i], C_INK); }
     ui_hints(s, "A|Accept;B|Decline;X|Later");
 }
 const Screen scr_offer = { "offer", o_enter, o_draw, o_key, NULL };
@@ -476,30 +490,32 @@ static void p_draw(SDL_Surface *s) {
         button(s, 140, by + 56, SCR_W - 280, 44, "Cancel", g_rsel == 1 || !x->relay_ok, C_INK);
         ui_hints(s, x->relay_ok ? "A|Select;B|Cancel" : "A|OK;B|Cancel"); return;
     }
+    uint32_t scol = 0x1f8a2c; char status[160] = "";
     if (x->st >= XS_DONE) {
         const char *head = x->st == XS_DONE ? (x->out ? "Sent!" : "Saved!") : x->st == XS_DECLINED ? "Declined" : x->st == XS_CANCELLED ? "Cancelled" : "Didn't work";
-        uint32_t col = x->st == XS_DONE ? 0x1f8a2c : C_RED;
-        gfx_box(s, 30, TITLE_H + 40, SCR_W - 60, 210, 3, C_INK, C_WHITE, 3); centered(s, F.s24b, TITLE_H + 56, head, col); centered(s, F.s20b, TITLE_H + 100, name, C_INK);
+        scol = x->st == XS_DONE ? 0x1f8a2c : C_RED;
         if (x->st == XS_DONE) { if (x->out) snprintf(line, sizeof line, "%s arrived at %s's Miyoo", z2, x->peer); else { char pr[200]; pretty(x->path, pr, sizeof pr); snprintf(line, sizeof line, "%s - %s", z2, pr); } }
         else if (x->st == XS_DECLINED) snprintf(line, sizeof line, "%s didn't take the file", x->peer);
         else if (x->st == XS_CANCELLED) snprintf(line, sizeof line, "The transfer was cancelled");
         else why(x->reason, line, sizeof line);
-        wrapped(s, x->st == XS_DONE && !x->out ? F.s16 : F.s20, 50, TITLE_H + 138, SCR_W - 100, line, C_SUB, 1);
-        if (x->st == XS_DONE && !x->out) centered(s, F.s16, TITLE_H + 214, "Checked: it matches exactly what was sent.", C_SUB);
+        snprintf(status, sizeof status, "%s", head);
+        int py = file_panel(s, LIST_Y, x->name, z2, status, scol);
+        wrapped(s, F.s16, 16, py + 12, SCR_W - 32, line, C_INK, 0);
+        if (x->st == XS_DONE && !x->out) text_draw(s, F.s16, 16, py + 12 + 3 * (font_height(F.s16) + 2) + 4, "Checked: it matches exactly what was sent.", C_SUB);
+        button(s, 12, py + 12 + 4 * (font_height(F.s16) + 2) + 8, SCR_W - 24, 44, "OK", 1, C_INK);
         ui_hints(s, "A|OK"); return;
     }
-    gfx_box(s, 30, TITLE_H + 30, SCR_W - 60, 230, 3, C_INK, C_WHITE, 3);
-    centered(s, F.s20b, TITLE_H + 46, name, C_INK);
-    if (x->st == XS_HASH) { centered(s, F.s20, TITLE_H + 100, "Getting the file ready...", C_SUB); }
-    else if (x->st == XS_WAIT) { snprintf(line, sizeof line, "Waiting for %s to accept...", x->peer); centered(s, F.s20, TITLE_H + 100, line, C_SUB); centered(s, F.s16, TITLE_H + 130, z2, C_SUB); }
-    else {
+    if (x->st == XS_HASH) snprintf(status, sizeof status, "Getting the file ready...");
+    else if (x->st == XS_WAIT) snprintf(status, sizeof status, "Waiting for %s to accept...", x->peer);
+    else { const char *how = !x->mode[0] ? "Connecting..." : !strcmp(x->mode, "direct") ? "Direct connection" : "Through the Miychat server";
+        if (x->mode[0] && x->rate > 0) { char r[24]; fmt_size((long long)x->rate, r, sizeof r); snprintf(status, sizeof status, "%s - %s/s", how, r); } else snprintf(status, sizeof status, "%s", how); }
+    int py = file_panel(s, LIST_Y, x->name, z2, status, x->st == XS_ACTIVE ? C_SUB : 0x1f8a2c);
+    if (x->st == XS_ACTIVE) {
         int pc = x->size > 0 ? (int)(x->done * 100 / x->size) : 0; fmt_size(x->done, z1, sizeof z1);
-        const char *how = !x->mode[0] ? "Connecting..." : !strcmp(x->mode, "direct") ? "Direct connection" : "Through the Miychat server";
-        if (x->mode[0] && x->rate > 0) { char r[24]; fmt_size((long long)x->rate, r, sizeof r); snprintf(line, sizeof line, "%s - %s/s", how, r); } else snprintf(line, sizeof line, "%s", how);
-        centered(s, F.s20, TITLE_H + 84, line, C_SUB);
-        bar(s, 70, TITLE_H + 124, SCR_W - 140, 30, x->done, x->size);
-        snprintf(line, sizeof line, "%d%%  -  %s of %s", pc, z1, z2); centered(s, F.s20b, TITLE_H + 170, line, C_INK);
+        bar(s, 12, py + 16, SCR_W - 24, 30, x->done, x->size);
+        snprintf(line, sizeof line, "%d%%  -  %s of %s", pc, z1, z2); centered(s, F.s20b, py + 56, line, C_INK);
     }
+    { int cy = py + (x->st == XS_ACTIVE ? 104 : 24); gfx_box(s, 12, cy, SCR_W - 24, 44, 3, C_INK, C_RED, 3); centered(s, F.s20b, cy + (44 - font_height(F.s20b)) / 2, "Cancel", C_INK); }
     ui_hints(s, "B|Cancel");
 }
 static void p_event(const J *ev) { (void)ev; }

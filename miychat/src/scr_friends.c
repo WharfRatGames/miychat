@@ -152,6 +152,7 @@ static void draw(SDL_Surface *s) {
     }
     const int X = 12, W = SCR_W - 24; int si = sel_item();
     int h = 0, last = g_top; while (last < g_nitem && h + item_h(last) <= avail_h()) h += item_h(last++);
+    if (last - 1 > g_top && g_item[last - 1].f < 0) { last--; h -= HEAD_H; }                  /* no section header at the bottom without its first row */
     ui_list_frame(s, X, LIST_Y, W, h + 6);
     int ry = LIST_Y + 3;
     for (int i = g_top; i < last; i++) {
@@ -336,6 +337,6 @@ static void p_draw(SDL_Surface *s) {
     static const char *const mine[3] = { "Status", "About", "RA" };
     const char *lab[4] = { "Chat", "Quick reply|Quick", "Send file|File", f && f->ra ? "RA" : "~no RA" };
     ui_actionbar(s, self ? mine : lab, NULL, p_n(), g_psel);
-    ui_hints(s, self ? "A|Choose;Left/Right|Move;B|Back" : "A|Choose;Left/Right|Move;B|Back;L/R|Next friend");
+    ui_hints(s, self ? "A|Choose;Left/Right|Move;B|Back" : "A|Choose;Left/Right|Move;B|Back;L/R|Next friend|Next");
 }
 const Screen scr_profile = { "profile", p_enter, p_draw, p_key, NULL };

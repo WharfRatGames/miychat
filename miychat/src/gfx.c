@@ -47,7 +47,7 @@ static int next_glyph(const unsigned char **p) {
 }
 
 static void blend(SDL_Surface *s, int x, int y, uint32_t rgb, int a) {
-    if (x < 0 || y < 0 || x >= s->w || y >= s->h) return;
+    if (x < s->clip_rect.x || y < s->clip_rect.y || x >= s->clip_rect.x + s->clip_rect.w || y >= s->clip_rect.y + s->clip_rect.h) return;   /* text honours SDL_SetClipRect */
     uint32_t *d = (uint32_t *)((uint8_t *)s->pixels + y * s->pitch + x * 4); uint8_t R, G, B; SDL_GetRGB(*d, s->format, &R, &G, &B);
     int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
     *d = SDL_MapRGB(s->format, (R * (255 - a) + r * a) / 255, (G * (255 - a) + g * a) / 255, (B * (255 - a) + b * a) / 255);
@@ -62,7 +62,7 @@ int text_width(const Font *f, const char *s) {
 static uint32_t map(SDL_Surface *s, uint32_t rgb) { return SDL_MapRGB(s->format, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255); }
 
 static void put(SDL_Surface *s, int x, int y, uint32_t px) {
-    if (x < 0 || y < 0 || x >= s->w || y >= s->h) return;
+    if (x < s->clip_rect.x || y < s->clip_rect.y || x >= s->clip_rect.x + s->clip_rect.w || y >= s->clip_rect.y + s->clip_rect.h) return;
     *(uint32_t *)((uint8_t *)s->pixels + y * s->pitch + x * 4) = px;
 }
 

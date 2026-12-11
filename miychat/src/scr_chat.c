@@ -66,7 +66,7 @@ static void layout(const Msg *m, Lay *L) {
     L->nl = text_wrap(F.s20, m->text, MAXW, L->lines, 10); if (!L->nl) { L->nl = 1; L->lines[0][0] = 0; }
     int tw = 0; for (int i = 0; i < L->nl; i++) { int w = text_width(F.s20, L->lines[i]); if (w > tw) tw = w; }
     char clk[16]; fmt_clock(m->ts, clk); int sw = text_width(F.s16, clk) + (m->mine ? 44 : 0); if (sw > tw) tw = sw;
-    L->bw = tw + 30; L->h = 6 + L->nl * font_height(F.s20) + font_height(F.s16) + 6 + 6;
+    L->bw = tw + 30; L->h = 6 + L->nl * font_height(F.s20) + 4 + font_height(F.s16) + 6 + 6;
 }
 
 static void draw_bar(SDL_Surface *s) {
@@ -94,7 +94,7 @@ static void draw(SDL_Surface *s) {
             gfx_box(s, bx, y, bw, L[i].h, 3, C_INK, m->mine ? C_BLUE : C_WHITE, 3);
             uint32_t fg = m->mine ? C_WHITE : C_INK, sub = m->mine ? 0xd8f0ff : C_SUB;
             for (int k = 0; k < L[i].nl; k++) text_draw(s, F.s20, bx + 15, y + 6 + k * font_height(F.s20), L[i].lines[k], fg);
-            char clk[16]; fmt_clock(m->ts, clk); int ty = y + 6 + L[i].nl * font_height(F.s20);
+            char clk[16]; fmt_clock(m->ts, clk); int ty = y + 6 + L[i].nl * font_height(F.s20) + 4;
             text_draw(s, F.s16, bx + 15, ty, clk, sub);
             if (m->mine) {
                 int tx = bx + 15 + text_width(F.s16, clk) + 8;

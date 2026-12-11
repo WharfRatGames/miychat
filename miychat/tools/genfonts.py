@@ -47,6 +47,7 @@ def render(ttf, size, weight):
     except Exception:
         pass
     asc, desc = font.getmetrics()
+    if "pressstart" in os.path.basename(ttf).lower(): asc, desc = asc + 2, desc + 2     # this font has no gap between lines: add 4 px
     glyphs, pool = [], bytearray()
     for code in range(32, 127):
         ch = chr(code)

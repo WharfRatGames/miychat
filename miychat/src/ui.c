@@ -110,20 +110,33 @@ void ui_title_bat(SDL_Surface *s, const char *left, const char *right) {
     }
 }
 
+/* spec "KEY|Label;KEY|Label|Short": when the full labels are wider than the screen, the short ones (if given) are used, then the gaps shrink */
+static int hints_width(const char *spec, int use_short, int gap) {
+    char buf[256]; snprintf(buf, sizeof buf, "%s", spec); int x = 12;
+    for (char *item = strtok(buf, ";"); item; item = strtok(NULL, ";")) {
+        char *bar = strchr(item, '|'); if (!bar) continue; *bar = 0; char *label = bar + 1, *sh = strchr(label, '|');
+        if (sh) { *sh++ = 0; if (use_short) label = sh; }
+        int kw = text_width(F.s16b, item) + 10; if (kw < 22) kw = 22;
+        x += kw + (label[0] ? 5 + text_width(F.s16, label) + gap : 4);
+    }
+    return x - gap;
+}
 void ui_hints(SDL_Surface *s, const char *spec) {
     gfx_rect(s, 0, SCR_H - HINTS_H, SCR_W, HINTS_H, C_GRASS); gfx_rect(s, 0, SCR_H - HINTS_H, SCR_W, 4, C_INK);
-    int x = 12, cy = SCR_H - HINTS_H + 4 + (HINTS_H - 4) / 2;
+    int x = 12, cy = SCR_H - HINTS_H + 4 + (HINTS_H - 4) / 2, gap = 16, use_short = 0;
+    if (hints_width(spec, 0, gap) > SCR_W - 6) use_short = 1;
+    if (hints_width(spec, use_short, gap) > SCR_W - 6) gap = 8;
     char buf[256]; snprintf(buf, sizeof buf, "%s", spec);
     for (char *item = strtok(buf, ";"); item; item = strtok(NULL, ";")) {
         char *bar = strchr(item, '|'); if (!bar) continue; *bar = 0;
-        const char *key = item, *label = bar + 1;
+        const char *key = item; char *label = bar + 1, *sh = strchr(label, '|'); if (sh) { *sh++ = 0; if (use_short) label = sh; }
         int kw = text_width(F.s16b, key) + 10; if (kw < 22) kw = 22;
         gfx_box(s, x, cy - 11, kw, 22, 3, C_INK, C_WHITE, 0);
         text_draw(s, F.s16b, x + (kw - text_width(F.s16b, key)) / 2, cy - 11 + (22 - font_height(F.s16b)) / 2 + 1, key, C_INK);
         if (!label[0]) { x += kw + 4; continue; }
         x += kw + 5;
         text_draw_shadow(s, F.s16, x, cy - font_height(F.s16) / 2, label, C_WHITE, C_INK);
-        x += text_width(F.s16, label) + 16;
+        x += text_width(F.s16, label) + gap;
     }
 }
 

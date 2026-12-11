@@ -131,8 +131,8 @@ const Screen scr_logout = { "logout", l_enter, l_draw, l_key, NULL };
 
 /* ---------- who sees my games ---------- */
 static const struct { const char *key, *label, *desc; } ACTS[] = {
-    { "everything", "Everything", "online, game name, how long, recent games" }, { "game", "Game only", "online and the game name, no history" },
-    { "online", "Online only", "friends see you are online, not what you play" }, { "invisible", "Invisible", "you look offline; messages still arrive" } };
+    { "everything", "Everything", "online, game, time, recent" }, { "game", "Game only", "online and the game, no history" },
+    { "online", "Online only", "only that you are online" }, { "invisible", "Invisible", "look offline; messages arrive" } };
 static int act_current(void) { char v[16]; cfg_get("activity", v, sizeof v, "everything"); for (int i = 0; i < 4; i++) if (!strcmp(v, ACTS[i].key)) return i; return 0; }
 static const char *act_label(int i) { return ACTS[i].label; }
 static int g_asel2 = 0;
@@ -204,7 +204,7 @@ static void s_draw(SDL_Surface *s) {
         } else if (i == NT + 3) {
             text_draw(s, F.s20b, 30, ry + TY, "Check for updates", C_INK);
             const char *v = O.state == OTA_AVAILABLE ? "NEW!" : O.state == OTA_READY ? "restart" : NULL; char vb[40];
-            if (!v) { snprintf(vb, sizeof vb, "v%s", O.cur); v = vb; }
+            if (!v) { if (!strcmp(O.cur, "unknown")) v = "not checked"; else { snprintf(vb, sizeof vb, "v%s", O.cur); v = vb; } }
             text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, v), ry + TY, v, O.state == OTA_AVAILABLE || O.state == OTA_READY ? 0x1f8a2c : C_SUB);
         } else if (i == NT + 4) {
             text_draw(s, F.s20b, 30, ry + TY, "RetroAchievements", C_INK); const char *v = M.ra_user[0] ? M.ra_user : "not linked";

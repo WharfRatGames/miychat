@@ -49,7 +49,7 @@ static void draw(SDL_Surface *s) {
         int sel = i == 0, w = text_width(F.s20b, tabs[i]) + 44;
         gfx_box(s, x, y, w, 36, 3, C_INK, sel ? C_GREEN : C_BLUE, 3);
         if (g_focus == 0 && sel) gfx_box(s, x - 5, y - 5, w + 10, 46, 3, C_INK, sel ? C_GREEN : C_BLUE, 0), gfx_box(s, x, y, w, 36, 3, C_INK, C_GREEN, 0);
-        text_draw(s, F.s20b, x + 22, y + 5, tabs[i], sel ? C_INK : C_WHITE); x += w + 14;
+        text_draw(s, F.s20b, x + 22, y + (36 - font_height(F.s20b)) / 2, tabs[i], sel ? C_INK : C_WHITE); x += w + 14;
     }
     y += 56;
     const char *lbl[2] = { "Username", "Password" };
@@ -66,10 +66,10 @@ static void draw(SDL_Surface *s) {
     {   int w = text_width(F.s20b, M.busy ? "Please wait…" : "Go") + 60; const char *t = M.busy ? "Please wait" : "Go";
         w = text_width(F.s20b, t) + 60;
         gfx_box(s, 12, y, w, 38, 3, C_INK, g_focus == 3 ? C_GREEN : C_BLUE, 3);
-        text_draw(s, F.s20b, 12 + 30, y + 6, t, g_focus == 3 ? C_INK : C_WHITE); }
+        text_draw(s, F.s20b, 12 + 30, y + (38 - font_height(F.s20b)) / 2, t, g_focus == 3 ? C_INK : C_WHITE); }
     { const char *fp = "Forgot password?"; int w = text_width(F.s16b, fp) + 24;
       gfx_box(s, 12 + (text_width(F.s20b, M.busy ? "Please wait" : "Go") + 60) + 14, y + 4, w, 30, 3, C_INK, g_focus == 4 ? C_GREEN : C_WHITE, 3);
-      text_draw(s, F.s16b, 12 + (text_width(F.s20b, M.busy ? "Please wait" : "Go") + 60) + 26, y + 9, fp, C_INK); }
+      text_draw(s, F.s16b, 12 + (text_width(F.s20b, M.busy ? "Please wait" : "Go") + 60) + 26, y + 4 + (30 - font_height(F.s16b)) / 2, fp, C_INK); }
     y += 52;
     if (M.notice[0]) text_draw(s, F.s16b, 14, y, M.notice, 0x1f8a2c);
     else if (M.err_msg[0] && (g_seen_err != M.err_seq || g_seen_err == -1)) { char fit[120]; ui_fit(F.s16b, M.err_msg, SCR_W - 28, fit, sizeof fit); text_draw(s, F.s16b, 14, y, fit, C_RED); }
@@ -173,7 +173,7 @@ static void su_draw(SDL_Surface *s) {
         y += 42;
     }
     const char *t = M.busy ? "Please wait" : "Create account"; int w = text_width(F.s20b, t) + 60;
-    gfx_box(s, 12, y, w, 36, 3, C_INK, sf == 4 ? C_GREEN : C_BLUE, 3); text_draw(s, F.s20b, 42, y + 5, t, sf == 4 ? C_INK : C_WHITE); y += 44;
+    gfx_box(s, 12, y, w, 36, 3, C_INK, sf == 4 ? C_GREEN : C_BLUE, 3); text_draw(s, F.s20b, 42, y + (36 - font_height(F.s20b)) / 2, t, sf == 4 ? C_INK : C_WHITE); y += 44;
     if (s_local[0] && s_seen == M.err_seq) text_draw(s, F.s16b, 14, y, s_local, C_RED);
     else if (M.err_msg[0] && s_seen != M.err_seq) { char fit[120]; ui_fit(F.s16b, M.err_msg, SCR_W - 28, fit, sizeof fit); text_draw(s, F.s16b, 14, y, fit, C_RED); }
     else text_draw(s, F.s16, 14, y, "No email = no way to recover a lost password.", C_INK);
