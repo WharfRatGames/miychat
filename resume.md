@@ -1,6 +1,6 @@
-# Miychat - resume notes (as of 2026-12-11, after release 20261211.0233)
+# Miychat - resume notes (as of 2026-12-11, after release 20261211.0327)
 
-Latest release **20261211.0233** (branch `onionos` on GitHub WharfRatGames/miychat; published on the Pi builds page, newest 5 zips kept). Today's releases: 0237 (profiles/play time), 0249 (launch update prompt + battery), 0355 (banner restyle, WiFi + battery, emailed code), 0432 (number pad, icon helper rewrite), **2248 (File offer screen)**, **2314 (update screen shows the full patch notes)**.
+Latest release **20261211.0327** (branch `onionos` on GitHub WharfRatGames/miychat; published on the Pi builds page, newest 5 zips kept). Today's releases: 0237 (profiles/play time), 0249 (launch update prompt + battery), 0355 (banner restyle, WiFi + battery, emailed code), 0432 (number pad, icon helper rewrite), **2248 (File offer screen)**, **2314 (update screen shows the full patch notes)**.
 Pi server runs the matching code (email codes live since 2026-12-10 ~04:05 local, with the "same address still needs a code" fix). Old copies of `server.py` on the Pi: `server.py.bak-<time>`.
 
 ## This session (2026-12-11 early)
