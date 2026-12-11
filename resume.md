@@ -1,7 +1,16 @@
-# Miychat - resume notes (as of 2026-12-10, after release 20261210.2314)
+# Miychat - resume notes (as of 2026-12-11, after release 20261211.0233)
 
-Latest release **20261210.2314** (branch `onionos` on GitHub WharfRatGames/miychat; published on the Pi builds page, newest 5 zips kept). Today's releases: 0237 (profiles/play time), 0249 (launch update prompt + battery), 0355 (banner restyle, WiFi + battery, emailed code), 0432 (number pad, icon helper rewrite), **2248 (File offer screen)**, **2314 (update screen shows the full patch notes)**.
+Latest release **20261211.0233** (branch `onionos` on GitHub WharfRatGames/miychat; published on the Pi builds page, newest 5 zips kept). Today's releases: 0237 (profiles/play time), 0249 (launch update prompt + battery), 0355 (banner restyle, WiFi + battery, emailed code), 0432 (number pad, icon helper rewrite), **2248 (File offer screen)**, **2314 (update screen shows the full patch notes)**.
 Pi server runs the matching code (email codes live since 2026-12-10 ~04:05 local, with the "same address still needs a code" fix). Old copies of `server.py` on the Pi: `server.py.bak-<time>`.
+
+## This session (2026-12-11 early)
+- Release **20261211.0233** (published, pushed, installed by hand on .110 and .126): remove friend (X on a friend's profile -> confirm, No default; server `friend_rm` already existed), blue-bar selector on File offer + Cancel (`C_SELBAR`), **automatic server relay** when direct fails (no question; `p2p_gave_up()` in `msgd/src/xfer.h`; the server already deletes chunks on `file_done`), relay limit **750 MiB** (server `files.py` deployed + service restarted, old one `files.py.bak-<time>`), wide-font fixes (PressStart2P gets +4 px line gap in `tools/genfonts.py`; short hint labels `KEY|Label|Short`; text now honours the SDL clip rect; shared `file_panel()` for offer/save-to/transfer screens), profile recent-activity rows (game name on its own line), helper-waiting screen says why (file missing / starter missing / last log line).
+- Direct transfers work only when both routers keep the UDP port number (worked crumbo->yoca; failed to commiesalami). A STUN step would fix more routers; not built (options: Google STUN or own UDP echo on the Pi).
+- A friend stuck on "Waiting for the message helper" usually has no `.miychat/msgd` (hidden folder not copied).
+- Load simulation (scratchpad `loadsim.py`, not in the repo): 200 conversations / 400 clients fine; the per-IP limits (20 connections, 10 sign-ups/hour) need the real client IP from nginx.
+- ssh passwords for the Miyoos are given in chat when needed: use them only through an env var (SSH_ASKPASS), never write them into files.
+- Mockups of this session are artifact links; files in `mockups/`.
+- Tests: miychat 32, msgd 53, server 71. The miychat suite flakes under heavy load (exit / RA-settings tests) and passes alone.
 
 ## What exists
 - **Server** (Pi `arty-pi`, user service `miychat`, `~/miychat-server`, gitignored `server/` here): chat, friends, presence (activity levels, idle, silent-helper = idle), profiles (status 40 / About 160), play-time `sessions` (`activity()`: each game once, last played = when closed, total, last 14 days), recovery email (**a new address needs a 6-digit emailed code**: `set_email` -> `email_code_sent`, `confirm_email` -> `email_set`; table `email_verify`; 15 min, 5 tries; empty removes at once), password reset by email, file-offer signalling + 128 MiB relay. The sign-up email is still stored without a code.
@@ -47,6 +56,7 @@ One friend (Mini Plus) reaches the Pi web side (update checks and zip downloads 
 msgd 54, miychat 31, server 71 tests pass. Known flake: a miychat run now and then fails in the settings/activity test (`activity=game` assertion) and passes on rerun. Verified on devices: pops and the new banner, envelope, status/About, profile rows, battery + WiFi icons, number-pad screen built and installed on .126. **Unverified:** the File offer screen and the full-notes update screen on a real Miyoo (offer from .110 to .126, also with the app closed -> banner -> open app); a real emailed code end to end (set the email again on .126 and enter the code on the pad); friend's connection fix; menu speed with the 0432 icon helper; play-time totals with real play (nothing played since 2026-12-10 02:37); apps detection; the "9+" badge; file offer over a game; charging indicator (signal unknown).
 
 ## Open / ideas
+- **TO DO: own multiplayer lobby + relay.** Miychat does the lobby, invites ("play Sonic 2 together"), a play-together button on a friend's profile (only if both have the same game + core) and a relay on the Pi; RetroArch's own netplay engine does the syncing. First check the Miyoo RetroArch has netplay compiled in (test by hand on the LAN, NES/SNES; both Miyoos were asleep). Fully RetroArch-independent sync was judged research-grade (no per-frame input hook).
 - Hand-install 2314 app on .126 and test the offer screen end to end; decide on history rewrite for `tools/` + `mockups/`; set a new password for `yoca` if still wanted; back up `tools/`.
 - Sound delay: add timing logs (above).
 - Verify the sign-up email too (currently unverified); the charging bolt needs a charging signal.
