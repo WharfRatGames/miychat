@@ -46,7 +46,7 @@ static void why(const char *reason, char *o, int cap) {
     static const struct { const char *r, *m; } t[] = {
         { "bad_path", "That file can't be sent" }, { "bad_dest", "Can't save into that folder" }, { "exists", "A file with that name is already there" },
         { "no_space", "Not enough space on the SD card" }, { "empty", "The file is empty" }, { "offline", "You are offline" }, { "not_friends", "You are not friends" },
-        { "bad_checksum", "The file got damaged - discarded" }, { "timeout", "The connection timed out" }, { "cancelled", "Cancelled" }, { "too_big", "Too big for the server (max 128 MB)" },
+        { "bad_checksum", "The file got damaged - discarded" }, { "timeout", "The connection timed out" }, { "cancelled", "Cancelled" }, { "too_big", "Too big for the server (max 750 MB)" },
         { "busy", "Too many transfers at once" }, { "write_error", "Could not write the file" }, { "read_error", "Could not read the file" },
         { "bad_name", "That file name isn't allowed" }, { "bad_type", "Only saves, save states and ROMs can be sent" }, { "not_a_rom", "That file isn't really a save or ROM" }, { "no_such_transfer", "That transfer has expired" } };
     for (unsigned i = 0; i < sizeof t / sizeof *t; i++) if (!strcmp(reason, t[i].r)) { snprintf(o, cap, "%s", t[i].m); return; }
@@ -484,8 +484,8 @@ static void p_draw(SDL_Surface *s) {
     if (x->st == XS_P2PFAIL && x->out) {
         snprintf(t, sizeof t, "Send failed to %s", x->peer); ui_title(s, t, "");
         centered(s, F.s24b, TITLE_H + 40, "Couldn't connect directly", C_RED);
-        if (x->relay_ok) wrapped(s, F.s20, 40, TITLE_H + 90, SCR_W - 80, "One of your Wi-Fi networks blocks direct transfers. Send through the Miychat server instead? (Files up to 128 MB.)", C_INK, 1);
-        else wrapped(s, F.s20, 40, TITLE_H + 90, SCR_W - 80, "One of your Wi-Fi networks blocks direct transfers, and this file is too big for the server (max 128 MB).", C_INK, 1);
+        if (x->relay_ok) wrapped(s, F.s20, 40, TITLE_H + 90, SCR_W - 80, "One of your Wi-Fi networks blocks direct transfers. Send through the Miychat server instead? (Files up to 750 MB.)", C_INK, 1);
+        else wrapped(s, F.s20, 40, TITLE_H + 90, SCR_W - 80, "One of your Wi-Fi networks blocks direct transfers, and this file is too big for the server (max 750 MB).", C_INK, 1);
         int by = TITLE_H + 210; if (x->relay_ok) button(s, 140, by, SCR_W - 280, 44, "Use server", g_rsel == 0, C_INK);
         button(s, 140, by + 56, SCR_W - 280, 44, "Cancel", g_rsel == 1 || !x->relay_ok, C_INK);
         ui_hints(s, x->relay_ok ? "A|Select;B|Cancel" : "A|OK;B|Cancel"); return;
