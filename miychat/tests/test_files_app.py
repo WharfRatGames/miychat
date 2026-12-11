@@ -42,6 +42,29 @@ class TestFilesApp(AppBase):
         os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, "wb") as f: f.write(data)
 
+    async def test_remove_friend_from_the_profile(self):
+        script = LOGIN + """
+expect nf 1
+key right
+expect screen profile
+key x
+expect screen rmfriend
+shot rm_confirm
+key a
+expect screen profile
+key x
+key right
+shot rm_yes
+key a
+expect screen friends
+wait 800
+expect nf 0
+"""
+        rc, out, err = await self.run_app(script)
+        self.assertEqual(rc, 0, err + out)
+        row = self.srv.db.execute("SELECT COUNT(*) FROM friends WHERE status='accepted'").fetchone()[0]
+        self.assertEqual(row, 0)
+
     async def test_send_a_file_from_the_app(self):
         data = os.urandom(70000)
         self.write(self.root + "/Saves/Zelda.srm", data)

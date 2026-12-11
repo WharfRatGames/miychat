@@ -202,6 +202,39 @@ static void fmt_play(long long secs, char out[16]) {
     if (secs < 60) { snprintf(out, 16, "<1m"); return; }
     long long m = secs / 60; if (m < 60) snprintf(out, 16, "%lldm", m); else snprintf(out, 16, "%lldh %02lldm", m / 60, m % 60);
 }
+/* ---------- remove a friend: confirmation (No is the default) ---------- */
+static char g_rmu[20]; static int g_rmsel = 0;                                               /* 0 = No, keep; 1 = Yes, remove */
+static void rm_enter(void *arg) { snprintf(g_rmu, sizeof g_rmu, "%s", arg ? (const char *)arg : ""); g_rmsel = 0; }
+static void rm_key(int b) {
+    switch (b) {
+    case B_LEFT: g_rmsel = 0; break;
+    case B_RIGHT: g_rmsel = 1; break;
+    case B_A: if (g_rmsel) { char e[48], line[100]; j_escape(e, sizeof e, g_rmu); snprintf(line, sizeof line, "{\"t\":\"friend_rm\",\"user\":\"%s\"}", e); ipc_send(line); app_pop(); app_pop(); } else app_pop(); break;
+    case B_B: app_pop(); break;
+    case B_MENU: app_quit(); break;
+    }
+}
+static void rm_draw(SDL_Surface *s) {
+    const Friend *f = model_friend(g_rmu); const char *nm = f && f->display[0] ? f->display : g_rmu;
+    ui_background(s); ui_title(s, "Remove friend?", nm);
+    const int x = 30, w = SCR_W - 60, y = TITLE_H + 40; char l1[80], fit[80]; snprintf(l1, sizeof l1, "Remove %s", nm); ui_fit(F.s20b, l1, w - 24, fit, sizeof fit);
+    gfx_box(s, x, y, w, 150, 3, C_INK, C_WHITE, 3);
+    text_draw(s, F.s20b, x + (w - text_width(F.s20b, fit)) / 2, y + 16, fit, C_INK);
+    const char *l2 = "from your friends?", *l3 = "You can't message each other", *l4 = "until you add each other again.";
+    int lh = font_height(F.s20b) + 4; text_draw(s, F.s20b, x + (w - text_width(F.s20b, l2)) / 2, y + 16 + lh, l2, C_INK);
+    text_draw(s, F.s16, x + (w - text_width(F.s16, l3)) / 2, y + 16 + 2 * lh + 8, l3, C_SUB);
+    text_draw(s, F.s16, x + (w - text_width(F.s16, l4)) / 2, y + 16 + 2 * lh + 8 + font_height(F.s16) + 2, l4, C_SUB);
+    const char *lab[2] = { "No, keep", "Yes, remove" }; const int bw = 260, bh = 48, by = y + 180;
+    for (int i = 0; i < 2; i++) {
+        int bx = 50 + i * 280, sel = i == g_rmsel;
+        gfx_box(s, bx, by, bw, bh, 3, C_INK, i ? C_RED : C_GREEN, 3);
+        if (sel) gfx_rect(s, bx + 8, by + 7, bw - 16, bh - 14, 0x1f6fd0);                     /* the selector: a blue bar in the middle of the button */
+        text_draw(s, F.s20b, bx + (bw - text_width(F.s20b, lab[i])) / 2, by + (bh - font_height(F.s20b)) / 2, lab[i], sel ? C_WHITE : C_INK);
+    }
+    ui_hints(s, "A|Choose;Left/Right|Move;B|Cancel");
+}
+const Screen scr_rmfriend = { "rmfriend", rm_enter, rm_draw, rm_key, NULL };
+
 /* ---------- a friend's profile: status, about, what they play now and lately, buttons ---------- */
 static char g_pu[20] = ""; static int g_psel = 0;
 static int p_self(void) { return !strcmp(g_pu, M.user); }
@@ -231,6 +264,7 @@ static void p_key(int b) {
     case B_A: p_run(g_psel); break;
     case B_L: if (!p_self()) p_next(-1); break;
     case B_R: if (!p_self()) p_next(1); break;
+    case B_X: if (!p_self() && pfriend()) app_push(&scr_rmfriend, g_pu); break;
     }
 }
 static const char *sys_long(const char *s) {
@@ -337,6 +371,6 @@ static void p_draw(SDL_Surface *s) {
     static const char *const mine[3] = { "Status", "About", "RA" };
     const char *lab[4] = { "Chat", "Quick reply|Quick", "Send file|File", f && f->ra ? "RA" : "~no RA" };
     ui_actionbar(s, self ? mine : lab, NULL, p_n(), g_psel);
-    ui_hints(s, self ? "A|Choose;Left/Right|Move;B|Back" : "A|Choose;Left/Right|Move;B|Back;L/R|Next friend|Next");
+    ui_hints(s, self ? "A|Choose;Left/Right|Move;B|Back" : "A|Choose;Left/Right|Move;B|Back;X|Remove;L/R|Next friend|Next");
 }
 const Screen scr_profile = { "profile", p_enter, p_draw, p_key, NULL };
