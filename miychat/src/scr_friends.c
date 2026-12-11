@@ -308,7 +308,7 @@ static void p_draw(SDL_Surface *s) {
         if (f->system[0]) text_draw(s, F.s16, x + w - 14 - text_width(F.s16, sys_long(f->system)), y + 33, sys_long(f->system), C_SUB);
         y += 70;
     }
-    int rh = font_height(F.s20) + font_height(F.s16) + 7, nr = nrec > 5 ? 5 : nrec, rmin = 34 + (nr < 2 ? (nr ? nr : 1) : 2) * rh;   /* recent activity keeps room for 2 rows */
+    int rh = font_height(F.s20) + font_height(F.s16) + 17, nr = nrec > 5 ? 5 : nrec, rmin = 34 + (nr < 2 ? (nr ? nr : 1) : 2) * rh;   /* recent activity keeps room for 2 rows */
     if (bio[0]) {                                                                                 /* about: as many lines (1-3) as fit */
         int lh = font_height(F.s16) + 2, maxl = (bottom - y - rmin - 8 - 26) / lh; if (maxl > 3) maxl = 3; if (maxl < 1) maxl = 1;
         char ln[3][100]; int nl = p_wrap(F.s16, bio, w - 28, ln, maxl), h = 26 + nl * lh + 6;
@@ -325,7 +325,7 @@ static void p_draw(SDL_Surface *s) {
         if (rec[i].now) snprintf(ago, sizeof ago, "playing now"); else fmt_ago_short(rec[i].ts, ago);
         ui_fit(F.s20, rec[i].game, w - 28, fit, sizeof fit);
         text_draw(s, F.s20, x + 14, ry, fit, C_INK);
-        int ly = ry + font_height(F.s20) - 1, lx = x + 14;
+        int ly = ry + font_height(F.s20) + 7, lx = x + 14;
         if (rec[i].system[0]) { int tg = text_width(F.s16, rec[i].system) + 14; gfx_box(s, lx, ly, tg, font_height(F.s16) + 2, 2, C_INK, 0xbfe6ff, 0); text_draw(s, F.s16, lx + 7, ly + 1, rec[i].system, C_INK); lx += tg + 10; }
         char t1[16], t2[16], l[100];
         if (rec[i].total >= 0) { fmt_play(rec[i].total, t1); fmt_play(rec[i].d14 < 0 ? 0 : rec[i].d14, t2); snprintf(l, sizeof l, "%s  Total %s  2wk %s", ago, t1, t2); }

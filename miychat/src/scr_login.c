@@ -1,6 +1,9 @@
 /* First run / signed out: Log in or Sign up. Focus: 0 tabs, 1 username, 2 password, 3 go. */
 #include "app.h"
 #include "ipc.h"
+#include "cfg.h"
+#include <time.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -77,11 +80,36 @@ static void draw(SDL_Surface *s) {
 static void event(const J *ev) { (void)ev; }
 const Screen scr_login = { "login", enter, draw, key, event };
 
-/* shown while msgd (the message helper) isn't reachable */
+/* shown while msgd (the message helper) isn't reachable: say why, from what is on the card (checked about once a second) */
+static void nh_diag(char out[3][160]) {
+    static char c[3][160]; static time_t at;
+    if (!at || time(NULL) != at) {
+        at = time(NULL); const char *d = cfg_dir(); char p[300]; c[0][0] = c[1][0] = c[2][0] = 0;
+        snprintf(p, sizeof p, "%s/msgd", d);
+        if (access(p, F_OK) != 0) { snprintf(c[0], 160, "The helper file is missing."); snprintf(c[1], 160, "Copy the .miychat folder from the zip to the card root (hidden folder!), then restart."); }
+        else if (access(p, X_OK) != 0) { snprintf(c[0], 160, "The helper file can't be run."); snprintf(c[1], 160, "Copy .miychat/msgd from the zip again, then restart."); }
+        else {
+            snprintf(c[0], 160, "The helper isn't running yet.");
+            snprintf(p, sizeof p, "%s/../.tmp_update/startup/msgd.sh", d);
+            if (access(p, F_OK) != 0) snprintf(c[1], 160, "Boot starter missing: copy .tmp_update/startup/msgd.sh from the zip.");
+            snprintf(p, sizeof p, "%s/msgd.log", d); FILE *f = fopen(p, "r");
+            if (f) { char ln[200], last[200] = ""; while (fgets(ln, sizeof ln, f)) if (ln[0] > ' ') snprintf(last, sizeof last, "%s", ln); fclose(f); size_t n = strlen(last); while (n && last[n - 1] <= ' ') last[--n] = 0; if (last[0]) snprintf(c[2], 160, "Log: %s", last); }
+        }
+    }
+    memcpy(out, c, sizeof c);
+}
 static void nh_draw(SDL_Surface *s) {
+    char d[3][160]; nh_diag(d); char fit[160];
     ui_background(s); ui_title(s, "Miychat", "Starting");
-    text_draw(s, F.s24b, 40, 150, "Waiting for the", C_INK); text_draw(s, F.s24b, 40, 182, "message helper…", C_INK);
-    text_draw(s, F.s16, 40, 230, "If this stays, restart the Miyoo.", C_INK);
+    text_draw(s, F.s24b, 40, 70, "Waiting for the", C_INK); text_draw(s, F.s24b, 40, 102, "message helper…", C_INK);
+    int y = 150;
+    for (int i = 0; i < 3; i++) if (d[i][0]) {
+        char ln[4][256]; int n = text_wrap(F.s16, d[i], SCR_W - 80, ln, 4);
+        for (int k = 0; k < n; k++, y += font_height(F.s16) + 2) text_draw(s, F.s16, 40, y, ln[k], i == 0 ? C_RED : C_INK);
+        y += 8;
+    }
+    (void)fit;
+    text_draw(s, F.s16, 40, y + 4, "If it stays, restart the Miyoo.", C_SUB);
     ui_hints(s, "B|Exit");
 }
 static void nh_key(int b) { if (b == B_MENU || b == B_B) app_quit(); }
