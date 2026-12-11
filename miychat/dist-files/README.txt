@@ -71,11 +71,17 @@ SENDING FILES
   Miychat server carries the file instead (up to 750 MB) and deletes it as soon as it has arrived.
   Only the SD card is used: the App, miyoo, RetroArch and Emu folders and hidden folders are never offered.
 
+REMOVING A FRIEND
+  Open the friend's profile and press X. You are asked first ("No, keep" is selected). Removing works on both sides at
+  once; you can add each other again later.
+
 CAN'T CONNECT?
   Sign-in and sign-up say why in red: no internet / can't find the server (check WiFi), can't connect, certificate
   dates (the Miyoo's clock is wrong: set the date in OnionOS), or the server refused. The same reason, with the Miyoo's
   date, is written to .miychat/msgd.log on a line starting "why:" - send the last lines of that file if you need help.
   Restart the Miyoo after installing or updating so the background helper starts.
+  "Waiting for the message helper" stays on screen? The screen says why. Usually the hidden .miychat folder was not copied
+  to the SD card: copy the whole zip contents (App, .miychat and .tmp_update) to the card root, then restart.
 
 UPDATES
   When the app starts it checks for a new version; if one exists an "Update available" screen comes up first (also before you
