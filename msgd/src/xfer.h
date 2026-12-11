@@ -52,7 +52,10 @@ static int xtest_drop(void) { const char *d = getenv("MIYCHAT_XFER_DROP"); retur
 static const char *xroot(void) { const char *r = getenv("MIYCHAT_ROOT"); return r && *r ? r : "/mnt/SDCARD"; }
 static void hexs(const uint8_t *b, int n, char *out) { static const char *H = "0123456789abcdef"; for (int i = 0; i < n; i++) { out[2 * i] = H[b[i] >> 4]; out[2 * i + 1] = H[b[i] & 15]; } out[2 * n] = 0; }
 static int unhexs(const char *h, uint8_t *out, int n) { for (int i = 0; i < n; i++) { int a = hexv(h[2 * i]), b = a < 0 ? -1 : hexv(h[2 * i + 1]); if (b < 0) return 0; out[i] = (uint8_t)(a * 16 + b); } return 1; }
-static void rnd_bytes(uint8_t *b, size_t n) { FILE *u = fopen("/dev/urandom", "r"); if (u) { if (fread(b, 1, n, u) != n) memset(b, 0, n); fclose(u); } else memset(b, 0, n); }
+static int rnd_bytes(uint8_t *b, size_t n) {                                /* 1 = filled with random bytes; 0 = could not: never fall back to predictable keys */
+    FILE *u = fopen("/dev/urandom", "r"); if (!u) return 0;
+    int ok = fread(b, 1, n, u) == n; fclose(u); if (!ok) memset(b, 0, n); return ok;
+}
 static void put32(uint8_t *p, uint32_t v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
 static uint32_t get32(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24); }
 
@@ -271,24 +274,25 @@ static void local_ip(char *out, size_t cap) {
     if (connect(s, (struct sockaddr *)&a, sizeof a) == 0) { struct sockaddr_in me; socklen_t l = sizeof me; if (getsockname(s, (struct sockaddr *)&me, &l) == 0) inet_ntop(AF_INET, &me.sin_addr, out, cap); }
     close(s);
 }
-static void send_k1(Xf *x) {                                              /* our public key + UDP port + LAN address, through the server */
+static int send_k1(Xf *x) {                                              /* our public key + UDP port + LAN address, through the server */
     Cfg cfg; cfg_load(&cfg);
     if (x->us < 0 && cfg.p2p) {
         x->us = socket(AF_INET, SOCK_DGRAM, 0);
         if (x->us >= 0) { struct sockaddr_in a = { .sin_family = AF_INET }; fcntl(x->us, F_SETFL, O_NONBLOCK); int rb = 1 << 20; setsockopt(x->us, SOL_SOCKET, SO_RCVBUF, &rb, sizeof rb); if (bind(x->us, (struct sockaddr *)&a, sizeof a)) { close(x->us); x->us = -1; } }
     }
-    rnd_bytes(x->sk, 32); crypto_x25519_public_key(x->pk, x->sk);
+    if (!rnd_bytes(x->sk, 32)) { xf_fail(x, "read_error", 1); return 0; }      /* no randomness: fail the transfer */
+    crypto_x25519_public_key(x->pk, x->sk);
     int port = 0; if (x->us >= 0) { struct sockaddr_in me; socklen_t l = sizeof me; if (getsockname(x->us, (struct sockaddr *)&me, &l) == 0) port = ntohs(me.sin_port); }
     char pkh[65], lip[48]; hexs(x->pk, 32, pkh); local_ip(lip, sizeof lip);
     ws_json("{\"t\":\"file_sig\",\"xid\":\"%s\",\"data\":\"K1 %s %d %s\"}", x->xid, pkh, port, lip);
-    x->sent_k1 = 1;
+    x->sent_k1 = 1; return 1;
 }
 static void xf_on_sig(Xf *x, const char *data, const char *ip) {
     char tag[4] = "", pkh[80] = "", lip[48] = ""; int port = 0;
     if (sscanf(data, "%3s %64s %d %47s", tag, pkh, &port, lip) < 3 || strcmp(tag, "K1") || strlen(pkh) != 64 || !unhexs(pkh, x->peer_pk, 32)) return;
     if (x->have_peer) return;                                             /* first key wins; ignore later ones */
     x->have_peer = 1; x->peer_port = port; snprintf(x->peer_ip, sizeof x->peer_ip, "%s", ip); snprintf(x->peer_local, sizeof x->peer_local, "%s", lip);
-    if (!x->sent_k1) send_k1(x);
+    if (!x->sent_k1 && !send_k1(x)) return;
     derive_keys(x);
     x->ncand = 0;
     if (port > 0) {
@@ -318,7 +322,7 @@ static void begin_accept(App *a, char *line) {
     mbedtls_sha256_init(&x->sha_ctx); mbedtls_sha256_starts(&x->sha_ctx, 0); x->hash_off = 0;
     ws_json("{\"t\":\"file_accept\",\"xid\":\"%s\"}", x->xid);
     x->st = X_SETUP; x->t_state = mono_ms(); x->last_rx = mono_ms();
-    send_k1(x);
+    if (!send_k1(x)) return;
     #undef FACC_ERR
 }
 
@@ -486,7 +490,7 @@ static void on_server(const char *t, char *pl) {
     }
     if (!x) return;
     if (!strcmp(t, "file_accepted")) {
-        if (x->out && x->st == X_OFFERING) { apps_broadcast(pl); send_k1(x); x->st = X_SETUP; x->t_state = mono_ms(); x->last_rx = mono_ms(); }
+        if (x->out && x->st == X_OFFERING) { apps_broadcast(pl); if (!send_k1(x)) return; x->st = X_SETUP; x->t_state = mono_ms(); x->last_rx = mono_ms(); }
     } else if (!strcmp(t, "file_declined")) { apps_broadcast(pl); xf_release(x); }
     else if (!strcmp(t, "file_cancelled")) { apps_broadcast(pl); if (!x->out && x->part[0]) unlink(x->part); xf_release(x); }
     else if (!strcmp(t, "file_sig")) { char data[1100] = "", ip[48] = ""; jstr(pl, "data", data, sizeof data); jstr(pl, "ip", ip, sizeof ip); xf_on_sig(x, data, ip); }

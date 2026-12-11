@@ -884,7 +884,7 @@ static int ipc_open(void) {
     unlink(g_sock);
     g_listen = socket(AF_UNIX, SOCK_STREAM, 0);
     if (g_listen < 0 || bind(g_listen, (struct sockaddr *)&a, sizeof a) < 0 || listen(g_listen, 4) < 0) { logf_("cannot open %s", g_sock); return -2; }
-    chmod(g_sock, 0666); fcntl(g_listen, F_SETFL, O_NONBLOCK);
+    chmod(g_sock, 0600);       /* only the user the helper runs as (the app runs as the same user) */ fcntl(g_listen, F_SETFL, O_NONBLOCK);
     return 0;
 }
 
