@@ -140,34 +140,19 @@ class TestCorrupt(XBase):
 class TestRelay(XBase):
     dev_a = ("p2p=0\n", None)
 
-    async def test_relay_after_consent_and_server_ends_up_empty(self):
+    async def test_relay_is_used_automatically_and_server_ends_up_empty(self):
         data = os.urandom(24000 * 3 + 500)
         src = self.a.write("Saves/Relay.srm", data)
         off = await self.offer(src)
         await self.accept(off["xid"])
-        fail = await self.a.app.until("file_p2p_failed", 20)
-        self.assertTrue(fail["relay_ok"])
-        await self.a.app.send({"t": "file_use_relay", "xid": fail["xid"]})
-        done = await self.b.app.until("file_done", 30)
+        done = await self.b.app.until("file_done", 30)                       # no question, no file_p2p_failed notice
         self.assertEqual(done["mode"], "server")
         self.assertEqual(self.b.read(done["path"]), data)
         sd = await self.a.app.until("file_done", 30)
         self.assertEqual(sd["mode"], "server")
         await asyncio.sleep(0.3)
-        self.assertEqual(os.listdir(self.srv.relay_dir), [])
+        self.assertEqual(os.listdir(self.srv.relay_dir), [])                 # the chunks are deleted once the download is confirmed
         self.assertEqual(self.srv.relay_used(), 0)
-
-    async def test_not_sent_through_the_server_without_consent(self):
-        src = self.a.write("Saves/Wait.srm", os.urandom(1000))
-        off = await self.offer(src)
-        await self.accept(off["xid"])
-        await self.a.app.until("file_p2p_failed", 20)
-        await asyncio.sleep(1.5)
-        self.assertEqual(self.srv.relay_used(), 0)
-        self.assertFalse(os.path.exists(self.b.root + "/Saves/Wait.srm"))
-        await self.a.app.send({"t": "file_cancel", "xid": off["xid"]})
-        self.assertEqual((await self.a.app.until("file_failed", 5))["reason"], "cancelled")
-        self.assertEqual((await self.b.app.until("file_cancelled", 5))["xid"], off["xid"])
 
     async def test_relay_refused_for_files_over_the_limit_but_direct_is_unlimited(self):
         import files
@@ -177,9 +162,7 @@ class TestRelay(XBase):
         # pretend the offer was for a file larger than the relay allows
         self.srv.db.execute("UPDATE transfers SET size=? WHERE id=?", (files.RELAY_MAX + 1, off["xid"]))
         await self.accept(off["xid"])
-        fail = await self.a.app.until("file_p2p_failed", 20)
-        await self.a.app.send({"t": "file_use_relay", "xid": fail["xid"]})
-        f = await self.a.app.until("file_failed", 10)
+        f = await self.a.app.until("file_failed", 20)
         self.assertIn(f["reason"], ("too_big", "bad_size", "bad_state"))
 
 

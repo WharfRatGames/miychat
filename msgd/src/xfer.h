@@ -450,6 +450,11 @@ static void relay_request(Xf *x) {
     while (x->rinflight < 4 && x->rnext < x->nchunks) { ws_json("{\"t\":\"file_get\",\"xid\":\"%s\",\"seq\":%u}", x->xid, x->rnext); x->rnext++; x->rinflight++; }
 }
 
+/* the direct path did not work: quietly use the server relay (no question, no notice); the file is too big for it -> fail */
+static void p2p_gave_up(Xf *x, long long now) {
+    x->t_state = now;
+    if (x->have_peer && x->relay_ok) relay_begin_upload(x); else xf_fail(x, "too_big", 1);
+}
 /* ---------- server frames ---------- */
 static int raw_field(const char *pl, const char *key, const char **p, size_t *n) {
     const char *s = jfind(pl, key); if (!s || *s != '"') return 0; s++; const char *e = strchr(s, '"'); if (!e) return 0; *p = s; *n = e - s; return 1;
@@ -577,14 +582,14 @@ static void xfer_tick(void) {
         case X_OFFERED_IN: if (now - x->t_state > 7 * 86400000LL) xf_release(x); break;
         case X_SETUP: case X_DIRECT:
             if (x->st == X_SETUP && (!x->have_peer || x->us < 0 || !cfg.p2p)) {                 /* no direct path possible: waiting for the relay or giving up */
-                if (x->out && x->have_peer && now - x->t_state > (cfg.p2p ? cfg.p2p_timeout * 1000 : 0)) { x->st = X_ASK_RELAY; x->t_state = now; char ex[40]; jesc_buf(ex, sizeof ex, x->xid); xf_event("{\"t\":\"file_p2p_failed\",\"xid\":\"%s\",\"cid\":%d,\"relay_ok\":%s}", ex, x->cid, x->relay_ok ? "true" : "false"); }
+                if (x->out && x->have_peer && now - x->t_state > (cfg.p2p ? cfg.p2p_timeout * 1000 : 0)) { p2p_gave_up(x, now); }
                 else if (!x->out && now - x->t_state > 600000) xf_fail(x, "timeout", 1);
                 else if (x->out && !x->have_peer && now - x->t_state > 60000) xf_fail(x, "timeout", 1);
                 break;
             }
             direct_pump(x); if (!x->st) break;
-            if (x->st == X_SETUP && x->out && now - x->t_state > cfg.p2p_timeout * 1000) { x->st = X_ASK_RELAY; x->t_state = now; char ex[40]; jesc_buf(ex, sizeof ex, x->xid); xf_event("{\"t\":\"file_p2p_failed\",\"xid\":\"%s\",\"cid\":%d,\"relay_ok\":%s}", ex, x->cid, x->relay_ok ? "true" : "false"); break; }
-            if (x->st == X_DIRECT && now - x->last_rx > P2P_IDLE_MS) { if (x->out) { x->st = X_ASK_RELAY; x->t_state = now; char ex[40]; jesc_buf(ex, sizeof ex, x->xid); xf_event("{\"t\":\"file_p2p_failed\",\"xid\":\"%s\",\"cid\":%d,\"relay_ok\":%s}", ex, x->cid, x->relay_ok ? "true" : "false"); } else xf_fail(x, "timeout", 1); }
+            if (x->st == X_SETUP && x->out && now - x->t_state > cfg.p2p_timeout * 1000) { p2p_gave_up(x, now); break; }
+            if (x->st == X_DIRECT && now - x->last_rx > P2P_IDLE_MS) { if (x->out) { p2p_gave_up(x, now); } else xf_fail(x, "timeout", 1); }
             break;
         case X_ASK_RELAY: if (now - x->t_state > 120000) xf_fail(x, "timeout", 1); break;
         case X_RELAY_UP: case X_RELAY_DOWN: if (now - x->t_state > 3600000) xf_fail(x, "timeout", 1); break;
