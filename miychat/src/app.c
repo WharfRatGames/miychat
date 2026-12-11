@@ -16,7 +16,7 @@ const Screen *app_top(void) { return g_depth ? g_stack[g_depth - 1].s : NULL; }
 int app_depth(void) { return g_depth; }
 
 void app_push(const Screen *s, void *arg) { if (g_depth >= MAXDEPTH) return; g_stack[g_depth].s = s; g_stack[g_depth].arg = arg; g_depth++; if (s->enter) s->enter(arg); g_dirty = 1; }
-void app_pop(void) { if (g_depth > 1) { g_depth--; const Screen *t = app_top(); if (t->enter) t->enter(g_stack[g_depth - 1].arg); } g_dirty = 1; }
+void app_pop(void) { if (g_depth > 1) { g_depth--; const Screen *t = app_top(); if (t->enter) t->enter(g_stack[g_depth - 1].arg); offer_maybe(); } g_dirty = 1; }
 void app_replace(const Screen *s, void *arg) { if (g_depth) g_depth--; app_push(s, arg); }
 void app_reset(const Screen *s, void *arg) { g_depth = 0; app_push(s, arg); }
 
@@ -30,6 +30,7 @@ void app_event(const J *ev) {
     if (!strcmp(t, "status") || !strcmp(t, "auth_ok")) app_route();
     else if (!strcmp(t, "friends")) open_chat_request();
     const Screen *top = app_top(); if (top && top->event) top->event(ev);
+    if (!strcmp(t, "file_offer") || !strcmp(t, "status") || !strcmp(t, "auth_ok") || !strcmp(t, "friends")) offer_maybe();
     if (changed) g_dirty = 1;
 }
 

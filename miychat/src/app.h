@@ -48,6 +48,8 @@ void bar(SDL_Surface *s, int x, int y, int w, int h, long long done, long long t
 
 void signup_reset(void);
 void reset_open(const char *user);                  /* open the password-recovery flow */
+extern const Screen scr_offer;
+void offer_maybe(void);                              /* put the "File offer" screen up if an offer is waiting and the screen on top may be interrupted */
 extern const Screen scr_sendmenu, scr_sendcat, scr_browse, scr_dest, scr_clash, scr_xfer;
 extern const Screen scr_login, scr_signup, scr_reset, scr_friends, scr_chat, scr_kbd, scr_quick, scr_addfriend, scr_profile, scr_myfield, scr_exit, scr_activity, scr_settings, scr_logout, scr_update, scr_nohelper, scr_ra, scr_verify;
 void settings_email_verified(void);                 /* Settings shows "email verified" for a moment */

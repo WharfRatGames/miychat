@@ -366,6 +366,49 @@ static void d_draw(SDL_Surface *s) {
 }
 const Screen scr_dest = { "dest", d_enter, d_draw, d_key, NULL };
 
+/* ---------- "File offer": pops up when a friend wants to send a file (mockups/file-offer.html) ---------- */
+static char g_oxid[24]; static int g_oskip = 0;
+void offer_maybe(void) {
+    const Screen *t = app_top();
+    if (!t || chat_quiet || g_oskip || !M.msgd_up || !strcmp(M.state, "not_logged_in")) return;
+    if (t == &scr_offer || t == &scr_kbd || t == &scr_login || t == &scr_signup || t == &scr_reset || t == &scr_nohelper || t == &scr_update ||
+        t == &scr_dest || t == &scr_clash || t == &scr_xfer || t == &scr_browse) return;
+    Xfer *x = model_xfer_first_offer(); if (!x) return;
+    snprintf(g_oxid, sizeof g_oxid, "%s", x->xid); app_push(&scr_offer, g_oxid);
+}
+static void o_enter(void *arg) { (void)arg; }
+static void o_close(void) { g_oskip = 1; app_pop(); g_oskip = 0; }
+static void o_key(int b) {
+    Xfer *x = model_xfer(g_oxid); int live = x && x->st == XS_OFFER;
+    switch (b) {
+    case B_A: if (live) { char id[24]; snprintf(id, sizeof id, "%s", g_oxid); o_close(); dest_start(id); } else app_pop(); break;
+    case B_B: if (live) { model_file_simple("file_decline", x); x->st = XS_DECLINED; } app_pop(); break;
+    case B_X: if (live) x->later = 1; app_pop(); break;
+    case B_MENU: app_quit(); break;
+    }
+}
+static void o_draw(SDL_Surface *s) {
+    Xfer *x = model_xfer(g_oxid); ui_background(s);
+    if (!x || x->st != XS_OFFER) {
+        char t[80]; snprintf(t, sizeof t, x && x->st == XS_CANCELLED ? "%s cancelled" : "This offer is gone", x ? x->peer : "");
+        ui_title(s, "File offer", x ? x->peer : ""); gfx_box(s, 12, LIST_Y + 60, SCR_W - 24, 130, 3, C_INK, C_WHITE, 3);
+        centered(s, F.s20b, LIST_Y + 100, t, C_INK); if (x) { char n[140]; ui_fit(F.s16, x->name, SCR_W - 60, n, sizeof n); centered(s, F.s16, LIST_Y + 136, n, C_SUB); }
+        ui_hints(s, "B|Close"); return;
+    }
+    char right[40], z[24], name[140], l2[80]; int n = 0; for (int i = 0; i < M.nx; i++) if (!M.x[i].out && M.x[i].st == XS_OFFER && !M.x[i].later) n++;
+    snprintf(right, sizeof right, "from %s", x->peer); ui_title(s, "File offer", right); fmt_size(x->size, z, sizeof z);
+    gfx_box(s, 12, LIST_Y, SCR_W - 24, 110, 3, C_INK, C_PANEL, 3); icon_file(s, 28, LIST_Y + 34);
+    ui_fit(F.s20b, x->name, SCR_W - 120, name, sizeof name); text_draw(s, F.s20b, 76, LIST_Y + 12, name, C_INK); text_draw(s, F.s16, 76, LIST_Y + 44, z, C_SUB);
+    snprintf(l2, sizeof l2, "%s wants to send you a file", x->peer); ui_fit(F.s16b, l2, SCR_W - 100, name, sizeof name); text_draw(s, F.s16b, 76, LIST_Y + 72, name, 0x1f8a2c);
+    text_draw(s, F.s16, 16, LIST_Y + 122, "You choose where it is saved next.", C_INK);
+    if (n > 1) { char c[24]; snprintf(c, sizeof c, "1 of %d", n); text_draw(s, F.s16b, SCR_W - 16 - text_width(F.s16b, c), LIST_Y + 122, c, C_INK); }
+    gfx_box(s, 12, LIST_Y + 154, SCR_W - 24, 44, 3, C_INK, C_GREEN, 3); gfx_box(s, 12, LIST_Y + 208, SCR_W - 24, 44, 3, C_INK, C_RED, 3); gfx_box(s, 12, LIST_Y + 262, SCR_W - 24, 44, 3, C_INK, 0x9fd3f5, 3);
+    static const char *const lab[3] = { "Accept", "Decline", "Later" };
+    for (int i = 0; i < 3; i++) text_draw(s, F.s20b, (SCR_W - text_width(F.s20b, lab[i])) / 2, LIST_Y + 154 + i * 54 + (44 - font_height(F.s20b)) / 2, lab[i], C_INK);
+    ui_hints(s, "A|Accept;B|Decline;X|Later");
+}
+const Screen scr_offer = { "offer", o_enter, o_draw, o_key, NULL };
+
 /* ---------- name already exists ---------- */
 static int g_xsel = 0;
 static void x_enter(void *arg) { (void)arg; g_xsel = 0; }

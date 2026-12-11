@@ -64,7 +64,8 @@ SENDING FILES
   Only those can be sent: save files (.srm .sav ...), save states (.state, .state1 ...) and ROMs (.gba .nes .sfc .zip ...).
   Miychat also looks inside: a picture, song, video or program renamed to a save/ROM name is refused, and a .zip
   must contain only ROMs.
-  Your friend gets an offer in the chat and must press A (Accept) before anything is sent. They choose
+  Your friend gets a "File offer" screen on top of whatever they are doing in Miychat (or as soon as they open
+  the app, after seeing the pop-up) and must press A (Accept) before anything is sent. B declines, X means Later. They choose
   the folder (a sensible one is suggested), and if the name already exists they pick Keep both / Replace.
   Files go straight from Miyoo to Miyoo with no size limit. If a direct connection is not possible you
   are asked before the Miychat server is used instead (up to 128 MB).

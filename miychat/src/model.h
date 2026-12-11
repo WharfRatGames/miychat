@@ -14,7 +14,7 @@ typedef struct { char with[20]; Msg msgs[MAX_MSGS]; int n; int loaded; } Conv;
 
 /* a file transfer as the app sees it (msgd does the work; these are its events) */
 enum { XS_HASH, XS_WAIT, XS_OFFER, XS_ACTIVE, XS_P2PFAIL, XS_DONE, XS_FAILED, XS_DECLINED, XS_CANCELLED };
-typedef struct { char xid[24], peer[20], name[112], reason[28], path[400], mode[8]; int out, st, cid, relay_ok; long long size, done; long long t0, t_last, b_last; double rate; } Xfer;
+typedef struct { char xid[24], peer[20], name[112], reason[28], path[400], mode[8]; int out, st, cid, relay_ok, later; long long size, done; long long t0, t_last, b_last; double rate; } Xfer;
 #define MAX_X 12
 
 typedef struct {
@@ -49,6 +49,7 @@ void model_send_text(const char *to, const char *text);
 void model_open_chat(const char *user);             /* requests history, marks read */
 Xfer *model_xfer(const char *xid);                  /* by id, or NULL */
 Xfer *model_xfer_cid(int cid);                      /* an outgoing one by the cid we sent it with */
+Xfer *model_xfer_first_offer(void);                  /* oldest incoming offer that is waiting and was not put off with "Later", or NULL */
 Xfer *model_xfer_pending(const char *peer);         /* an incoming offer waiting for an answer, or NULL */
 Xfer *model_xfer_live(const char *peer);            /* newest transfer with that friend that is not finished, or NULL */
 int model_file_send(const char *to, const char *path);

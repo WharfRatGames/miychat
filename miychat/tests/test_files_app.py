@@ -90,10 +90,8 @@ expect screen chat
 expect nf 1
 sync bob_sent
 expect xfer offer
-shot recv_friends
-key a
-expect screen chat
-shot recv_card
+expect screen offer
+shot recv_offer
 key a
 expect screen dest
 shot recv_dest
@@ -120,9 +118,8 @@ shot recv_done
 expect nf 1
 sync bob_sent
 expect xfer offer
-key a
-expect screen chat
-key x
+expect screen offer
+key b
 sync bob_declined
 expect xfer declined
 """

@@ -79,6 +79,7 @@ static void apply_msg_row(Conv *c, const J *r, const char *me) {
 /* ---------- file transfers ---------- */
 Xfer *model_xfer(const char *xid) { if (!xid || !*xid) return NULL; for (int i = 0; i < M.nx; i++) if (!strcmp(M.x[i].xid, xid)) return &M.x[i]; return NULL; }
 Xfer *model_xfer_cid(int cid) { if (!cid) return NULL; for (int i = M.nx - 1; i >= 0; i--) if (M.x[i].out && M.x[i].cid == cid) return &M.x[i]; return NULL; }
+Xfer *model_xfer_first_offer(void) { for (int i = 0; i < M.nx; i++) if (!M.x[i].out && M.x[i].st == XS_OFFER && !M.x[i].later) return &M.x[i]; return NULL; }
 Xfer *model_xfer_pending(const char *peer) { for (int i = 0; i < M.nx; i++) if (!M.x[i].out && M.x[i].st == XS_OFFER && !strcmp(M.x[i].peer, peer)) return &M.x[i]; return NULL; }
 Xfer *model_xfer_live(const char *peer) {
     for (int i = M.nx - 1; i >= 0; i--) { Xfer *x = &M.x[i]; if (strcmp(x->peer, peer)) continue; if (x->st <= XS_P2PFAIL) return x; }
