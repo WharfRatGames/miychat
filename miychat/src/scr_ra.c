@@ -84,7 +84,16 @@ static void r_event(const J *ev) {
 
 /* rows: 0 header "RECENT GAMES", games, header "RECENT CHEEVOS", cheevos */
 static int nrows(void) { return 2 + D.ng + D.nc; }
-static int row_h(int i) { if (i == 0 || i == 1 + D.ng) return 26; return i <= D.ng ? 32 : ICON + 10; }
+static int row_h(int i) { if (i == 0 || i == 1 + D.ng) return 26; return i <= D.ng ? font_height(F.s20b) + font_height(F.s16) + 14 : ICON + 10; }
+/* RetroAchievements console name -> the short badge text used on profiles */
+static const char *ra_short(const char *c, char *out, size_t cap) {
+    static const struct { const char *ra, *tag; } T[] = {
+        { "Game Boy Advance", "GBA" }, { "Game Boy Color", "GBC" }, { "Game Boy", "GB" }, { "NES", "NES" }, { "SNES", "SNES" }, { "Genesis", "Mega Drive" }, { "Mega Drive", "Mega Drive" },
+        { "Master System", "SMS" }, { "Game Gear", "GG" }, { "PlayStation", "PS1" }, { "Nintendo 64", "N64" }, { "Nintendo DS", "DS" }, { "PC Engine", "PCE" }, { "Sega CD", "Sega CD" },
+        { "Saturn", "Saturn" }, { "Atari 2600", "2600" }, { "Atari Lynx", "Lynx" }, { "Neo Geo Pocket", "NGP" }, { "Virtual Boy", "VB" }, { "Arcade", "Arcade" } };
+    for (unsigned i = 0; i < sizeof T / sizeof *T; i++) if (!strncmp(c, T[i].ra, strlen(T[i].ra))) { snprintf(out, cap, "%s", T[i].tag); return out; }
+    snprintf(out, cap, "%.12s", c); return out;
+}
 static void r_key(int b) {
     switch (b) {
     case B_UP: if (g_top > 0) g_top--; break;
@@ -114,9 +123,11 @@ static void r_draw(SDL_Surface *s) {
             const char *hd = i == 0 ? "RECENT GAMES" : "RECENT CHEEVOS"; text_draw(s, F.s16b, x + 16, ry + 5, hd, C_SUB);
             if (i == 0 && D.rank) { char rk[32]; snprintf(rk, sizeof rk, "rank %d", D.rank); text_draw(s, F.s16, x + w - 16 - text_width(F.s16, rk), ry + 5, rk, C_SUB); }
         } else if (i <= D.ng) {
-            const Game *g = &D.g[i - 1]; fmt_ago_short(g->ts, ago); int aw = text_width(F.s16, ago) + 12;
-            ui_fit(F.s20b, g->title, w - 40 - aw, fit, sizeof fit); text_draw(s, F.s20b, x + 16, ry + 4, fit, C_INK);
-            text_draw(s, F.s16, x + w - 16 - text_width(F.s16, ago), ry + 8, ago, C_SUB);
+            const Game *g = &D.g[i - 1]; fmt_ago_short(g->ts, ago);
+            ui_fit(F.s20b, g->title, w - 32, fit, sizeof fit); text_draw(s, F.s20b, x + 16, ry + 4, fit, C_INK);
+            int ly = ry + 4 + font_height(F.s20b) + 4, lx = x + 16;                                  /* second line: console badge, when it was played */
+            if (g->console[0]) { char tg[16]; ra_short(g->console, tg, sizeof tg); int bw = text_width(F.s16, tg) + 14; gfx_box(s, lx, ly, bw, font_height(F.s16) + 2, 2, C_INK, 0xbfe6ff, 0); text_draw(s, F.s16, lx + 7, ly + 1, tg, C_INK); lx += bw + 10; }
+            text_draw(s, F.s16, lx, ly + 1, ago, C_SUB);
         } else {
             const Cheevo *c = &D.c[i - 2 - D.ng]; Badge *b = badge_find(c->badge);
             gfx_rect(s, x + 13, ry + 3, ICON + 6, ICON + 6, C_INK);
