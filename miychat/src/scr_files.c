@@ -381,6 +381,7 @@ static void d_draw(SDL_Surface *s) {
 const Screen scr_dest = { "dest", d_enter, d_draw, d_key, NULL };
 
 /* ---------- "File offer": pops up when a friend wants to send a file (mockups/file-offer.html) ---------- */
+#define C_SELBAR 0x1f6fd0
 static char g_oxid[24]; static int g_oskip = 0, g_osel = 0;
 void offer_maybe(void) {
     const Screen *t = app_top();
@@ -419,9 +420,9 @@ static void o_draw(SDL_Surface *s) {
     if (n > 1) { char c[24]; snprintf(c, sizeof c, "1 of %d", n); text_draw(s, F.s16b, SCR_W - 16 - text_width(F.s16b, c), hy + font_height(F.s16) + 2, c, C_INK); }
     int by = hy + font_height(F.s16) + 10; if (n > 1) by += 0;
     static const char *const lab[3] = { "Accept", "Decline", "Later" }; static const uint32_t bg[3] = { C_GREEN, C_RED, 0x9fd3f5 };
-    for (int i = 0; i < 3; i++) { if (i == g_osel) gfx_box(s, 8, by + i * 54 - 4, SCR_W - 16, 52, 3, C_WHITE, C_WHITE, 0);
-        gfx_box(s, 12, by + i * 54, SCR_W - 24, 44, 3, C_INK, bg[i], 3);
-        text_draw(s, F.s20b, (SCR_W - text_width(F.s20b, lab[i])) / 2, by + i * 54 + (44 - font_height(F.s20b)) / 2, lab[i], C_INK); }
+    for (int i = 0; i < 3; i++) { gfx_box(s, 12, by + i * 54, SCR_W - 24, 44, 3, C_INK, bg[i], 3);
+        if (i == g_osel) gfx_rect(s, 22, by + i * 54 + 7, SCR_W - 44, 30, C_SELBAR);                 /* the selector: a blue bar in the middle of the button */
+        text_draw(s, F.s20b, (SCR_W - text_width(F.s20b, lab[i])) / 2, by + i * 54 + (44 - font_height(F.s20b)) / 2, lab[i], i == g_osel ? C_WHITE : C_INK); }
     ui_hints(s, "A|Choose;Up/Down|Move;B|Decline;X|Later");
 }
 const Screen scr_offer = { "offer", o_enter, o_draw, o_key, NULL };
@@ -518,7 +519,7 @@ static void p_draw(SDL_Surface *s) {
         bar(s, 12, py + 16, SCR_W - 24, 30, x->done, x->size);
         snprintf(line, sizeof line, "%d%%  -  %s of %s", pc, z1, z2); centered(s, F.s20b, py + 56, line, C_INK);
     }
-    { int cy = py + (x->st == XS_ACTIVE ? 104 : 24); gfx_box(s, 8, cy - 4, SCR_W - 16, 52, 3, C_WHITE, C_WHITE, 0); gfx_box(s, 12, cy, SCR_W - 24, 44, 3, C_INK, C_RED, 3); centered(s, F.s20b, cy + (44 - font_height(F.s20b)) / 2, "Cancel", C_INK); }
+    { int cy = py + (x->st == XS_ACTIVE ? 104 : 24); gfx_box(s, 12, cy, SCR_W - 24, 44, 3, C_INK, C_RED, 3); gfx_rect(s, 22, cy + 7, SCR_W - 44, 30, C_SELBAR); centered(s, F.s20b, cy + (44 - font_height(F.s20b)) / 2, "Cancel", C_WHITE); }
     ui_hints(s, "A|Cancel");
 }
 static void p_event(const J *ev) { (void)ev; }
