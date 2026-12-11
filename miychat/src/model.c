@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 Model M;
@@ -71,7 +72,7 @@ static void apply_roster(const J *ev) {
 static void apply_msg_row(Conv *c, const J *r, const char *me) {
     Msg m; memset(&m, 0, sizeof m);
     m.id = j_int(r, "id", 0); snprintf(m.from, sizeof m.from, "%s", j_str(r, "from", "")); snprintf(m.text, sizeof m.text, "%s", j_str(r, "text", ""));
-    m.ts = j_int(r, "ts", 0); m.mine = !strcmp(m.from, me);
+    m.ts = j_int(r, "ts", 0); m.mine = !strcasecmp(m.from, me);       /* names are case-insensitive: the config may hold "Finkleroy" while the server says "finkleroy" */
     m.state = m.mine ? (j_bool(r, "read", 0) ? 3 : j_bool(r, "delivered", 0) ? 2 : 1) : 3;
     conv_add(c, &m);
 }

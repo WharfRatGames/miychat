@@ -237,7 +237,7 @@ const Screen scr_rmfriend = { "rmfriend", rm_enter, rm_draw, rm_key, NULL };
 
 /* ---------- a friend's profile: status, about, what they play now and lately, buttons ---------- */
 static char g_pu[20] = ""; static int g_psel = 0;
-static int p_self(void) { return !strcmp(g_pu, M.user); }
+static int p_self(void) { return !strcasecmp(g_pu, M.user); }
 static const Friend *pfriend(void) { return model_friend(g_pu); }
 static void p_enter(void *arg) { snprintf(g_pu, sizeof g_pu, "%s", arg ? (const char *)arg : ""); g_psel = 0; }
 static int p_n(void) { return p_self() ? 3 : 4; }

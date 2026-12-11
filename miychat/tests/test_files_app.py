@@ -42,6 +42,18 @@ class TestFilesApp(AppBase):
         os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, "wb") as f: f.write(data)
 
+    async def test_my_own_messages_sit_on_my_side_even_if_i_typed_my_name_in_capitals(self):
+        c = self.clients[0]                                   # crumbo's own connection; the app below logs in as "Crumbo"
+        await c.send({"t": "send", "to": "bob", "text": "hi from me", "cid": 1})
+        while (await c.recv(5))["t"] != "sent": pass
+        rc, out, err = await self.run_app(LOGIN + """
+expect nf 1
+key a
+expect screen chat
+expect mine bob hi from me
+""")
+        self.assertEqual(rc, 0, err + out)
+
     async def test_remove_friend_from_the_profile(self):
         script = LOGIN + """
 expect nf 1

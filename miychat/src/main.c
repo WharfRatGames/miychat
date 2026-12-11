@@ -82,7 +82,7 @@ static int run_script(const char *file, const char *outdir) {
             char fl[500]; snprintf(fl, sizeof fl, "%s/%s", outdir, arg ? arg : "sync"); int ok = 0;
             for (int t = 0; t < 15000 && !ok; t += 20) { pump_ipc(); SDL_Delay(20); FILE *g = fopen(fl, "r"); if (g) { fclose(g); ok = 1; } }
             if (!ok) { fprintf(stderr, "sync '%s' timed out\n", arg ? arg : ""); rc = 1; }
-        } else if (!strcmp(line, "expect")) {             /* expect screen NAME | nf N | msg USER TEXT | conn STATE | xfer STATE */
+        } else if (!strcmp(line, "expect")) {             /* expect screen NAME | nf N | msg USER TEXT | mine USER TEXT | conn STATE | xfer STATE */
             char what[32] = "", a1[200] = "", a2[300] = ""; int okx = 0;
             sscanf(arg ? arg : "", "%31s %199s %299[^\n]", what, a1, a2);
             for (int t = 0; t < 4000 && !okx; t += 20) {      /* give async updates a moment to arrive */
@@ -94,6 +94,7 @@ static int run_script(const char *file, const char *outdir) {
                     static const char *const xn[] = { "hash", "wait", "offer", "active", "p2pfail", "done", "failed", "declined", "cancelled" };
                     for (int i = 0; i < M.nx; i++) if (!strcmp(xn[M.x[i].st], a1)) okx = 1;
                 }
+                else if (!strcmp(what, "mine")) { Conv *c = model_conv(a1); for (int i = 0; i < c->n; i++) if (!strcmp(c->msgs[i].text, a2) && c->msgs[i].mine) okx = 1; }     /* a message of mine (right side) */
                 else if (!strcmp(what, "msg")) { Conv *c = model_conv(a1); for (int i = 0; i < c->n; i++) if (!strcmp(c->msgs[i].text, a2)) okx = 1; }
                 if (!okx) SDL_Delay(20);
             }

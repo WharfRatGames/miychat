@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 unsigned char *stbi_load_from_memory(const unsigned char *buf, int len, int *x, int *y, int *comp, int req);
 void stbi_image_free(void *p);
@@ -95,7 +96,7 @@ static void r_key(int b) {
 }
 static void r_draw(SDL_Surface *s) {
     ui_background(s);
-    const Friend *f = strcmp(g_who, M.user) ? model_friend(g_who) : NULL;
+    const Friend *f = strcasecmp(g_who, M.user) ? model_friend(g_who) : NULL;
     const char *name = f && f->display[0] ? f->display : g_who;
     char right[60] = ""; if (g_state == 1) snprintf(right, sizeof right, "%d pts", D.points); 
     ui_title(s, name, right);
