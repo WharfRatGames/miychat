@@ -381,7 +381,7 @@ static void d_draw(SDL_Surface *s) {
 const Screen scr_dest = { "dest", d_enter, d_draw, d_key, NULL };
 
 /* ---------- "File offer": pops up when a friend wants to send a file (mockups/file-offer.html) ---------- */
-static char g_oxid[24]; static int g_oskip = 0;
+static char g_oxid[24]; static int g_oskip = 0, g_osel = 0;
 void offer_maybe(void) {
     const Screen *t = app_top();
     if (!t || chat_quiet || g_oskip || !M.msgd_up || !strcmp(M.state, "not_logged_in")) return;
@@ -390,10 +390,12 @@ void offer_maybe(void) {
     Xfer *x = model_xfer_first_offer(); if (!x) return;
     snprintf(g_oxid, sizeof g_oxid, "%s", x->xid); app_push(&scr_offer, g_oxid);
 }
-static void o_enter(void *arg) { (void)arg; }
+static void o_enter(void *arg) { (void)arg; g_osel = 0; }
 static void o_close(void) { g_oskip = 1; app_pop(); g_oskip = 0; }
 static void o_key(int b) {
     Xfer *x = model_xfer(g_oxid); int live = x && x->st == XS_OFFER;
+    if (b == B_UP && g_osel > 0) { g_osel--; return; } if (b == B_DOWN && g_osel < 2) { g_osel++; return; }
+    if (b == B_A) b = g_osel == 0 ? B_A : g_osel == 1 ? B_B : B_X;                  /* A presses the selected button */
     switch (b) {
     case B_A: if (live) { char id[24]; snprintf(id, sizeof id, "%s", g_oxid); o_close(); dest_start(id); } else app_pop(); break;
     case B_B: if (live) { model_file_simple("file_decline", x); x->st = XS_DECLINED; } app_pop(); break;
@@ -417,9 +419,10 @@ static void o_draw(SDL_Surface *s) {
     if (n > 1) { char c[24]; snprintf(c, sizeof c, "1 of %d", n); text_draw(s, F.s16b, SCR_W - 16 - text_width(F.s16b, c), hy + font_height(F.s16) + 2, c, C_INK); }
     int by = hy + font_height(F.s16) + 10; if (n > 1) by += 0;
     static const char *const lab[3] = { "Accept", "Decline", "Later" }; static const uint32_t bg[3] = { C_GREEN, C_RED, 0x9fd3f5 };
-    for (int i = 0; i < 3; i++) { gfx_box(s, 12, by + i * 54, SCR_W - 24, 44, 3, C_INK, bg[i], 3);
+    for (int i = 0; i < 3; i++) { if (i == g_osel) gfx_box(s, 8, by + i * 54 - 4, SCR_W - 16, 52, 3, C_WHITE, C_WHITE, 0);
+        gfx_box(s, 12, by + i * 54, SCR_W - 24, 44, 3, C_INK, bg[i], 3);
         text_draw(s, F.s20b, (SCR_W - text_width(F.s20b, lab[i])) / 2, by + i * 54 + (44 - font_height(F.s20b)) / 2, lab[i], C_INK); }
-    ui_hints(s, "A|Accept;B|Decline;X|Later");
+    ui_hints(s, "A|Choose;Up/Down|Move;B|Decline;X|Later");
 }
 const Screen scr_offer = { "offer", o_enter, o_draw, o_key, NULL };
 
@@ -468,7 +471,7 @@ static void p_key(int b) {
         return;
     }
     if (x->st >= XS_DONE) { if (b == B_A || b == B_B) app_pop(); return; }
-    if (b == B_B) { if (x->xid[0]) model_file_simple("file_cancel", x); x->st = XS_CANCELLED; app_pop(); }
+    if (b == B_B || b == B_A) { if (x->xid[0]) model_file_simple("file_cancel", x); x->st = XS_CANCELLED; app_pop(); }
 }
 static void p_draw(SDL_Surface *s) {
     Xfer *x = xs_cur(); ui_background(s);
@@ -515,8 +518,8 @@ static void p_draw(SDL_Surface *s) {
         bar(s, 12, py + 16, SCR_W - 24, 30, x->done, x->size);
         snprintf(line, sizeof line, "%d%%  -  %s of %s", pc, z1, z2); centered(s, F.s20b, py + 56, line, C_INK);
     }
-    { int cy = py + (x->st == XS_ACTIVE ? 104 : 24); gfx_box(s, 12, cy, SCR_W - 24, 44, 3, C_INK, C_RED, 3); centered(s, F.s20b, cy + (44 - font_height(F.s20b)) / 2, "Cancel", C_INK); }
-    ui_hints(s, "B|Cancel");
+    { int cy = py + (x->st == XS_ACTIVE ? 104 : 24); gfx_box(s, 8, cy - 4, SCR_W - 16, 52, 3, C_WHITE, C_WHITE, 0); gfx_box(s, 12, cy, SCR_W - 24, 44, 3, C_INK, C_RED, 3); centered(s, F.s20b, cy + (44 - font_height(F.s20b)) / 2, "Cancel", C_INK); }
+    ui_hints(s, "A|Cancel");
 }
 static void p_event(const J *ev) { (void)ev; }
 const Screen scr_xfer = { "xfer", p_enter, p_draw, p_key, p_event };
