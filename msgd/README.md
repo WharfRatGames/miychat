@@ -15,7 +15,7 @@ How it works: both devices make a one-time X25519 key and swap the public halves
 sealed with ChaCha20-Poly1305 (Monocypher), so the server only ever sees ciphertext. Direct = UDP hole punching to the friend's LAN address and to the public
 address the server saw (same port), with our own small windowed/acknowledged protocol. The receiver checks the SHA-256 from the offer before the file moves into
 place. Files can only be sent from, and saved to, folders on the SD card outside `App`, `miyoo`, `RetroArch`, `Emu` and hidden folders (`.miychat` holds your login).
-Config: `p2p=0` turns the direct path off (relay only), `p2p_timeout=10` seconds before the relay is used automatically (no question, no notice; a file over the relay limit then fails with `too_big`). The receiver confirms with `file_done` and the server deletes the stored chunks.
+Config: `p2p=0` turns the direct path off (relay only), `p2p_timeout=10` seconds before the relay is used automatically (no question, no notice; a file over the relay limit then fails with `too_big`). The receiver confirms with `file_done` (direct and relay alike) and the server closes the transfer and deletes any stored chunks. On every (re)connect msgd forgets offers it was holding; the server re-sends the ones still open.
 
 ## Presence, banners, icon and sound
 
