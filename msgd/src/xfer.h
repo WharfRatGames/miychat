@@ -421,7 +421,8 @@ static void finish_receive(Xf *x, int direct) {
     xf_progress(x, x->size, direct ? "direct" : "server", 1);
     xf_event("{\"t\":\"file_done\",\"xid\":\"%s\",\"dir\":\"in\",\"mode\":\"%s\",\"path\":\"%s\"}", ex, direct ? "direct" : "server", ep);
     logf_("transfer %s received -> %s", x->xid, x->dest);
-    if (!direct) { ws_json("{\"t\":\"file_done\",\"xid\":\"%s\"}", x->xid); xf_release(x); return; }
+    ws_json("{\"t\":\"file_done\",\"xid\":\"%s\"}", x->xid);        /* direct too: otherwise the server keeps the offer open for a week */
+    if (!direct) { xf_release(x); return; }
     x->done_ok = 1; x->st = X_LINGER; x->t_state = mono_ms();
 }
 
@@ -537,6 +538,9 @@ static void on_app(App *a, char *line) {
         if (x->out && x->st == X_ASK_RELAY && x->have_peer && x->relay_ok) relay_begin_upload(x);
         else if (x->out && x->st == X_ASK_RELAY) xf_fail(x, "too_big", 1);
     }
+}
+static void xfer_on_auth(void) {                                          /* (re)connected: the server resends the offers that are really still open, so forget the rest (a cancel we missed while offline) */
+    for (int i = 0; i < MAX_XF; i++) if (g_xf[i].st == X_OFFERED_IN) xf_release(&g_xf[i]);
 }
 static void xfer_app_attached(App *a) {                                   /* a freshly opened app learns about waiting offers */
     for (int i = 0; i < MAX_XF; i++) if (g_xf[i].st == X_OFFERED_IN) {

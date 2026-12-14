@@ -1333,7 +1333,7 @@ static SessEnd session(const Cfg *cfg, long long *last_id) {
                 if (strcmp(t, "pong") && strcmp(t, "auth_ok") && strncmp(t, "file_", 5)) apps_broadcast(pl);   /* the app sees everything else */
                 if (!strncmp(t, "file_", 5) || !strcmp(t, "error")) on_server(t, pl);
                 if (!strcmp(t, "hello") || !strcmp(t, "friends")) presence_roster(pl); else if (!strcmp(t, "presence")) presence_update(pl, 1);
-                if (!strcmp(t, "auth_ok")) { g_authed = 1; set_state("connected"); logf_("authenticated as %s", cfg->user); pres_at = 0; presence_tick(&c, 1); pres_at = mono_ms() + 10000; }
+                if (!strcmp(t, "auth_ok")) { g_authed = 1; xfer_on_auth(); set_state("connected"); logf_("authenticated as %s", cfg->user); pres_at = 0; presence_tick(&c, 1); pres_at = mono_ms() + 10000; }
                 else if (!strcmp(t, "error")) {
                     char code[32] = ""; jstr(pl, "code", code, sizeof code); logf_("server error: %s", code);
                     if (!strcmp(code, "bad_token") || !strcmp(code, "bad_credentials")) { end = S_BADAUTH; free(pl); break; }
