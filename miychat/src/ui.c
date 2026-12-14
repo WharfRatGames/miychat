@@ -5,6 +5,7 @@
 Fonts F;
 
 #include "cfg.h"
+void app_animate(void);                              /* app.c: ask for another frame soon */
 static char g_assets[300]; static struct { char name[32], label[40]; } g_fl[16]; static int g_nfl, g_cur = -1;
 
 static void list_fonts(void) {
@@ -203,3 +204,19 @@ int ui_tick(SDL_Surface *s, int x, int y, int dbl, uint32_t rgb) {
     return dbl ? 30 : 14;
 }
 
+
+/* A title that does not fit scrolls: wait, glide to the end, wait, start again. The clock restarts when the text changes (new selection). */
+void ui_marquee(SDL_Surface *s, const Font *f, int x, int y, int w, const char *text, uint32_t color) {
+    static char last[300]; static unsigned t0 = 0;
+    int tw = text_width(f, text);
+    if (tw <= w) { text_draw(s, f, x, y, text, color); return; }
+    if (strncmp(last, text, sizeof last - 1)) { snprintf(last, sizeof last, "%s", text); t0 = SDL_GetTicks(); }
+    const unsigned hold = 900, speed = 55;                          /* ms to wait at each end; pixels per second */
+    unsigned travel = (unsigned)(tw - w + 6), glide = travel * 1000 / speed, cycle = hold + glide + hold, ph = (SDL_GetTicks() - t0) % cycle;
+    unsigned off = ph < hold ? 0 : ph < hold + glide ? (ph - hold) * speed / 1000 : travel;
+    SDL_Rect old, clip = { (Sint16)x, (Sint16)(y - 2), (Uint16)w, (Uint16)(font_height(f) + 4) };
+    SDL_GetClipRect(s, &old); SDL_SetClipRect(s, &clip);
+    text_draw(s, f, x - (int)off, y, text, color);
+    SDL_SetClipRect(s, &old);
+    app_animate();
+}

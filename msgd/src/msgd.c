@@ -29,6 +29,8 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 
 #include "mbedtls/ctr_drbg.h"
 #include "mbedtls/entropy.h"
@@ -849,6 +851,7 @@ static char g_state[16] = "offline", g_user[64] = "";
 static Conn *g_conn = NULL;          /* the live server session, if any */
 static int g_authed = 0, g_end_session = 0, g_logout = 0, g_creds_changed = 0;
 
+static long long boot_ms(void) { struct timespec t; if (clock_gettime(CLOCK_BOOTTIME, &t)) return 0; return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000; }   /* keeps counting while the device sleeps */
 static long long mono_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000; }
 static int apps_n(void) { int n = 0; for (int i = 0; i < MAX_APPS; i++) if (g_apps[i].fd >= 0) n++; return n; }
 static void inbox_mark_seen(void);
@@ -874,6 +877,7 @@ static void set_state(const char *s) {
 }
 
 #include "xfer.h"
+#include "play.h"
 
 static int ipc_open(void) {
     const char *e = getenv("MIYCHAT_SOCK"); if (e) snprintf(g_sock, sizeof g_sock, "%s", e);
@@ -898,6 +902,7 @@ static void ipc_accept(void) {
         g_apps[i].fd = fd; g_apps[i].len = 0;
         char l[300]; status_line(l, sizeof l); app_send(&g_apps[i], l);
         xfer_app_attached(&g_apps[i]);
+        play_app_attached(&g_apps[i]);
         inbox_mark_seen(); icon_stop();
         request_roster();                                           /* fresh friends/presence for the new app */
         return;
@@ -956,6 +961,7 @@ static void handle_app_line(App *a, char *line) {
     if (line[0] != '{') return;
     char t[24] = ""; jstr(line, "t", t, sizeof t);
     if (!strncmp(t, "file_", 5)) { on_app(a, line); return; }
+    if (!strncmp(t, "play_", 5)) { play_app(a, line); return; }
     if (!strcmp(t, "quit")) { logf_("quit requested by the app"); g_stop = 1; return; }
     if (!strcmp(t, "status")) { char l[300]; status_line(l, sizeof l); app_send(a, l); request_roster(); return; }
     if (!strcmp(t, "reset_request") || !strcmp(t, "reset_confirm")) { anon_exchange(a, line); return; }
@@ -1117,14 +1123,15 @@ static void icon_tick(void) {                                    /* about every 
 static void ipc_poll(int ms, int wsfd, int *ws_ready) {
     struct pollfd p[3 + MAX_APPS]; int map[3 + MAX_APPS], n = 0;
     if (g_rs != R_IDLE && ms > 100) ms = 100;
+    if ((xfer_busy() || play_busy()) && ms > 200) ms = 200;
     if (xfer_busy() && ms > 10) ms = 10;                            /* keep file transfers moving */                       /* stay responsive while a reply is possible */
     if (g_evfd >= 0) { p[n].fd = g_evfd; p[n].events = POLLIN; p[n].revents = 0; map[n++] = -3; }
     if (wsfd >= 0) { p[n].fd = wsfd; p[n].events = POLLIN; p[n].revents = 0; map[n++] = -2; }
     if (g_listen >= 0) { p[n].fd = g_listen; p[n].events = POLLIN; p[n].revents = 0; map[n++] = -1; }
     for (int i = 0; i < MAX_APPS; i++) if (g_apps[i].fd >= 0) { p[n].fd = g_apps[i].fd; p[n].events = POLLIN; p[n].revents = 0; map[n++] = i; }
     if (ws_ready) *ws_ready = 0;
-    if (n == 0) { usleep(ms * 1000); xfer_tick(); icon_tick(); return; }
-    if (poll(p, n, ms) <= 0) { reply_tick(); xfer_tick(); icon_tick(); return; }
+    if (n == 0) { usleep(ms * 1000); xfer_tick(); play_tick(); icon_tick(); return; }
+    if (poll(p, n, ms) <= 0) { reply_tick(); xfer_tick(); play_tick(); icon_tick(); return; }
     for (int k = 0; k < n; k++) {
         if (!p[k].revents) continue;
         if (map[k] == -3) reply_events();
@@ -1134,6 +1141,7 @@ static void ipc_poll(int ms, int wsfd, int *ws_ready) {
     }
     reply_tick();
     xfer_tick();
+    play_tick();
     icon_tick();
 }
 
@@ -1313,25 +1321,29 @@ static SessEnd session(const Cfg *cfg, long long *last_id) {
     snprintf(out, sizeof out, "{\"t\":\"auth\",\"user\":\"%s\",\"token\":\"%s\"}", eu, et);
     if (ws_send(&c, 1, out, strlen(out)) < 0) { conn_close(&c); return S_RETRY; }
     g_conn = &c; g_authed = 0; g_end_session = 0; g_logout = 0; g_pf_known = 0;
-    long long last_rx = mono_ms(), ping_at = 0, pres_at = 0; int ping_out = 0; SessEnd end = S_RETRY;
+    long long last_rx = mono_ms(), ping_at = 0, pres_at = 0, ping_limit = 20000, drift = boot_ms() - mono_ms(); int ping_out = 0; SessEnd end = S_RETRY;
     for (;;) {
         if (g_stop || g_end_session) break;
         int pending = c.tls && mbedtls_ssl_get_bytes_avail(&c.ssl) > 0, ready = 0;
         ipc_poll(pending ? 0 : 1000, c.fd, &ready);
         if (g_stop || g_end_session) break;
         long long now = mono_ms();
+        { long long d = boot_ms() - now; char wp[300]; cfg_path(wp, sizeof wp, "wake_now");      /* the device slept: the monotonic clock stood still, the boot clock did not */
+          int woke = d - drift > 3000; if (!woke && !access(wp, F_OK)) { unlink(wp); woke = 1; } drift = d;     /* (a file named wake_now does the same, for tests) */
+          if (woke && g_authed) { logf_("woke from sleep: checking the connection"); ping_out = 0; last_rx = now - 30000; ping_limit = 6000; } }
         if (ready || pending) {
             int op; char *pl = NULL; size_t pn = 0;
             int r = ws_recv(&c, 2000, &op, &pl, &pn);
             if (r < 0) { logf_("connection lost"); break; }
             if (r == 1) {
-                last_rx = now; ping_out = 0;
+                last_rx = now; ping_out = 0; ping_limit = 20000;
                 if (op == 8) { free(pl); break; }
                 if (op == 9) { ws_send(&c, 10, pl, pn); free(pl); continue; }
                 if (op != 1) { free(pl); continue; }
                 char t[24] = ""; jstr(pl, "t", t, sizeof t);
                 if (strcmp(t, "pong") && strcmp(t, "auth_ok") && strncmp(t, "file_", 5)) apps_broadcast(pl);   /* the app sees everything else */
                 if (!strncmp(t, "file_", 5) || !strcmp(t, "error")) on_server(t, pl);
+                if (!strncmp(t, "play_", 5)) play_server_msg(t, pl);
                 if (!strcmp(t, "hello") || !strcmp(t, "friends")) presence_roster(pl); else if (!strcmp(t, "presence")) presence_update(pl, 1);
                 if (!strcmp(t, "auth_ok")) { g_authed = 1; xfer_on_auth(); set_state("connected"); logf_("authenticated as %s", cfg->user); pres_at = 0; presence_tick(&c, 1); pres_at = mono_ms() + 10000; }
                 else if (!strcmp(t, "error")) {
@@ -1353,7 +1365,7 @@ static SessEnd session(const Cfg *cfg, long long *last_id) {
             }
         }
         if (g_authed && now >= pres_at) { presence_tick(&c, 0); pres_at = now + 10000; }
-        if (ping_out) { if (now - ping_at > 20000) { logf_("no reply to ping, reconnecting"); break; } }
+        if (ping_out) { if (now - ping_at > ping_limit) { logf_("no reply to ping, reconnecting"); break; } }
         else if (now - last_rx >= 30000) { if (ws_send(&c, 1, "{\"t\":\"ping\"}", 12) < 0) break; ping_out = 1; ping_at = now; }
     }
     g_conn = NULL; g_authed = 0;
@@ -1414,8 +1426,8 @@ int main(int argc, char **argv) {
     int io = ipc_open();
     if (io == -1) { fprintf(stderr, "msgd is already running\n"); return 0; }
     if (io < 0) return 1;
-    sweep_stale_helpers();
-    long long last_id = inbox_last_id(); int backoff = 2;
+    sweep_stale_helpers(); pl_core_cleanup();                          /* a borrowed core never outlives its session, not even a crash */
+    long long last_id = inbox_last_id(); int backoff = 2; long long started = mono_ms();
     logf_("msgd started (dir %s)", g_dir);
     while (!g_stop) {
         Cfg cfg; cfg_load(&cfg); snprintf(g_user, sizeof g_user, "%s", cfg.user);
@@ -1429,7 +1441,8 @@ int main(int argc, char **argv) {
         if (mono_ms() - t0 > 60000) backoff = 2;                       /* it was a healthy session: retry quickly */
         logf_("reconnecting in %ds", backoff);
         ipc_idle(backoff * 1000);
-        backoff = backoff * 2 > 120 ? 120 : backoff * 2;
+        int cap = mono_ms() - started < 180000 ? 5 : 120;              /* just after boot Wi-Fi may still be coming up: keep trying every few seconds */
+        backoff = backoff * 2 > cap ? cap : backoff * 2;
     }
     if (g_banner > 0) { kill(g_banner, SIGTERM); waitpid(g_banner, NULL, 0); }
     xfer_shutdown();

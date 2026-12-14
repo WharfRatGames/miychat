@@ -71,6 +71,15 @@ SENDING FILES
   Miychat server carries the file instead (up to 750 MB) and deletes it as soon as it has arrived.
   Only the SD card is used: the App, miyoo, RetroArch and Emu folders and hidden folders are never offered.
 
+PLAYING TOGETHER
+  Open an online friend's profile (or a chat, then X) and choose Play together. Pick the game, then choose
+  Internet (a direct connection first, otherwise a relay) or LAN (on same network) when you are both on the same Wi-Fi:
+  LAN is the fastest. The game opens in RetroArch Netplay. Your friend gets an invitation (a pop-up, and a screen in
+  Miychat) and needs the same game file; games are never sent. If their RetroArch core for that system is missing
+  or a different version, they can press "Get the core and join": your Miyoo sends its core for that one game only,
+  it is kept in a temporary folder and deleted when the game ends, and nothing is installed into RetroArch.
+  Play together needs a Netplay core for the system (the ones OnionOS lists for Netplay).
+
 REMOVING A FRIEND
   Open the friend's profile and press X. You are asked first ("No, keep" is selected). Removing works on both sides at
   once; you can add each other again later.

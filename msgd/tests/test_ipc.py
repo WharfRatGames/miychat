@@ -259,6 +259,18 @@ class TestIPC(Base):
         await a.send({"t": "status"})
         await a.until("status")
 
+    async def test_waking_from_sleep_checks_the_connection_at_once(self):
+        """After the device sleeps the link is usually dead; msgd pings straight away instead of waiting out 30 s of silence."""
+        a, _ = await self.logged_in_app()
+        pings = []; orig = self.srv.h_ping
+        self.srv.h_ping = lambda conn, msg: (pings.append(1), orig(conn, msg))
+        await asyncio.sleep(1.5); self.assertEqual(pings, [])      # idle: no ping for 30 s
+        open(self.dir + "/wake_now", "w").close()
+        for _ in range(60):
+            if pings: break
+            await asyncio.sleep(0.05)
+        self.assertTrue(pings, "no ping after waking")
+
 
 class FakeMailer:
     def __init__(self):

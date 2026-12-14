@@ -23,6 +23,7 @@ const Screen *app_top(void);
 int app_depth(void);
 void app_dirty(void);
 int app_take_dirty(void);
+void app_animate(void);                              /* call from draw() while something moves (a scrolling title): the screen is redrawn soon */
 void app_quit(void);
 void app_restart(void);                             /* quit with code 42: launch.sh relaunches */
 extern int app_exit_code;
@@ -37,7 +38,7 @@ void fmt_dur(long long secs, char out[16]);
 void fmt_ago_short(long long ts, char out[24]);
 const char *fmt_ago(long long ts, char out[32]);    /* "last seen 2h ago" */
 
-enum { BR_SEND, BR_FOLDER };
+enum { BR_SEND, BR_FOLDER, BR_PLAY };
 extern int chat_quiet;
 void chat_compose(void);                            /* open the keyboard to write to the friend in the open chat */
 void browse_start(int mode, const char *start, const char *base, const char *peer);
@@ -48,7 +49,10 @@ void bar(SDL_Surface *s, int x, int y, int w, int h, long long done, long long t
 
 void signup_reset(void);
 void reset_open(const char *user);                  /* open the password-recovery flow */
-extern const Screen scr_offer;
+extern const Screen scr_offer, scr_invite, scr_note;
+void play_event(const J *ev);                        /* play_* frames from msgd: invitations, launch, errors */
+void invite_maybe(void);                             /* put the invitation screen up if one is waiting */
+void play_browse(const char *peer);                  /* pick a game to play together with peer */
 void offer_maybe(void);                              /* put the "File offer" screen up if an offer is waiting and the screen on top may be interrupted */
 extern const Screen scr_sendmenu, scr_sendcat, scr_browse, scr_dest, scr_clash, scr_xfer;
 extern const Screen scr_login, scr_signup, scr_reset, scr_friends, scr_chat, scr_kbd, scr_quick, scr_addfriend, scr_profile, scr_myfield, scr_exit, scr_activity, scr_settings, scr_logout, scr_rmfriend, scr_update, scr_nohelper, scr_ra, scr_verify;

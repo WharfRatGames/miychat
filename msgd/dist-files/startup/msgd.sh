@@ -13,9 +13,8 @@ receive_on || exit 0
 if [ -f "$SUP" ] && kill -0 "$(cat "$SUP" 2>/dev/null)" 2>/dev/null; then exit 0; fi
 
 (
-  # wait up to ~3 min for WiFi to get an address (msgd also retries by itself if the network drops)
-  i=0
-  while [ $i -lt 90 ] && ! ip -4 addr show "$IFACE" 2>/dev/null | grep -q inet; do sleep 2; i=$((i+1)); done
+  # no waiting for WiFi: the envelope icon for messages already on the device must show as soon as the menu is up.
+  # msgd connects by itself (retrying every few seconds for its first 3 minutes) once the network is there.
   while receive_on; do
     MIYCHAT_DIR=$D nice -n 10 "$D/msgd" >> "$D/msgd.log" 2>&1 &
     P=$!

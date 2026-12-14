@@ -197,6 +197,8 @@ static void open_xfer(const char *xid, int cid) {
 }
 void files_open_xfer(const char *xid, int cid) { open_xfer(xid, cid); }
 
+static void note_open(const char *title, const char *text, int waiting);
+
 /* ---------- send menu (X in a chat) ---------- */
 static char g_peer[20];
 static int g_msel = 0;
@@ -204,23 +206,24 @@ static void m_enter(void *arg) { if (arg) { snprintf(g_peer, sizeof g_peer, "%s"
 static void m_key(int b) {
     switch (b) {
     case B_UP: if (g_msel > 0) g_msel--; break;
-    case B_DOWN: if (g_msel < 2) g_msel++; break;
+    case B_DOWN: if (g_msel < 3) g_msel++; break;
     case B_A:
         if (g_msel == 0) { app_pop(); chat_compose(); }
         else if (g_msel == 1) app_replace(&scr_quick, g_peer);
-        else app_push(&scr_sendcat, g_peer);
+        else if (g_msel == 2) app_push(&scr_sendcat, g_peer);
+        else { const Friend *f = model_friend(g_peer); if (f && f->online) play_browse(g_peer); else note_open("Play together", "Your friend is offline right now. You can invite them when they are online.", 0); }
         break;
     case B_B: app_pop(); break;
     case B_MENU: app_quit(); break;
     }
 }
 static void m_draw(SDL_Surface *s) {
-    static const char *const lab[3] = { "Type a message", "Quick replies", "Send a file..." };
-    static const char *const sub[3] = { "", "", "saves, states, ROMs" };
+    static const char *const lab[4] = { "Type a message", "Quick replies", "Send a file...", "Play together..." };
+    static const char *const sub[4] = { "", "", "saves, states, ROMs", "invite to a game" };
     ui_background(s); ui_title(s, "Send to", g_peer);
-    const int X = 12, W = SCR_W - 24, RH = 60; ui_list_frame(s, X, LIST_Y, W, 3 * RH + 6);
-    for (int i = 0; i < 3; i++) {
-        int ry = LIST_Y + 3 + i * RH; row_bg(s, X + 3, ry, W - 6, RH, i == g_msel, i < 2);
+    const int X = 12, W = SCR_W - 24, RH = 60; ui_list_frame(s, X, LIST_Y, W, 4 * RH + 6);
+    for (int i = 0; i < 4; i++) {
+        int ry = LIST_Y + 3 + i * RH; row_bg(s, X + 3, ry, W - 6, RH, i == g_msel, i < 3);
         text_draw(s, F.s20b, X + 20, ry + (sub[i][0] ? 6 : 16), lab[i], C_INK); if (sub[i][0]) text_draw(s, F.s16, X + 20, ry + 32, sub[i], i == g_msel ? C_INK : C_SUB);
     }
     ui_hints(s, "A|Choose;B|Cancel");
@@ -262,7 +265,8 @@ static struct { int fresh, mode; char start[PATH_MAX], base[PATH_MAX], peer[20];
 static char g_dir[PATH_MAX];                          /* the folder chosen for an incoming file */
 static int g_dir_set = 0;                             /* the browser set g_dir (the "Where to put it" screen picks it up) */
 
-static void b_load(void) { list_dir(B.cur, B.mode == BR_FOLDER, B.mode == BR_SEND); B.up = strcmp(B.cur, B.base) != 0; }
+static void play_start(const char *peer, const char *rom);
+static void b_load(void) { list_dir(B.cur, B.mode == BR_FOLDER, B.mode == BR_SEND || B.mode == BR_PLAY); B.up = strcmp(B.cur, B.base) != 0; }
 static int b_rows(void) { return g_ne + B.up; }
 static int b_vis(void) { return (SCR_H - HINTS_H - LIST_Y - 14 - (B.mode == BR_FOLDER ? 22 : 0)) / 50; }
 static void b_clamp(void) {
@@ -301,6 +305,7 @@ static void b_key(int b) {
         const Ent *e = &g_e[B.sel - B.up]; char p[PATH_MAX]; join(p, sizeof p, B.cur, e->name);
         if (e->dir) { snprintf(B.cur, sizeof B.cur, "%s", p); b_load(); B.sel = B.top = 0; }
         else if (B.mode == BR_SEND) { int cid = model_file_send(B.peer, p); open_xfer("", cid); return; }
+        else if (B.mode == BR_PLAY) { play_start(B.peer, p); return; }
         break; }
     case B_START: if (B.mode == BR_FOLDER) { snprintf(g_dir, sizeof g_dir, "%s", B.cur); g_dir_set = 1; app_pop(); return; } break;
     case B_X: if (B.mode == BR_FOLDER) { KbdArg a = { "New folder name", "Create", "", 60, 0, b_newfolder_cb, NULL }; kbd_open(&a); } break;
@@ -311,7 +316,7 @@ static void b_key(int b) {
 }
 static void b_draw(SDL_Surface *s) {
     b_clamp(); ui_background(s); char pr[200]; pretty(B.cur, pr, sizeof pr);
-    ui_title(s, B.mode == BR_FOLDER ? "Choose a folder" : "Send a file", pr);
+    ui_title(s, B.mode == BR_FOLDER ? "Choose a folder" : B.mode == BR_PLAY ? "Play together" : "Send a file", pr);
     const int X = 12, W = SCR_W - 24, RH = 50; int vis = b_vis(), n = b_rows(), rows = n - B.top < vis ? n - B.top : vis;
     if (n == 0) {
         gfx_box(s, X, LIST_Y, W, 90, 3, C_INK, C_PANEL, 3); text_draw(s, F.s20b, X + 20, LIST_Y + 18, B.mode == BR_FOLDER ? "No folders here." : "Nothing here.", C_INK);
@@ -325,12 +330,13 @@ static void b_draw(SDL_Surface *s) {
         if (e->dir) { icon_folder(s, X + 14, ry + 14); snprintf(sub, sizeof sub, "%d item%s", e->n, e->n == 1 ? "" : "s"); }
         else { icon_file(s, X + 14, ry + 12); char z[24], w[40]; fmt_size(e->size, z, sizeof z); fmt_when(e->mtime, w, sizeof w); snprintf(sub, sizeof sub, "%s - %s", z, w); }
         snprintf(t, sizeof t, "%s", e->name); ui_fit(F.s20b, t, W - 70, fit, sizeof fit);
-        text_draw(s, F.s20b, X + 50, ry + 4, fit, C_INK); text_draw(s, F.s16, X + 50, ry + 27, sub, sel ? C_INK : C_SUB);
+        if (sel) ui_marquee(s, F.s20b, X + 50, ry + 4, W - 70, e->name, C_INK); else text_draw(s, F.s20b, X + 50, ry + 4, fit, C_INK);          /* the selected row scrolls a long title */
+        text_draw(s, F.s16, X + 50, ry + 27, sub, sel ? C_INK : C_SUB);
     }
     if (B.top > 0) text_draw(s, F.s16b, SCR_W - 34, LIST_Y - 2, "^", C_INK);
     if (B.top + vis < n) text_draw(s, F.s16b, SCR_W - 34, LIST_Y + rows * RH + 8, "v", C_INK);
     if (B.mode == BR_FOLDER) text_draw(s, F.s16, 16, SCR_H - HINTS_H - 22, "System folders (OnionOS, App, .tmp_update) are never offered.", C_SUB);
-    ui_hints(s, B.mode == BR_FOLDER ? (B.up ? "A|Open;Start|Save here;X|New folder;B|Up" : "A|Open;Start|Save here;X|New folder;B|Cancel") : "A|Send;B|Back");
+    ui_hints(s, B.mode == BR_FOLDER ? (B.up ? "A|Open;Start|Save here;X|New folder;B|Up" : "A|Open;Start|Save here;X|New folder;B|Cancel") : B.mode == BR_PLAY ? "A|Open or invite;B|Back" : "A|Send;B|Back");
 }
 const Screen scr_browse = { "browse", b_enter, b_draw, b_key, NULL };
 
@@ -524,3 +530,193 @@ static void p_draw(SDL_Surface *s) {
 }
 static void p_event(const J *ev) { (void)ev; }
 const Screen scr_xfer = { "xfer", p_enter, p_draw, p_key, p_event };
+
+/* ---------- Miychat Play: pick a game, invite a friend, answer an invitation (mockups: Miychat Play - app mockups) ---------- */
+/* The system folder under Roms decides the core: Onion's netplay_cores.conf ("SFC;snes9x2005_libretro.so;..."), "none" = no Netplay. */
+static int play_core_for(const char *rom, char *core, int ccap, char *sys, int scap) {
+    const char *p = strstr(rom, "/Roms/"); if (!p) return 0;
+    p += 6; const char *e = strchr(p, '/'); if (!e || e == p || (size_t)(e - p) >= (size_t)scap) return 0;
+    snprintf(sys, scap, "%.*s", (int)(e - p), p);
+    char cf[PATH_MAX]; join(cf, sizeof cf, sd_root(), ".tmp_update/config/netplay_cores.conf");
+    FILE *f = fopen(cf, "r"); if (!f) return 0;
+    char line[300]; int ok = 0;
+    while (!ok && fgets(line, sizeof line, f)) {
+        char *a = strchr(line, ';'); if (!a) continue; *a++ = 0; if (strcasecmp(line, sys)) continue;
+        char *b = strchr(a, ';'); if (b) *b = 0; a[strcspn(a, "\r\n")] = 0;
+        if (!a[0] || !strcmp(a, "none") || strlen(a) >= (size_t)ccap) break;
+        char cp[PATH_MAX], rel[160]; snprintf(rel, sizeof rel, "RetroArch/.retroarch/cores/%s", a); join(cp, sizeof cp, sd_root(), rel);
+        if (!exists(cp)) break;
+        snprintf(core, ccap, "%s", a); ok = 1;
+    }
+    fclose(f); return ok;
+}
+static void stem_of(const char *path, char *out, int cap) {
+    const char *b = strrchr(path, '/'); b = b ? b + 1 : path; snprintf(out, cap, "%s", b);
+    char *d = strrchr(out, '.'); if (d && d != out) *d = 0;
+}
+
+/* a plain notice: title, a few wrapped lines, B closes (or A) */
+static char g_nt_title[40], g_nt_text[300], g_nt_hint[24]; static int g_nt_wait;
+static void note_open(const char *title, const char *text, int waiting) {
+    snprintf(g_nt_title, sizeof g_nt_title, "%s", title); snprintf(g_nt_text, sizeof g_nt_text, "%s", text); g_nt_wait = waiting;
+    snprintf(g_nt_hint, sizeof g_nt_hint, "%s", waiting ? "" : "A|OK;B|Close");
+    if (app_top() == &scr_note) app_dirty(); else app_push(&scr_note, NULL);
+}
+static void n_enter(void *arg) { (void)arg; }
+static void n_key(int b) {
+    if (b == B_MENU) { app_quit(); return; }
+    if ((b == B_A || b == B_B) && !g_nt_wait) app_pop(); else if (b == B_B && g_nt_wait) { ipc_send("{\"t\":\"play_stop\"}"); app_pop(); }
+}
+static void n_draw(SDL_Surface *s) {
+    ui_background(s); ui_title(s, g_nt_title, ""); gfx_box(s, 12, LIST_Y + 20, SCR_W - 24, 170, 3, C_INK, C_WHITE, 3);
+    wrapped(s, F.s20b, 28, LIST_Y + 40, SCR_W - 56, g_nt_text, C_INK, 0);
+    ui_hints(s, g_nt_wait ? "B|Cancel" : "A|OK;B|Close");
+}
+const Screen scr_note = { "note", n_enter, n_draw, n_key, NULL };
+
+/* host: a game was picked in the browser */
+static void play_go(const char *peer, const char *rom, int lan) {
+    char core[100], sys[40], game[128], eg[300], er[PATH_MAX * 2], line[PATH_MAX * 2 + 500];
+    if (!play_core_for(rom, core, sizeof core, sys, sizeof sys)) { note_open("Cannot play together", "This system has no Netplay core on this device, so it cannot be played together over the internet.", 0); return; }
+    stem_of(rom, game, sizeof game); j_escape(eg, sizeof eg, game); j_escape(er, sizeof er, rom);
+    char ec[140], es[80]; j_escape(ec, sizeof ec, core); j_escape(es, sizeof es, sys);
+    snprintf(line, sizeof line, "{\"t\":\"play_host\",\"to\":\"%s\",\"rom\":\"%s\",\"core\":\"%s\",\"game\":\"%s\",\"system\":\"%s\",\"lan\":%d}", peer, er, ec, eg, es, lan);
+    if (ipc_send(line)) { note_open("Play together", "Cannot reach the message helper.", 0); return; }
+    note_open("Play together", "Starting the game...", 1);
+}
+/* after the game is picked: how should the friend connect? */
+static char g_pm_peer[20], g_pm_rom[PATH_MAX]; static int g_pm_sel;
+static void pm_enter(void *arg) { (void)arg; g_pm_sel = 0; }
+static void pm_key(int b) {
+    switch (b) {
+    case B_UP: g_pm_sel = 0; break;
+    case B_DOWN: g_pm_sel = 1; break;
+    case B_A: play_go(g_pm_peer, g_pm_rom, g_pm_sel == 1); break;
+    case B_B: app_pop(); break;
+    case B_MENU: app_quit(); break;
+    }
+}
+static void pm_draw(SDL_Surface *s) {
+    static const char *const lab[2] = { "Internet", "LAN (on same network)" };
+    static const char *const sub[2] = { "Direct if your router allows it, otherwise relay", "Fastest. Only works if you both use the same Wi-Fi" };
+    char game[128]; stem_of(g_pm_rom, game, sizeof game);
+    ui_background(s); ui_title(s, "Play together", game); text_draw(s, F.s16, 16, LIST_Y + 2, "How should your friend connect?", C_SUB);
+    const int X = 12, W = SCR_W - 24, RH = 66, Y = LIST_Y + 28; ui_list_frame(s, X, Y, W, 2 * RH + 6);
+    for (int i = 0; i < 2; i++) {
+        int ry = Y + 3 + i * RH; row_bg(s, X + 3, ry, W - 6, RH, i == g_pm_sel, i < 1);
+        text_draw(s, F.s20b, X + 20, ry + 8, lab[i], C_INK); text_draw(s, F.s16, X + 20, ry + 36, sub[i], i == g_pm_sel ? C_INK : C_SUB);
+    }
+    text_draw(s, F.s16, 16, Y + 2 * RH + 16, "Internet is the safe choice if your friend is elsewhere.", C_SUB);
+    ui_hints(s, "A|Start;B|Back");
+}
+const Screen scr_playmode = { "playmode", pm_enter, pm_draw, pm_key, NULL };
+static void play_start(const char *peer, const char *rom) {
+    char core[100], sys[40];
+    if (!play_core_for(rom, core, sizeof core, sys, sizeof sys)) { note_open("Cannot play together", "This system has no Netplay core on this device, so it cannot be played together over the internet.", 0); return; }
+    snprintf(g_pm_peer, sizeof g_pm_peer, "%s", peer); snprintf(g_pm_rom, sizeof g_pm_rom, "%s", rom); app_push(&scr_playmode, NULL);
+}
+void play_browse(const char *peer) { char r[PATH_MAX]; roms_dir(r, sizeof r); browse_start(BR_PLAY, r, r, peer); }
+
+/* invitations that arrived (from the server through msgd) */
+typedef struct { char iid[40], from[20], game[128], system[40], core[100], core_sha[70], mode[10], addr[96], session[48], nick[32], coreok[10]; long long port; int later; } Inv;
+#define MAXINV 4
+static Inv g_inv[MAXINV]; static int g_ninv; static int g_isel = 0; static char g_iiid[40];
+static Inv *inv_find(const char *iid) { for (int i = 0; i < g_ninv; i++) if (!strcmp(g_inv[i].iid, iid)) return &g_inv[i]; return NULL; }
+static void inv_drop(const char *iid) { for (int i = 0; i < g_ninv; i++) if (!strcmp(g_inv[i].iid, iid)) { g_inv[i] = g_inv[--g_ninv]; return; } }
+static Inv *inv_first(void) { for (int i = 0; i < g_ninv; i++) if (!g_inv[i].later) return &g_inv[i]; return NULL; }
+static int find_rom(const Inv *v, char *out, int cap) {                           /* Roms/<system>/<game>.<any extension> */
+    char dir[PATH_MAX], rel[200]; snprintf(rel, sizeof rel, "Roms/%s", v->system); join(dir, sizeof dir, sd_root(), rel);
+    DIR *d = opendir(dir); if (!d) return 0; struct dirent *e; int ok = 0;
+    while (!ok && (e = readdir(d))) {
+        if (e->d_name[0] == '.') continue; char st[160]; stem_of(e->d_name, st, sizeof st);
+        if (!strcasecmp(st, v->game)) { char p[PATH_MAX]; join(p, sizeof p, dir, e->d_name); struct stat sb; if (!stat(p, &sb) && S_ISREG(sb.st_mode)) { snprintf(out, cap, "%s", p); ok = 1; } }
+    }
+    closedir(d); return ok;
+}
+static void inv_check(const Inv *v) {
+    char ec[140], es[90], ei[60], line[400]; j_escape(ec, sizeof ec, v->core); j_escape(es, sizeof es, v->core_sha); j_escape(ei, sizeof ei, v->iid);
+    snprintf(line, sizeof line, "{\"t\":\"play_check\",\"iid\":\"%s\",\"core\":\"%s\",\"core_sha\":\"%s\"}", ei, ec, es); ipc_send(line);
+}
+void invite_maybe(void) {
+    const Screen *t = app_top();
+    if (!t || chat_quiet || !M.msgd_up || !strcmp(M.state, "not_logged_in")) return;
+    if (t == &scr_invite || t == &scr_note || t == &scr_offer || t == &scr_kbd || t == &scr_login || t == &scr_signup || t == &scr_reset || t == &scr_nohelper || t == &scr_update ||
+        t == &scr_dest || t == &scr_clash || t == &scr_xfer || t == &scr_browse) return;
+    Inv *v = inv_first(); if (!v) return;
+    snprintf(g_iiid, sizeof g_iiid, "%s", v->iid); app_push(&scr_invite, g_iiid);
+}
+void play_event(const J *ev) {
+    const char *t = j_str(ev, "t", "");
+    if (!strcmp(t, "play_invite")) {
+        const char *iid = j_str(ev, "iid", ""); if (!iid[0] || inv_find(iid) || g_ninv >= MAXINV) return;
+        Inv *v = &g_inv[g_ninv++]; memset(v, 0, sizeof *v);
+        snprintf(v->iid, sizeof v->iid, "%s", iid); snprintf(v->from, sizeof v->from, "%s", j_str(ev, "from", "")); snprintf(v->game, sizeof v->game, "%s", j_str(ev, "game", ""));
+        snprintf(v->system, sizeof v->system, "%s", j_str(ev, "system", "")); snprintf(v->core, sizeof v->core, "%s", j_str(ev, "core", "")); snprintf(v->core_sha, sizeof v->core_sha, "%s", j_str(ev, "core_sha", ""));
+        snprintf(v->mode, sizeof v->mode, "%s", j_str(ev, "mode", "")); snprintf(v->addr, sizeof v->addr, "%s", j_str(ev, "addr", "")); snprintf(v->session, sizeof v->session, "%s", j_str(ev, "session", ""));
+        snprintf(v->nick, sizeof v->nick, "%s", j_str(ev, "nick", "")); v->port = j_int(ev, "port", 0); snprintf(v->coreok, sizeof v->coreok, "?");
+        inv_check(v);
+    } else if (!strcmp(t, "play_cancelled")) inv_drop(j_str(ev, "iid", ""));
+    else if (!strcmp(t, "play_checked")) { Inv *v = inv_find(j_str(ev, "iid", "")); if (v) snprintf(v->coreok, sizeof v->coreok, "%s", j_str(ev, "core", "?")); }
+    else if (!strcmp(t, "play_launch")) app_quit();                                        /* RetroArch takes the screen: OnionOS runs the command after we exit */
+    else if (!strcmp(t, "play_error")) note_open("Play together", j_str(ev, "msg", "Something went wrong."), 0);
+    else if (!strcmp(t, "play_answer") && !strcmp(j_str(ev, "answer", ""), "decline")) { char m[100]; snprintf(m, sizeof m, "%s said no.", j_str(ev, "by", "Your friend")); note_open("Play together", m, 0); }
+    else if (!strcmp(t, "error") && !strcmp(j_str(ev, "code", ""), "offline") && app_top() == &scr_note && g_nt_wait) note_open("Play together", "Your friend went offline.", 0);
+    if (!strcmp(t, "play_invite") || !strcmp(t, "status") || !strcmp(t, "auth_ok") || !strcmp(t, "friends")) invite_maybe();
+}
+
+static void iv_enter(void *arg) { (void)arg; g_isel = 0; }
+static int iv_can_join(const Inv *v, char *why, int wcap) {
+    char rom[PATH_MAX]; why[0] = 0;
+    if (!find_rom(v, rom, sizeof rom)) { snprintf(why, wcap, "You do not have this game."); return 0; }
+    if (!strcmp(v->coreok, "missing")) { snprintf(why, wcap, "You need the core for this game. %s can send you theirs; it is used for this game only.", v->from); return 0; }
+    if (!strcmp(v->coreok, "differs")) { snprintf(why, wcap, "Your core differs from %s's. %s can send theirs; it is used for this game only.", v->from, v->from); return 0; }
+    if (strcmp(v->coreok, "ok")) { snprintf(why, wcap, "Checking..."); return 0; }
+    return 1;
+}
+static int iv_core_offer(const Inv *v) {                                           /* the game is here but the core is not (or differs): the host's can be borrowed */
+    char rom[PATH_MAX]; return find_rom(v, rom, sizeof rom) && (!strcmp(v->coreok, "missing") || !strcmp(v->coreok, "differs"));
+}
+static void iv_key(int b) {
+    Inv *v = inv_find(g_iiid); char why[120];
+    if (b == B_UP && g_isel > 0) { g_isel--; return; } if (b == B_DOWN && g_isel < 2) { g_isel++; return; }
+    if (b == B_MENU) { app_quit(); return; }
+    if (b == B_A) b = g_isel == 0 ? B_A : g_isel == 1 ? B_B : B_X;
+    if (!v) { if (b == B_A || b == B_B || b == B_X) app_pop(); return; }
+    if (b == B_A) {
+        if (iv_core_offer(v)) {                                                     /* the button press is the consent: msgd asks the host for the core, used for this game only */
+            char rom[PATH_MAX], er[PATH_MAX * 2], ei[60], line[PATH_MAX * 2 + 200]; find_rom(v, rom, sizeof rom); j_escape(er, sizeof er, rom); j_escape(ei, sizeof ei, v->iid);
+            snprintf(line, sizeof line, "{\"t\":\"play_getcore\",\"iid\":\"%s\",\"rom\":\"%s\"}", ei, er);
+            char m[160]; snprintf(m, sizeof m, "Getting the core from %s...", v->from);
+            if (ipc_send(line)) note_open("Play together", "Cannot reach the message helper.", 0); else note_open("Play together", m, 1);
+            return;
+        }
+        if (!iv_can_join(v, why, sizeof why)) return;
+        char rom[PATH_MAX], er[PATH_MAX * 2], ec[140], ea[200], es[100], ei[60], line[PATH_MAX * 2 + 600];
+        find_rom(v, rom, sizeof rom); j_escape(er, sizeof er, rom); j_escape(ec, sizeof ec, v->core); j_escape(ea, sizeof ea, v->addr); j_escape(es, sizeof es, v->session); j_escape(ei, sizeof ei, v->iid);
+        snprintf(line, sizeof line, "{\"t\":\"play_join\",\"iid\":\"%s\",\"rom\":\"%s\",\"core\":\"%s\",\"mode\":\"%s\",\"addr\":\"%s\",\"port\":%lld,\"session\":\"%s\"}", ei, er, ec, v->mode, ea, v->port, es);
+        inv_drop(g_iiid); chat_quiet = 1; app_pop(); chat_quiet = 0;
+        if (ipc_send(line)) note_open("Play together", "Cannot reach the message helper.", 0); else note_open("Play together", "Starting the game...", 1);
+    } else if (b == B_B) {
+        char ei[60], line[160]; j_escape(ei, sizeof ei, v->iid); snprintf(line, sizeof line, "{\"t\":\"play_decline\",\"iid\":\"%s\"}", ei); ipc_send(line); inv_drop(g_iiid); app_pop();
+    } else if (b == B_X) { v->later = 1; app_pop(); }
+}
+static void iv_draw(SDL_Surface *s) {
+    Inv *v = inv_find(g_iiid); ui_background(s);
+    if (!v) { ui_title(s, "Invitation", ""); gfx_box(s, 12, LIST_Y + 60, SCR_W - 24, 100, 3, C_INK, C_WHITE, 3); centered(s, F.s20b, LIST_Y + 96, "This invitation is gone", C_INK); ui_hints(s, "B|Close"); return; }
+    char right[40], l2[100], why[120], rom[PATH_MAX]; snprintf(right, sizeof right, "from %s", v->from); ui_title(s, "Invitation", right);
+    snprintf(l2, sizeof l2, "%s invites you to play", v->from);
+    char sysl[100]; snprintf(sysl, sizeof sysl, "%s%s", v->system, !strcmp(v->mode, "lan") ? " - LAN (on same network)" : "");
+    int py = file_panel(s, LIST_Y, v->game, sysl, l2, 0x1f8a2c), hy = py + 8;
+    int can = iv_can_join(v, why, sizeof why), have = find_rom(v, rom, sizeof rom), offer = iv_core_offer(v);
+    char st[160]; snprintf(st, sizeof st, "Game: %s   Core: %s", have ? "found" : "missing", !strcmp(v->coreok, "ok") ? "ready" : !strcmp(v->coreok, "?") ? "checking" : v->coreok);
+    text_draw(s, F.s16b, 16, hy, st, can ? 0x1f8a2c : C_RED);
+    if (!can && strcmp(why, "Checking...")) wrapped(s, F.s16, 16, hy + font_height(F.s16b) + 2, SCR_W - 32, why, C_INK, 0);
+    else if (can) text_draw(s, F.s16, 16, hy + font_height(F.s16b) + 2, "The game opens in RetroArch. Quit it to come back.", C_SUB);
+    int by = hy + font_height(F.s16b) + 2 + 2 * (font_height(F.s16) + 2) + 6;
+    const char *const lab[3] = { offer ? "Get the core and join" : "Join", "Decline", "Later" }; static const uint32_t bg[3] = { C_GREEN, C_RED, 0x9fd3f5 };
+    for (int i = 0; i < 3; i++) { gfx_box(s, 12, by + i * 50, SCR_W - 24, 42, 3, C_INK, i == 0 && !can && !offer ? 0xc9d6df : bg[i], 3);
+        if (i == g_isel) gfx_rect(s, 22, by + i * 50 + 6, SCR_W - 44, 30, C_SELBAR);
+        text_draw(s, F.s20b, (SCR_W - text_width(F.s20b, lab[i])) / 2, by + i * 50 + (42 - font_height(F.s20b)) / 2, lab[i], i == g_isel ? C_WHITE : (i == 0 && !can && !offer ? C_SUB : C_INK)); }
+    ui_hints(s, "A|Choose;Up/Down|Move;B|Decline;X|Later");
+}
+const Screen scr_invite = { "invite", iv_enter, iv_draw, iv_key, NULL };
