@@ -204,6 +204,16 @@ class TestDecisions(XBase):
         d = await self.b.app.until("file_done", 20)
         self.assertEqual(self.b.read(mine), b"NEW" * 300)
 
+    async def test_keep_both_skips_names_that_are_taken_and_never_leaves_an_empty_claim(self):
+        src = self.a.write("Saves/Same.srm", b"NEW" * 300)
+        one = self.b.write("Saves/Same.srm", b"ONE" * 10); two = self.b.write("Saves/Same (2).srm", b"TWO" * 10)
+        off = await self.offer(src)
+        await self.accept(off["xid"], mode=1)
+        d = await self.b.app.until("file_done", 20)
+        self.assertTrue(d["path"].endswith("/Saves/Same (3).srm"), d["path"])
+        self.assertEqual((self.b.read(one), self.b.read(two), self.b.read(d["path"])), (b"ONE" * 10, b"TWO" * 10, b"NEW" * 300))
+        self.assertEqual(sorted(os.listdir(self.b.root + "/Saves")), ["Same (2).srm", "Same (3).srm", "Same.srm"])
+
     async def test_unsafe_destinations_are_refused(self):
         src = self.a.write("Saves/Dest.srm", b"d" * 500)
         off = await self.offer(src)

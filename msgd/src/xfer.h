@@ -233,6 +233,20 @@ static int pick_dest(Xf *x) {                                            /* fill
     for (int i = 2; i < 1000; i++) { snprintf(x->dest, sizeof x->dest, "%s/%s (%d)%s", x->dir, base, i, ext); if (stat(x->dest, &st)) return 0; }
     return -1;
 }
+/* At commit time: take the final name atomically (O_EXCL), so a file that appeared since the offer is never overwritten by
+   "Don't replace" / "Keep both". Works on FAT (no hard links needed); the empty claim is then replaced by the rename. Replace keeps plain rename. */
+static int claim_dest(Xf *x) {
+    char base[110], ext[110]; split_ext(x->name, base, sizeof base, ext, sizeof ext);
+    for (int i = 1; i < 1000; i++) {
+        if (i == 1) snprintf(x->dest, sizeof x->dest, "%s/%s", x->dir, x->name); else snprintf(x->dest, sizeof x->dest, "%s/%s (%d)%s", x->dir, base, i, ext);
+        if (x->mode == 2) return 0;
+        int fd = open(x->dest, O_WRONLY | O_CREAT | O_EXCL, 0644);
+        if (fd >= 0) { close(fd); return 0; }
+        if (errno != EEXIST) return -1;
+        if (x->mode == 0) return -1;                                      /* the name is taken now: do not replace it */
+    }
+    return -1;
+}
 
 /* ---------- sending: hash, offer ---------- */
 static void begin_send(App *a, char *line) {
@@ -460,8 +474,9 @@ static void finish_receive(Xf *x, int direct) {
     int ok = !strcmp(hex, x->sha); int bad_type = 0;
     if (ok && x->kind == 1 && !core_elf_ok(x->part)) { ok = 0; bad_type = 1; unlink(x->part); }
     else if (ok && x->kind != 1 && !content_ok(x->part, x->name)) { ok = 0; bad_type = 1; unlink(x->part); }          /* looks like a picture, song, program... not a save or ROM: throw it away */
-    if (ok) { if (pick_dest(x) < 0 && x->mode == 0) ok = 0; }
-    if (ok) { close(x->fd); x->fd = -1; if (rename(x->part, x->dest)) { ok = 0; } }
+    int claimed = 0;
+    if (ok) { if (claim_dest(x) < 0) ok = 0; else claimed = x->mode != 2; }
+    if (ok) { close(x->fd); x->fd = -1; if (rename(x->part, x->dest)) { ok = 0; if (claimed) unlink(x->dest); } }
     if (direct) { uint8_t b = ok ? 1 : 0, p[5 + 1 + 16]; int l = pkt_seal(x, PK_FINACK, ++x->ack_ctr, &b, 1, p); for (int i = 0; i < 3; i++) udp_send(x, p, l, &x->addr); }
     if (!ok) { xf_fail(x, bad_type ? "not_a_rom" : !strcmp(hex, x->sha) ? "write_error" : "bad_checksum", direct ? 0 : 1); return; }
     char ex[40], ep[640]; jesc_buf(ex, sizeof ex, x->xid); jesc_buf(ep, sizeof ep, x->dest);
