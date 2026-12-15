@@ -254,6 +254,140 @@ shot long_c
         self.assertNotEqual(shots[0], shots[1], "the title did not move")
         self.assertNotEqual(shots[1], shots[2], "the title stopped")
 
+    async def test_host_picks_among_cores_that_can_do_netplay(self):
+        cd = self.root + "/RetroArch/.retroarch/cores/"
+        for so, sid, ss in ((CORE, "super_nes", "true"), ("snes9x2010_libretro.so", "super_nes", "true"), ("nosave_libretro.so", "super_nes", "false"), ("gambatte_libretro.so", "game_boy", "true")):
+            open(cd + so, "wb").write(b"core"); open(cd + so[:-3] + ".info", "w").write('display_name = "X - SNES (%s)"\nsupported_extensions = "smc|sfc|zip"\nsystemid = "%s"\nsavestate = "%s"\n' % (so[:-12], sid, ss))
+        open(self.root + "/Roms/SFC/" + GAME + ".zip", "wb").write(b"rom")
+        open(self.root + "/Roms/GBA/x.gba" if os.makedirs(self.root + "/Roms/GBA", exist_ok=True) is None else "", "wb").write(b"g")
+        script = LOGIN + """
+expect nf 1
+key right
+expect screen profile
+key right
+key right
+key right
+shot profile_play
+key a
+expect screen browse
+shot play_roms
+key down
+key a
+shot play_system
+key down
+key a
+expect screen corepick
+shot play_cores
+key down
+key a
+expect screen playmode
+shot play_mode
+key a
+expect screen note
+shot play_starting
+"""
+        # Roms lists GBA then SFC: Down + A opens SFC; inside, the first row is "Up one level", so Down + A is the game
+        rc, out, err = await self.run_app(script, timeout=60)
+        self.assertEqual(rc, 0, err + out)
+        inv = await self.bob.until("play_invite", 30)
+        self.assertEqual((inv["from"], inv["game"], inv["system"], inv["core"], inv["mode"]), ("crumbo", GAME, "SFC", "snes9x2010_libretro.so", "direct"))
+        self.assertEqual(inv["addr"], "203.0.113.7")
+        self.assertIn("-H", self.ra_args()[0])
+
+    async def test_play_together_from_the_conversation(self):
+        open(self.root + "/Roms/SFC/" + GAME + ".zip", "wb").write(b"rom")
+        script = LOGIN + """
+expect nf 1
+key a
+expect screen chat
+key x
+key down
+key down
+key down
+shot chat_play_menu
+key a
+expect screen browse
+key down
+key a
+key down
+key a
+expect screen playmode
+key a
+expect screen note
+"""
+        rc, out, err = await self.run_app(script, timeout=60)
+        self.assertEqual(rc, 0, err + out)
+        inv = await self.bob.until("play_invite", 30)
+        self.assertEqual((inv["from"], inv["game"]), ("crumbo", GAME))
+
+    async def test_lan_choice_invites_with_the_wifi_address_and_the_invitation_says_lan(self):
+        open(self.root + "/Roms/SFC/" + GAME + ".zip", "wb").write(b"rom")
+        script = LOGIN + """
+expect nf 1
+key right
+expect screen profile
+key right
+key right
+key right
+key a
+expect screen browse
+key down
+key a
+key down
+key a
+expect screen playmode
+key down
+shot play_mode_lan
+key a
+expect screen note
+"""
+        rc, out, err = await self.run_app(script, timeout=60)
+        self.assertEqual(rc, 0, err + out)
+        inv = await self.bob.until("play_invite", 30)
+        self.assertEqual((inv["mode"], inv["addr"], inv["port"]), ("lan", "10.1.2.3", 55435))
+        self.assertIn("-H", self.ra_args()[0])
+
+    async def test_invitation_to_a_lan_game_says_so(self):
+        open(self.root + "/Roms/SFC/" + GAME + ".zip", "wb").write(b"rom")
+        async def send_invite():
+            await self.crumbo_online(); c = await self.bob_ws(); await c.send(self.invite(mode="lan", addr="10.1.2.9")); self.sent = c
+        script = LOGIN + """
+expect nf 1
+sync inv
+expect screen invite
+wait 1000
+shot invite_lan
+"""
+        rc, out, err = await self.run_app(script, [("inv", send_invite)], timeout=60)
+        self.assertEqual(rc, 0, err + out)
+
+    async def test_long_title_scrolls_on_the_selected_row(self):
+        long = "Teenage Mutant Ninja Turtles IV - Turtles in Time - Special Anniversary Edition (USA)"
+        open(self.root + "/Roms/SFC/" + long + ".zip", "wb").write(b"rom")
+        script = LOGIN + """
+expect nf 1
+key right
+expect screen profile
+key right
+key right
+key right
+key a
+expect screen browse
+key down
+key a
+key down
+shot long_a
+wait 1800
+shot long_b
+wait 2500
+shot long_c
+"""
+        rc, out, err = await self.run_app(script, timeout=60)
+        self.assertEqual(rc, 0, err + out)
+        shots = [open(self.out + "/long_%s.bmp" % k, "rb").read() for k in "abc"]
+        self.assertNotEqual(shots[0], shots[1], "the title did not move")
+        self.assertNotEqual(shots[1], shots[2], "the title stopped")
+
 
 for _n in dir(TF.TestFilesApp):                      # only the play tests belong here, not the inherited file tests
     if _n.startswith("test_") and _n not in PlayApp.__dict__:

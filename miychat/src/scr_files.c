@@ -575,9 +575,53 @@ static void n_draw(SDL_Surface *s) {
 const Screen scr_note = { "note", n_enter, n_draw, n_key, NULL };
 
 /* host: a game was picked in the browser */
+/* the cores the host can pick for this game: installed, able to do Netplay (the core's .info says it can save states) and for the same system as OnionOS's own choice */
+typedef struct { char so[100], name[80], full[100]; int dflt; } PCore;
+#define MAXPCORE 16
+static PCore g_pc[MAXPCORE]; static int g_npc, g_pcsel, g_pctop;
+static int info_val(const char *path, const char *key, char *out, int cap) {                  /* key = "value" in a libretro .info file */
+    FILE *f = fopen(path, "r"); if (!f) return 0; char l[600]; size_t kl = strlen(key); int ok = 0;
+    while (!ok && fgets(l, sizeof l, f)) {
+        if (strncmp(l, key, kl)) continue; const char *q = l + kl; while (*q == ' ') q++; if (*q != '=') continue;
+        q = strchr(q, '"'); if (!q) continue; q++; const char *e = strchr(q, '"'); if (!e) continue;
+        snprintf(out, cap, "%.*s", (int)(e - q), q); ok = 1;
+    }
+    fclose(f); return ok;
+}
+static int ext_listed(const char *list, const char *ext) {                                      /* "smc|sfc|zip" contains ext? */
+    size_t n = strlen(ext); if (!n) return 0;
+    for (const char *p = list; *p; ) { const char *e = strchr(p, '|'); size_t l = e ? (size_t)(e - p) : strlen(p); if (l == n && !strncasecmp(p, ext, n)) return 1; if (!e) break; p = e + 1; }
+    return 0;
+}
+static int pc_less(const void *a, const void *b) { const PCore *x = a, *y = b; if (x->dflt != y->dflt) return y->dflt - x->dflt; return strcasecmp(x->name, y->name); }
+static void play_cores_for(const char *rom, const char *dflt) {
+    g_npc = 0; char cdir[PATH_MAX]; join(cdir, sizeof cdir, sd_root(), "RetroArch/.retroarch/cores");
+    char ip[PATH_MAX], sid[60] = "", rel[140]; snprintf(rel, sizeof rel, "%.*s.info", (int)(strlen(dflt) - 3), dflt); join(ip, sizeof ip, cdir, rel);
+    int have_sid = info_val(ip, "systemid", sid, sizeof sid);
+    const char *dot = strrchr(rom, '.'), *sl = strrchr(rom, '/'); char ext[16] = ""; if (dot && (!sl || dot > sl) && strlen(dot + 1) < sizeof ext) snprintf(ext, sizeof ext, "%s", dot + 1);
+    DIR *d = opendir(cdir); if (!d) { return; } struct dirent *e;
+    while ((e = readdir(d)) && g_npc < MAXPCORE) {
+        size_t n = strlen(e->d_name); if (n < 13 || strcmp(e->d_name + n - 12, "_libretro.so")) continue;
+        int isd = !strcmp(e->d_name, dflt);
+        char inf[PATH_MAX], v[300], full[120]; snprintf(rel, sizeof rel, "%.*s.info", (int)(n - 3), e->d_name); join(inf, sizeof inf, cdir, rel);
+        if (!isd) {
+            if (!info_val(inf, "savestate", v, sizeof v) || strcmp(v, "true")) continue;            /* Netplay needs save states */
+            if (!have_sid || !info_val(inf, "systemid", v, sizeof v) || strcmp(v, sid)) continue;     /* same system as the default */
+            if (strcasecmp(ext, "zip") && strcasecmp(ext, "7z") && (!info_val(inf, "supported_extensions", v, sizeof v) || !ext_listed(v, ext))) continue;
+        }
+        PCore *c = &g_pc[g_npc++]; memset(c, 0, sizeof *c); snprintf(c->so, sizeof c->so, "%s", e->d_name); c->dflt = isd;
+        if (!info_val(inf, "display_name", full, sizeof full)) snprintf(full, sizeof full, "%.*s", (int)(n - 12), e->d_name);
+        snprintf(c->full, sizeof c->full, "%s", full);
+        const char *lp = strrchr(full, '('), *rp = strrchr(full, ')');
+        if (lp && rp && rp > lp + 1) snprintf(c->name, sizeof c->name, "%.*s", (int)(rp - lp - 1), lp + 1); else snprintf(c->name, sizeof c->name, "%s", full);
+    }
+    closedir(d); qsort(g_pc, g_npc, sizeof g_pc[0], pc_less);
+}
+static char g_pm_core[100];
 static void play_go(const char *peer, const char *rom, int lan) {
     char core[100], sys[40], game[128], eg[300], er[PATH_MAX * 2], line[PATH_MAX * 2 + 500];
     if (!play_core_for(rom, core, sizeof core, sys, sizeof sys)) { note_open("Cannot play together", "This system has no Netplay core on this device, so it cannot be played together over the internet.", 0); return; }
+    if (g_pm_core[0]) snprintf(core, sizeof core, "%s", g_pm_core);                                   /* the host's choice (only ever one the list offered) */
     stem_of(rom, game, sizeof game); j_escape(eg, sizeof eg, game); j_escape(er, sizeof er, rom);
     char ec[140], es[80]; j_escape(ec, sizeof ec, core); j_escape(es, sizeof es, sys);
     snprintf(line, sizeof line, "{\"t\":\"play_host\",\"to\":\"%s\",\"rom\":\"%s\",\"core\":\"%s\",\"game\":\"%s\",\"system\":\"%s\",\"lan\":%d}", peer, er, ec, eg, es, lan);
@@ -586,6 +630,7 @@ static void play_go(const char *peer, const char *rom, int lan) {
 }
 /* after the game is picked: how should the friend connect? */
 static char g_pm_peer[20], g_pm_rom[PATH_MAX]; static int g_pm_sel;
+extern const Screen scr_playmode, scr_corepick;
 static void pm_enter(void *arg) { (void)arg; g_pm_sel = 0; }
 static void pm_key(int b) {
     switch (b) {
@@ -613,8 +658,34 @@ const Screen scr_playmode = { "playmode", pm_enter, pm_draw, pm_key, NULL };
 static void play_start(const char *peer, const char *rom) {
     char core[100], sys[40];
     if (!play_core_for(rom, core, sizeof core, sys, sizeof sys)) { note_open("Cannot play together", "This system has no Netplay core on this device, so it cannot be played together over the internet.", 0); return; }
-    snprintf(g_pm_peer, sizeof g_pm_peer, "%s", peer); snprintf(g_pm_rom, sizeof g_pm_rom, "%s", rom); app_push(&scr_playmode, NULL);
+    snprintf(g_pm_peer, sizeof g_pm_peer, "%s", peer); snprintf(g_pm_rom, sizeof g_pm_rom, "%s", rom); snprintf(g_pm_core, sizeof g_pm_core, "%s", core);
+    play_cores_for(rom, core); g_pcsel = 0; g_pctop = 0;
+    app_push(g_npc > 1 ? &scr_corepick : &scr_playmode, NULL);                                        /* only a real choice gets a screen */
 }
+static void cp_enter(void *arg) { (void)arg; }
+static void cp_key(int b) {
+    switch (b) {
+    case B_UP: if (g_pcsel > 0) g_pcsel--; break;
+    case B_DOWN: if (g_pcsel < g_npc - 1) g_pcsel++; break;
+    case B_A: snprintf(g_pm_core, sizeof g_pm_core, "%s", g_pc[g_pcsel].so); app_push(&scr_playmode, NULL); break;
+    case B_B: app_pop(); break;
+    case B_MENU: app_quit(); break;
+    }
+    if (g_pcsel < g_pctop) g_pctop = g_pcsel; if (g_pcsel >= g_pctop + 4) g_pctop = g_pcsel - 3;
+}
+static void cp_draw(SDL_Surface *s) {
+    char game[128]; stem_of(g_pm_rom, game, sizeof game);
+    ui_background(s); ui_title(s, "Play together", game); text_draw(s, F.s16, 16, LIST_Y + 2, "Which core? You both need the same one.", C_SUB);
+    const int X = 12, W = SCR_W - 24, RH = 62, Y = LIST_Y + 26, VIS = 4; ui_list_frame(s, X, Y, W, VIS * RH + 6);
+    for (int i = 0; i < VIS && g_pctop + i < g_npc; i++) {
+        const PCore *c = &g_pc[g_pctop + i]; int ry = Y + 3 + i * RH, sel = g_pctop + i == g_pcsel; row_bg(s, X + 3, ry, W - 6, RH, sel, i < VIS - 1);
+        text_draw(s, F.s20b, X + 20, ry + 6, c->name, C_INK); text_draw(s, F.s16, X + 20, ry + 34, c->full, sel ? C_INK : C_SUB);
+        if (c->dflt) text_draw(s, F.s16b, X + W - 20 - text_width(F.s16b, "default"), ry + 8, "default", 0x1f8a2c);
+    }
+    text_draw(s, F.s16, 16, Y + VIS * RH + 12, g_npc > VIS ? "Only cores that can do Netplay are listed. Up/Down for more." : "Only cores that can do Netplay are listed.", C_SUB);
+    ui_hints(s, "A|Pick;B|Back");
+}
+const Screen scr_corepick = { "corepick", cp_enter, cp_draw, cp_key, NULL };
 void play_browse(const char *peer) { char r[PATH_MAX]; roms_dir(r, sizeof r); browse_start(BR_PLAY, r, r, peer); }
 
 /* invitations that arrived (from the server through msgd) */
