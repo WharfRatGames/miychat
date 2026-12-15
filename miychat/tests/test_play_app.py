@@ -213,8 +213,9 @@ expect screen note
         self.assertEqual((inv["mode"], inv["addr"], inv["port"]), ("lan", "10.1.2.3", 55435))
         self.assertIn("-H", self.ra_args()[0])
 
-    async def test_invitation_notes_a_different_retroarch_version(self):
+    async def invitation_note_in(self, font):                              # the Miyoos use the wide fonts: the note must fit in them too
         open(self.root + "/Roms/SFC/" + GAME + ".zip", "wb").write(b"rom")
+        with open(self.dir + "/config", "a") as f: f.write("font=%s\n" % font)
         async def send_invite():
             await self.crumbo_online(); c = await self.bob_ws(); await c.send(self.invite(ra="1.25.0")); self.sent = c
         script = LOGIN + """
@@ -222,10 +223,14 @@ expect nf 1
 sync inv
 expect screen invite
 wait 1000
-shot invite_ra_note
-"""
+shot invite_ra_note_%s
+""" % font
         rc, out, err = await self.run_app(script, [("inv", send_invite)], timeout=60)
         self.assertEqual(rc, 0, err + out)
+
+    async def test_invitation_notes_a_different_retroarch_version_wide_font(self): await self.invitation_note_in("PressStart2P")
+    async def test_invitation_notes_a_different_retroarch_version_mono_font(self): await self.invitation_note_in("ShareTechMono")
+    async def test_invitation_notes_a_different_retroarch_version(self): await self.invitation_note_in("PixelifySans")
 
     async def test_invitation_to_a_lan_game_says_so(self):
         open(self.root + "/Roms/SFC/" + GAME + ".zip", "wb").write(b"rom")

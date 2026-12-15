@@ -798,10 +798,13 @@ static void iv_draw(SDL_Surface *s) {
     char st[160]; snprintf(st, sizeof st, "Game: %s   Core: %s", have ? "found" : "missing", !strcmp(v->coreok, "ok") ? "ready" : !strcmp(v->coreok, "?") ? "checking" : v->coreok);
     text_draw(s, F.s16b, 16, hy, st, can ? 0x1f8a2c : C_RED);
     char rnote[200]; int note = iv_ra_note(v, rnote, sizeof rnote); int ny = hy + font_height(F.s16b) + 2;
-    if (note && (can || offer)) { gfx_box(s, 12, ny - 1, SCR_W - 24, 2 * (font_height(F.s16) + 2) + 4, 3, C_INK, 0xfff3c4, 3); wrapped(s, F.s16, 20, ny + 2, SCR_W - 40, rnote, C_INK, 0); }
+    int slot = 2 * (font_height(F.s16) + 2) + 4, extra = 0;
+    if (note && (can || offer)) {                                                    /* the box grows with the text: the wide fonts need three lines */
+        char tmpl[6][256]; int nl = text_wrap(F.s16, rnote, SCR_W - 40, tmpl, 6); int bh = nl * (font_height(F.s16) + 2) + 6; if (bh < slot) bh = slot; extra = bh - slot + 4;
+        gfx_box(s, 12, ny - 1, SCR_W - 24, bh, 3, C_INK, 0xfff3c4, 3); wrapped(s, F.s16, 20, ny + 2, SCR_W - 40, rnote, C_INK, 0); }
     else if (!can && strcmp(why, "Checking...")) wrapped(s, F.s16, 16, hy + font_height(F.s16b) + 2, SCR_W - 32, why, C_INK, 0);
     else if (can) text_draw(s, F.s16, 16, hy + font_height(F.s16b) + 2, "The game opens in RetroArch. Quit it to come back.", C_SUB);
-    int by = hy + font_height(F.s16b) + 2 + 2 * (font_height(F.s16) + 2) + 6;
+    int by = hy + font_height(F.s16b) + 2 + 2 * (font_height(F.s16) + 2) + 6 + extra;
     const char *const lab[3] = { iv_rom_offer(v) ? "Get the game and join" : offer ? "Get the core and join" : note ? "Join anyway" : "Join", "Decline", "Later" }; static const uint32_t bg[3] = { C_GREEN, C_RED, 0x9fd3f5 };
     for (int i = 0; i < 3; i++) { gfx_box(s, 12, by + i * 50, SCR_W - 24, 42, 3, C_INK, i == 0 && !can && !offer ? 0xc9d6df : bg[i], 3);
         if (i == g_isel) gfx_rect(s, 22, by + i * 50 + 6, SCR_W - 44, 30, C_SELBAR);
