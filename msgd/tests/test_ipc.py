@@ -383,6 +383,19 @@ class TestOnlineAlerts(Base):
         line = await self.wait_banner(lambda l: l.startswith("alice|is playing Mario Tennis"))
         self.assertTrue(line.endswith("|FRIEND ONLINE"), line)
 
+    async def test_a_friend_waking_from_sleep_alerts_again(self):
+        with open(self.cfg, "a") as f:
+            f.write("online_alerts=1\nalert_gap=0\n")
+        await self.setup_pair()
+        c = await self.alice_returns()
+        await self.wait_banner(lambda l: l.startswith("alice|is online"))
+        os.remove(self.blog)
+        await c.send({"t": "presence_set", "level": "everything", "playing": "", "system": "", "idle": True})      # the screen went off: listed as online but idle
+        await asyncio.sleep(1.5)
+        await c.send({"t": "presence_set", "level": "everything", "playing": "", "system": "", "idle": False})     # woke up
+        line = await self.wait_banner(lambda l: l.startswith("alice|is online"))
+        self.assertTrue(line.endswith("|FRIEND ONLINE"), line)
+
     async def test_a_quick_drop_and_return_does_not_alert_again(self):
         with open(self.cfg, "a") as f:
             f.write("online_alerts=1\n")

@@ -1285,7 +1285,7 @@ static void presence_flush(int force) {
 static void presence_update(const char *obj, int is_event) {      /* one friend: from the roster or a presence event */
     char user[24] = "", disp[40] = "", game[100] = ""; jstr(obj, "user", user, sizeof user); if (!user[0]) return;
     jstr(obj, "display", disp, sizeof disp); jstr(obj, "playing", game, sizeof game);
-    int on = jtrue(obj, "online"), i = pf_slot(user); if (i < 0) return;
+    int on = jtrue(obj, "online") && !jtrue(obj, "idle"), i = pf_slot(user); if (i < 0) return;      /* asleep or idle counts as away: waking up is "coming online" (the server keeps a sleeping helper listed as online) */
     long long now = mono_ms(); Cfg gc; cfg_load(&gc); int gap = gc.alert_gap;      /* a friend who drops and returns within this many seconds does not alert again */
     if (is_event && g_pf_known && on && !g_pf[i].online && (g_pf[i].off_ms == 0 || now - g_pf[i].off_ms > 1000LL * gap)) {
         presence_flush(1);
