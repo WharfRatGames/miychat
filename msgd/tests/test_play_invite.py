@@ -203,13 +203,13 @@ class RelayInvite(InviteBase):
     async def test_relay_invite_carries_the_session(self):
         await self.host()
         inv = await self.b.app.until("play_invite", 10)
-        self.assertEqual((inv["mode"], inv["session"], inv["addr"]), ("relay", "AbC123xyz", "relay.example"))
+        self.assertEqual((inv["mode"], inv["session"], inv["addr"]), ("relay", "k3dqZ+i/Wzw0rbox", "relay.example"))
         await self.b.app.send({"t": "play_join", "iid": inv["iid"], "rom": self.b.rom, "core": CORE, "mode": "relay", "addr": inv["addr"], "port": inv["port"], "session": inv["session"]})
         await self.a.app.until("play_answer", 10)
         for _ in range(100):
             if self.args(self.b): break
             await asyncio.sleep(0.05)
-        self.assertIn("-C relay.example --port=55435 --mitm-session=AbC123xyz", self.args(self.b)[0])
+        self.assertIn("-C relay.example --port=55435 --mitm-session=k3dqZ+i/Wzw0rbox", self.args(self.b)[0])
 
 
 if __name__ == "__main__":

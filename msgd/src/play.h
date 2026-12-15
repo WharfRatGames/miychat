@@ -80,7 +80,7 @@ static int pl_same_net(const char *addr) {                                  /* i
     struct in_addr me, mask, other; if (!pl_lan_ip(&me, &mask) || !inet_aton(addr, &other)) return 0;
     return (me.s_addr & mask.s_addr) == (other.s_addr & mask.s_addr);
 }
-static int pl_sess_ok(const char *s) { size_t n = strlen(s); if (!n || n >= 40) return 0; for (; *s; s++) if (!isalnum((unsigned char)*s)) return 0; return 1; }
+static int pl_sess_ok(const char *s) { size_t n = strlen(s); if (!n || n >= 40) return 0; for (; *s; s++) if (!isalnum((unsigned char)*s) && !strchr("+/=_-", *s)) return 0; return 1; }   /* the relay's ids are base64-ish: 'k3dqZ+i/Wzw0rbox' (none of these is special to the shell) */
 
 /* ---------- generated files ---------- */
 static void pl_shq(FILE *f, const char *s) {                               /* POSIX single-quoted word */

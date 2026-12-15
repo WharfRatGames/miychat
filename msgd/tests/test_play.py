@@ -35,7 +35,7 @@ class Lobby:
                 entries = [{"fields": {"username": "someoneelse", "ip": "9.9.9.9", "port": 55435, "connectable": True, "mitm_session": "", "game_name": "x"}}]
                 if nick and running:
                     f = {"id": 1, "username": nick, "ip": "203.0.113.7", "port": 55435, "game_name": "Turtles", "mitm_ip": "relay.example", "mitm_port": 55435}
-                    if relay: f.update(connectable=False, mitm_session="AbC123xyz", host_method=3)
+                    if relay: f.update(connectable=False, mitm_session="k3dqZ+i/Wzw0rbox", host_method=3)
                     else: f.update(connectable=lob.connectable, mitm_session="", host_method=0)
                     entries.append({"fields": f})
                 body = json.dumps(entries, indent=2).encode()
@@ -131,7 +131,7 @@ class RelayFallback(PlayBase):
         a, _ = await self.logged_in_app()
         await a.send({"t": "play_host", "rom": self.rom, "core": "snes9x2005_libretro.so"})
         ready = await a.until("play_ready", 40)
-        self.assertEqual(ready["mode"], "relay"); self.assertEqual(ready["session"], "AbC123xyz")
+        self.assertEqual(ready["mode"], "relay"); self.assertEqual(ready["session"], "k3dqZ+i/Wzw0rbox")
         self.assertEqual(ready["addr"], "relay.example"); self.assertEqual(ready["port"], 55435)
         args = await self.wait_args(2)
         self.assertEqual(len(args), 2)                         # direct first, then the relay restart
@@ -152,12 +152,12 @@ class Join(PlayBase):
         await a.send({"t": "play_join", "rom": self.rom, "core": "snes9x2005_libretro.so", "mode": "direct", "addr": "203.0.113.7", "port": 55435})
         args = await self.wait_args(1)
         self.assertIn("-C 203.0.113.7 --port=55435", args[0]); self.assertNotIn("-H", args[0].split()); self.assertNotIn("--mitm-session", args[0])
-        await a.send({"t": "play_join", "rom": self.rom, "core": "snes9x2005_libretro.so", "mode": "relay", "addr": "relay.example", "port": 55435, "session": "AbC123xyz"})
+        await a.send({"t": "play_join", "rom": self.rom, "core": "snes9x2005_libretro.so", "mode": "relay", "addr": "relay.example", "port": 55435, "session": "k3dqZ+i/Wzw0rbox"})
         await a.until("play_error", 5)                        # busy: still joining the first one
         await a.send({"t": "play_stop"})
-        await a.send({"t": "play_join", "rom": self.rom, "core": "snes9x2005_libretro.so", "mode": "relay", "addr": "relay.example", "port": 55435, "session": "AbC123xyz"})
+        await a.send({"t": "play_join", "rom": self.rom, "core": "snes9x2005_libretro.so", "mode": "relay", "addr": "relay.example", "port": 55435, "session": "k3dqZ+i/Wzw0rbox"})
         args = await self.wait_args(2)
-        self.assertIn("-C relay.example --port=55435 --mitm-session=AbC123xyz", args[1])
+        self.assertIn("-C relay.example --port=55435 --mitm-session=k3dqZ+i/Wzw0rbox", args[1])
 
     async def test_bad_input_is_refused_and_nothing_is_started(self):
         a, _ = await self.logged_in_app()
