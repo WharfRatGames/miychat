@@ -109,6 +109,18 @@ class TestApp(AppBase):
         self.assertEqual(rc, 0, err)
         self.assertEqual(self.srv.db.execute("select name,email from users").fetchall(), [("crumbo", "crumbo@example.com")])
 
+    async def test_empty_friends_says_reconnecting_when_offline(self):
+        c = await WSClient.connect(self.url); self.clients.append(c)         # the account LOGIN signs in to
+        await c.send({"t": "signup", "user": "crumbo", "pass": "secret123"})
+        while (await c.recv())["t"] != "auth_ok": pass
+        async def drop():
+            while not os.path.exists(self.out + "/friends_empty_online.bmp"): await asyncio.sleep(0.05)
+            await self.srv.stop()
+        script = LOGIN.replace("expect screen friends\nshot friends_empty", "expect screen friends\nexpect conn connected\nshot friends_empty_online\nsync drop\nwait 1500\nexpect conn offline\nshot friends_empty_offline")
+        rc, out, err = await self.run_app(script, steps=[("drop", drop)])
+        self.assertEqual(rc, 0, err + out)
+        self.srv.stop = lambda: asyncio.sleep(0)       # already stopped: teardown must not stop it twice
+
     async def test_ra_page_from_settings(self):
         sys.path.insert(0, os.path.join(ROOT, "..", "server", "tests"))
         from test_server import FakeRA

@@ -146,8 +146,9 @@ static void draw(SDL_Surface *s) {
     ui_title_bat(s, "Friends", right);
     if (!M.nf) {
         gfx_box(s, 12, LIST_Y, SCR_W - 24, 120, 3, C_INK, C_PANEL, 3);
-        text_draw(s, F.s20b, 36, LIST_Y + 22, "No friends yet.", C_INK);
-        text_draw(s, F.s16, 36, LIST_Y + 60, "Choose Add friend below.", C_SUB);
+        int on = !strcmp(M.state, "connected");                                  /* offline: the list is just not here yet */
+        text_draw(s, F.s20b, 36, LIST_Y + 22, on ? "No friends yet." : "Not connected yet.", C_INK);
+        text_draw(s, F.s16, 36, LIST_Y + 60, on ? "Choose Add friend below." : "Reconnecting - your friends will show here.", C_SUB);
         draw_bar(s); ui_hints(s, "A|Choose;Left/Right|Move;B|Exit"); return;
     }
     const int X = 12, W = SCR_W - 24; int si = sel_item();

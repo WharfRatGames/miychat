@@ -1423,6 +1423,13 @@ static void sweep_stale_helpers(void) {
     closedir(d);
 }
 
+/* a cheap fingerprint of the routing table: it changes when Wi-Fi drops or comes back */
+static unsigned long net_sig(void) {
+    FILE *f = fopen("/proc/net/route", "r"); if (!f) return 0;
+    unsigned long h = 5381; int c; while ((c = fgetc(f)) != EOF) h = h * 33 + (unsigned long)c;
+    fclose(f); return h;
+}
+
 int main(int argc, char **argv) {
     const char *d = getenv("MIYCHAT_DIR"); if (d) snprintf(g_dir, sizeof g_dir, "%s", d);
     signal(SIGPIPE, SIG_IGN); signal(SIGTERM, on_sig); signal(SIGINT, on_sig);
@@ -1459,8 +1466,9 @@ int main(int argc, char **argv) {
         if (e == S_BADAUTH) { logf_("login invalid; waiting for a new login"); cfg_set("token", ""); continue; }
         if (mono_ms() - t0 > 60000) backoff = 2;                       /* it was a healthy session: retry quickly */
         logf_("reconnecting in %ds", backoff);
-        ipc_idle(backoff * 1000);
-        int cap = mono_ms() - started < 180000 ? 5 : 120;              /* just after boot Wi-Fi may still be coming up: keep trying every few seconds */
+        { unsigned long sig0 = net_sig(); long long until = mono_ms() + backoff * 1000LL;          /* wait it out, but go again the moment the network changes (Wi-Fi came back) */
+          while (!g_stop && mono_ms() < until) { ipc_idle(1000); if (net_sig() != sig0) { logf_("network changed: retrying now"); break; } } }
+        int cap = mono_ms() - started < 180000 ? 5 : 30;              /* just after boot Wi-Fi may still be coming up: keep trying every few seconds */
         backoff = backoff * 2 > cap ? cap : backoff * 2;
     }
     if (g_banner > 0) { kill(g_banner, SIGTERM); waitpid(g_banner, NULL, 0); }
