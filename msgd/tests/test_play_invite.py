@@ -42,7 +42,16 @@ class InviteBase(XBase):
 
     async def host(self):
         await self.a.app.send({"t": "play_host", "to": "bob", "rom": self.a.rom, "core": CORE, "game": "Turtles in Time", "system": "SFC"})
-        return await self.a.app.until("play_invited", 40)
+        sent = await self.a.app.until("play_invited", 40)
+        await self.a.app.until("play_ready", 60)                 # the invitation went out at once; RetroArch is hosting now
+        return sent
+
+    async def invite(self, app=None):
+        """The invitation with a way in: the friend first gets it as "wait" (host still getting ready), then again with the details."""
+        app = app or self.b.app
+        while True:
+            m = await app.until("play_invite", 40)
+            if m["mode"] != "wait": return m
 
 
 class RaVersion(InviteBase):
@@ -50,7 +59,7 @@ class RaVersion(InviteBase):
 
     async def test_invite_carries_the_hosts_version_and_the_check_answers_with_the_friends(self):
         sent = await self.host()
-        inv = await self.b.app.until("play_invite", 10)
+        inv = await self.invite()
         self.assertEqual(inv["ra"], "1.22.2")
         await self.b.app.send({"t": "play_check", "iid": inv["iid"], "core": CORE, "core_sha": inv["core_sha"]})
         self.assertEqual((await self.b.app.until("play_checked", 5))["ra"], "1.15.0")
@@ -59,7 +68,7 @@ class RaVersion(InviteBase):
 class Invite(InviteBase):
     async def test_direct_invite_reaches_the_friend_who_joins(self):
         sent = await self.host()
-        inv = await self.b.app.until("play_invite", 10)
+        inv = await self.invite()
         self.assertEqual((inv["iid"], inv["from"], inv["game"], inv["system"], inv["core"], inv["mode"]), (sent["iid"], "alice", "Turtles in Time", "SFC", CORE, "direct"))
         self.assertEqual((inv["addr"], inv["port"]), ("203.0.113.7", 55435)); self.assertEqual(len(inv["core_sha"]), 64)
         await self.b.app.send({"t": "play_join", "iid": inv["iid"], "rom": self.b.rom, "core": CORE, "mode": inv["mode"], "addr": inv["addr"], "port": inv["port"], "session": inv["session"]})
@@ -101,7 +110,7 @@ class CoreSharing(InviteBase):
 
     async def invited(self):
         await self.host()
-        inv = await self.b.app.until("play_invite", 10)
+        inv = await self.invite()
         await self.b.app.send({"t": "play_check", "iid": inv["iid"], "core": CORE, "core_sha": inv["core_sha"]})
         self.assertEqual((await self.b.app.until("play_checked", 5))["core"], "missing")
         return inv
@@ -164,7 +173,7 @@ class RomSharing(InviteBase):
 
     async def ask(self):
         await self.host()
-        inv = await self.b.app.until("play_invite", 10)
+        inv = await self.invite()
         await self.b.app.send({"t": "play_getrom", "iid": inv["iid"]})
         return inv
 
@@ -176,7 +185,7 @@ class RomSharing(InviteBase):
 
     async def test_nothing_is_sent_to_a_friend_who_was_not_invited(self):
         await self.host()
-        inv = await self.b.app.until("play_invite", 10)
+        inv = await self.invite()
         await self.b.app.send({"t": "play_getrom", "iid": "nope"})
         with self.assertRaises(Exception):
             await self.b.app.until("play_rom_ready", 3)
@@ -197,12 +206,35 @@ class RomTooBig(RomSharing):
         self.assertFalse(os.path.exists(self.b.root + "/Roms/SFC/Turtles in Time.sfc"))
 
 
+class InviteAtOnce(InviteBase):
+    async def test_friend_is_invited_at_once_then_the_way_in_follows_with_the_same_id(self):
+        await self.a.app.send({"t": "play_host", "to": "bob", "rom": self.a.rom, "core": CORE, "game": "Turtles in Time", "system": "SFC"})
+        first = await self.b.app.until("play_invite", 20)
+        self.assertEqual((first["mode"], first["addr"], first["port"]), ("wait", "", 0))
+        second = await self.b.app.until("play_invite", 60)
+        self.assertEqual(second["iid"], first["iid"])
+        self.assertIn(second["mode"], ("direct", "relay")); self.assertTrue(second["addr"]); self.assertGreater(second["port"], 0)
+
+    async def test_joining_works_after_the_details_arrive(self):
+        await self.host()
+        inv = await self.invite()
+        await self.b.app.send({"t": "play_join", "iid": inv["iid"], "rom": self.b.rom, "core": CORE, "mode": inv["mode"], "addr": inv["addr"], "port": inv["port"], "session": inv["session"]})
+        await self.a.app.until("play_answer", 10)
+
+    async def test_a_host_session_that_fails_cancels_the_waiting_invitation(self):
+        await self.a.app.send({"t": "play_host", "to": "bob", "rom": self.a.rom, "core": CORE, "game": "Turtles in Time", "system": "SFC"})
+        first = await self.b.app.until("play_invite", 20)
+        await self.a.app.send({"t": "play_host", "to": "bob", "rom": self.a.rom, "core": CORE, "game": "Turtles in Time", "system": "SFC"})      # "already busy": the session fails
+        cancelled = await self.b.app.until("play_cancelled", 20)
+        self.assertEqual(cancelled["iid"], first["iid"])
+
+
 class RelayInvite(InviteBase):
     connectable = False
 
     async def test_relay_invite_carries_the_session(self):
         await self.host()
-        inv = await self.b.app.until("play_invite", 10)
+        inv = await self.invite()
         self.assertEqual((inv["mode"], inv["session"], inv["addr"]), ("relay", "k3dqZ+i/Wzw0rbox", "relay.example"))
         await self.b.app.send({"t": "play_join", "iid": inv["iid"], "rom": self.b.rom, "core": CORE, "mode": "relay", "addr": inv["addr"], "port": inv["port"], "session": inv["session"]})
         await self.a.app.until("play_answer", 10)

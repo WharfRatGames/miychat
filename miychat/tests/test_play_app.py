@@ -156,6 +156,7 @@ shot play_starting
         rc, out, err = await self.run_app(script, timeout=60)
         self.assertEqual(rc, 0, err + out)
         inv = await self.bob.until("play_invite", 30)
+        while inv["mode"] == "wait": inv = await self.bob.until("play_invite", 60)      # invited at once, the way in follows
         self.assertEqual((inv["from"], inv["game"], inv["system"], inv["core"], inv["mode"]), ("crumbo", GAME, "SFC", CORE, "direct"))
         self.assertEqual(inv["addr"], "203.0.113.7")
         self.assertIn("-H", self.ra_args()[0])
@@ -231,6 +232,34 @@ shot invite_ra_note_%s
     async def test_invitation_notes_a_different_retroarch_version_wide_font(self): await self.invitation_note_in("PressStart2P")
     async def test_invitation_notes_a_different_retroarch_version_mono_font(self): await self.invitation_note_in("ShareTechMono")
     async def test_invitation_notes_a_different_retroarch_version(self): await self.invitation_note_in("PixelifySans")
+
+    async def test_invitation_waits_for_the_host_then_join_turns_on(self):
+        open(self.root + "/Roms/SFC/" + GAME + ".zip", "wb").write(b"rom")
+        async def send_invite():
+            await self.crumbo_online(); c = await self.bob_ws()
+            await c.send(self.invite(mode="wait", addr="", port=0, session=""))
+            while True:
+                m = await c.recv(5)
+                if m["t"] == "play_invited": self.iid = m["iid"]; break
+            self.sent = c
+        async def host_ready():
+            while not os.path.exists(self.out + "/invite_waiting.bmp"): await asyncio.sleep(0.05)
+            await self.sent.send({"t": "play_details", "iid": self.iid, "mode": "direct", "addr": "203.0.113.7", "port": 55435, "session": ""})
+        script = LOGIN + """
+expect nf 1
+sync inv
+expect screen invite
+wait 1500
+shot invite_waiting
+sync ready
+wait 1500
+shot invite_ready_now
+key a
+wait 500
+"""
+        rc, out, err = await self.run_app(script, [("inv", send_invite), ("ready", host_ready)], timeout=60)
+        self.assertEqual(rc, 0, err + out)
+        self.assertTrue(any(b"-C 203.0.113.7" in l for l in [open(self.dir + "/play_run.sh", "rb").read()]), "Join after the details used the host's address")
 
     async def test_invitation_to_a_lan_game_says_so(self):
         open(self.root + "/Roms/SFC/" + GAME + ".zip", "wb").write(b"rom")
@@ -309,6 +338,7 @@ shot play_starting
         rc, out, err = await self.run_app(script, timeout=60)
         self.assertEqual(rc, 0, err + out)
         inv = await self.bob.until("play_invite", 30)
+        while inv["mode"] == "wait": inv = await self.bob.until("play_invite", 60)      # invited at once, the way in follows
         self.assertEqual((inv["from"], inv["game"], inv["system"], inv["core"], inv["mode"]), ("crumbo", GAME, "SFC", "snes9x2010_libretro.so", "direct"))
         self.assertEqual(inv["addr"], "203.0.113.7")
         self.assertIn("-H", self.ra_args()[0])

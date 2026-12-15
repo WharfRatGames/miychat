@@ -719,7 +719,13 @@ void invite_maybe(void) {
 void play_event(const J *ev) {
     const char *t = j_str(ev, "t", "");
     if (!strcmp(t, "play_invite")) {
-        const char *iid = j_str(ev, "iid", ""); if (!iid[0] || inv_find(iid) || g_ninv >= MAXINV) return;
+        const char *iid = j_str(ev, "iid", ""); if (!iid[0]) return;
+        Inv *old = inv_find(iid);
+        if (old) {                                                                  /* the same invitation again: the host is ready, the way in is here */
+            snprintf(old->mode, sizeof old->mode, "%s", j_str(ev, "mode", old->mode)); snprintf(old->addr, sizeof old->addr, "%s", j_str(ev, "addr", ""));
+            snprintf(old->session, sizeof old->session, "%s", j_str(ev, "session", "")); old->port = j_int(ev, "port", 0); M.seq++; return;
+        }
+        if (g_ninv >= MAXINV) return;
         Inv *v = &g_inv[g_ninv++]; memset(v, 0, sizeof *v);
         snprintf(v->iid, sizeof v->iid, "%s", iid); snprintf(v->from, sizeof v->from, "%s", j_str(ev, "from", "")); snprintf(v->game, sizeof v->game, "%s", j_str(ev, "game", ""));
         snprintf(v->system, sizeof v->system, "%s", j_str(ev, "system", "")); snprintf(v->core, sizeof v->core, "%s", j_str(ev, "core", "")); snprintf(v->core_sha, sizeof v->core_sha, "%s", j_str(ev, "core_sha", ""));
@@ -743,6 +749,7 @@ static int iv_can_join(const Inv *v, char *why, int wcap) {
     if (!strcmp(v->coreok, "missing")) { snprintf(why, wcap, "You need the core for this game. %s can send you theirs; it is used for this game only.", v->from); return 0; }
     if (!strcmp(v->coreok, "differs")) { snprintf(why, wcap, "Your core differs from %s's. %s can send theirs; it is used for this game only.", v->from, v->from); return 0; }
     if (strcmp(v->coreok, "ok")) { snprintf(why, wcap, "Checking..."); return 0; }
+    if (!strcmp(v->mode, "wait")) { snprintf(why, wcap, "%s is getting the game ready...", v->from); return 0; }      /* Join turns on by itself when the host's details arrive */
     return 1;
 }
 static int iv_core_offer(const Inv *v) {                                           /* the game is here but the core is not (or differs): the host's can be borrowed */
@@ -796,7 +803,8 @@ static void iv_draw(SDL_Surface *s) {
     int py = file_panel(s, LIST_Y, v->game, sysl, l2, 0x1f8a2c), hy = py + 8;
     int can = iv_can_join(v, why, sizeof why), have = find_rom(v, rom, sizeof rom), offer = iv_core_offer(v) || iv_rom_offer(v);
     char st[160]; snprintf(st, sizeof st, "Game: %s   Core: %s", have ? "found" : "missing", !strcmp(v->coreok, "ok") ? "ready" : !strcmp(v->coreok, "?") ? "checking" : v->coreok);
-    text_draw(s, F.s16b, 16, hy, st, can ? 0x1f8a2c : C_RED);
+    int waiting = !strcmp(v->mode, "wait") && !strcmp(v->coreok, "ok") && have;
+    text_draw(s, F.s16b, 16, hy, st, can || waiting ? 0x1f8a2c : C_RED);
     char rnote[200]; int note = iv_ra_note(v, rnote, sizeof rnote); int ny = hy + font_height(F.s16b) + 2;
     int slot = 2 * (font_height(F.s16) + 2) + 4, extra = 0;
     if (note && (can || offer)) {                                                    /* the box grows with the text: the wide fonts need three lines */
@@ -805,7 +813,7 @@ static void iv_draw(SDL_Surface *s) {
     else if (!can && strcmp(why, "Checking...")) wrapped(s, F.s16, 16, hy + font_height(F.s16b) + 2, SCR_W - 32, why, C_INK, 0);
     else if (can) text_draw(s, F.s16, 16, hy + font_height(F.s16b) + 2, "The game opens in RetroArch. Quit it to come back.", C_SUB);
     int by = hy + font_height(F.s16b) + 2 + 2 * (font_height(F.s16) + 2) + 6 + extra;
-    const char *const lab[3] = { iv_rom_offer(v) ? "Get the game and join" : offer ? "Get the core and join" : note ? "Join anyway" : "Join", "Decline", "Later" }; static const uint32_t bg[3] = { C_GREEN, C_RED, 0x9fd3f5 };
+    const char *const lab[3] = { iv_rom_offer(v) ? "Get the game and join" : offer ? "Get the core and join" : waiting ? "Join (waiting for host)" : note ? "Join anyway" : "Join", "Decline", "Later" }; static const uint32_t bg[3] = { C_GREEN, C_RED, 0x9fd3f5 };
     for (int i = 0; i < 3; i++) { gfx_box(s, 12, by + i * 50, SCR_W - 24, 42, 3, C_INK, i == 0 && !can && !offer ? 0xc9d6df : bg[i], 3);
         if (i == g_isel) gfx_rect(s, 22, by + i * 50 + 6, SCR_W - 44, 30, C_SELBAR);
         text_draw(s, F.s20b, (SCR_W - text_width(F.s20b, lab[i])) / 2, by + i * 50 + (42 - font_height(F.s20b)) / 2, lab[i], i == g_isel ? C_WHITE : (i == 0 && !can && !offer ? C_SUB : C_INK)); }

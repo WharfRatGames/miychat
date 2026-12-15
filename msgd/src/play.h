@@ -11,6 +11,7 @@
  * Lobby reads happen in a short-lived forked child, so the poll loop never blocks. Nothing here takes a shell string from the
  * app: the ROM path, core name, address, port and session id are validated and only then written into generated files. */
 #include <netdb.h>
+#include <strings.h>
 #include <sys/wait.h>
 #include <signal.h>
 
@@ -22,6 +23,7 @@ typedef struct {
     long long t0, next_poll; pid_t fpid; char fout[320];
 } Play;
 static Play g_pl;
+static int pl_hosting(void) { return g_pl.st == PL_WAIT_DIRECT || g_pl.st == PL_WAIT_RELAY || g_pl.st == PL_READY; }
 static Cfg g_plcfg;                                   /* config as it was when the session started */
 /* A core received for ONE session: lives in <dir>/play/cores/<session>/, is used with -L and is deleted afterwards. */
 static char g_corepath[460];                          /* set while this session plays with a received core */
@@ -277,39 +279,48 @@ static int pl_in_session_with(const char *user) {
 static void play_server_msg(const char *t, const char *line) {
     char iid[40] = ""; jstr(line, "iid", iid, sizeof iid);
     if (!strcmp(t, "play_cancelled")) { pl_inv_drop(iid); return; }
+    if (!strcmp(t, "play_invited")) { char to[40] = ""; jstr(line, "to", to, sizeof to); if (g_pl.to[0] && !strcasecmp(to, g_pl.to) && (g_pl.st == PL_WAIT_DIRECT || g_pl.st == PL_WAIT_RELAY || g_pl.st == PL_READY)) { snprintf(g_pl.iid, sizeof g_pl.iid, "%s", iid); } return; }
     if (!strcmp(t, "play_answer")) {                                          /* host: the friend answered */
         cfg_load(&g_plcfg);
         char by[40] = "", ans[24] = "", m[100]; jstr(line, "by", by, sizeof by); jstr(line, "answer", ans, sizeof ans);
         if (!strcmp(ans, "need_core")) { logf_("play: %s asks for the core", by);                                     /* only the friend we invited, only while we host, only the core of this session */
-            if (g_pl.st == PL_READY && g_pl.to[0] && !strcmp(by, g_pl.to) && g_pl.core[0] && !core_send_start(by, g_pl.core)) { snprintf(m, sizeof m, "Sending the core to %s", by); popup_retroarch(&g_plcfg, m); }
+            if (pl_hosting() && g_pl.to[0] && !strcmp(by, g_pl.to) && g_pl.core[0] && !core_send_start(by, g_pl.core)) { snprintf(m, sizeof m, "Sending the core to %s", by); popup_retroarch(&g_plcfg, m); }
             else popup_retroarch(&g_plcfg, "Could not send the core");
             return;
         }
         if (!strcmp(ans, "need_rom")) { logf_("play: %s asks for the game", by);                                      /* same rules: our invited friend, our live session, the game of this session */
-            if (g_pl.st == PL_READY && g_pl.to[0] && !strcmp(by, g_pl.to) && g_pl.rom[0] && !rom_send_start(by, g_pl.rom)) { snprintf(m, sizeof m, "Sending the game to %s", by); popup_retroarch(&g_plcfg, m); }
+            if (pl_hosting() && g_pl.to[0] && !strcmp(by, g_pl.to) && g_pl.rom[0] && !rom_send_start(by, g_pl.rom)) { snprintf(m, sizeof m, "Sending the game to %s", by); popup_retroarch(&g_plcfg, m); }
             else popup_retroarch(&g_plcfg, "Could not send the game");
             return;
         }
         snprintf(m, sizeof m, !strcmp(ans, "accept") ? "%s is joining" : "%s said no", by); popup_retroarch(&g_plcfg, m); return;
     }
     if (strcmp(t, "play_invite") || !iid[0] || strlen(line) >= sizeof g_inv[0].line) return;
-    pl_inv_expire(); pl_inv_drop(iid);
+    pl_inv_expire(); int known = 0; for (int i = 0; i < PL_MAXINV; i++) if (g_inv[i].iid[0] && !strcmp(g_inv[i].iid, iid)) known = 1;      /* the same invitation again: the host's details arrived */
+    pl_inv_drop(iid);
     int slot = -1; for (int i = 0; i < PL_MAXINV; i++) if (!g_inv[i].iid[0]) { slot = i; break; }
     if (slot < 0) slot = 0;                                                  /* full: the oldest slot is replaced */
     snprintf(g_inv[slot].iid, sizeof g_inv[slot].iid, "%s", iid); snprintf(g_inv[slot].line, sizeof g_inv[slot].line, "%s", line); g_inv[slot].at = time(NULL);
     char from[40] = "", game[128] = ""; jstr(line, "from", from, sizeof from); jstr(line, "game", game, sizeof game);
+    if (known) return;
     Cfg c; cfg_load(&c); notify_as(&c, "GAME INVITE", from, game);
 }
 static void play_app_attached(App *a) { pl_inv_expire(); for (int i = 0; i < PL_MAXINV; i++) if (g_inv[i].iid[0]) app_send(a, g_inv[i].line); }
-static void pl_send_invite(const PlEntry *e, int relay) {                  /* relay: 0 direct, 1 relay, 2 LAN (the entry then carries our own Wi-Fi address) */
-    int kind = relay; relay = kind == 1;                  /* host: now that the way in is known, ask the server to pass it on */
+static void pl_send_invite(const PlEntry *e, int relay) {                  /* relay: 0 direct, 1 relay, 2 LAN (the entry then carries our own Wi-Fi address), 3: no way in yet ("wait") */
+    int kind = relay; relay = kind == 1;                  /* host: ask the server to pass the invitation on */
     if (!g_pl.to[0]) return;
     if (!g_conn || !g_authed) { pl_fail("not connected to the server"); return; }
+    if (kind != 3 && g_pl.iid[0]) {                       /* the friend already has the invitation (sent at once): now give them the way in */
+        char ei[40], ea[100], l[400]; jesc_buf(ei, sizeof ei, g_pl.iid); jesc_buf(ea, sizeof ea, relay ? e->mitm_ip : e->ip);
+        snprintf(l, sizeof l, "{\"t\":\"play_details\",\"iid\":\"%s\",\"mode\":\"%s\",\"addr\":\"%s\",\"port\":%lld,\"session\":\"%s\"}", ei, kind == 2 ? "lan" : relay ? "relay" : "direct", ea,
+            relay ? (e->mitm_port ? e->mitm_port : 55435) : (e->port ? e->port : 55435), relay ? e->session : "");
+        ws_send(g_conn, 1, l, strlen(l)); return;
+    }
     char sha[65] = "", cp[320]; snprintf(cp, sizeof cp, "%s/RetroArch/.retroarch/cores/%s", xroot(), g_pl.core); pl_sha_file(cp, sha);
     char eg[200], es[60], ec[140], en[40], ea[100], et[60], er[28]; jesc_buf(er, sizeof er, pl_ra_version()); jesc_buf(eg, sizeof eg, g_pl.game); jesc_buf(es, sizeof es, g_pl.system); jesc_buf(ec, sizeof ec, g_pl.core);
-    jesc_buf(en, sizeof en, g_pl.nick); jesc_buf(ea, sizeof ea, relay ? e->mitm_ip : e->ip); jesc_buf(et, sizeof et, g_pl.to);
+    jesc_buf(en, sizeof en, g_pl.nick); jesc_buf(ea, sizeof ea, kind == 3 ? "" : relay ? e->mitm_ip : e->ip); jesc_buf(et, sizeof et, g_pl.to);
     char l[960]; snprintf(l, sizeof l, "{\"t\":\"play_invite\",\"to\":\"%s\",\"game\":\"%s\",\"system\":\"%s\",\"core\":\"%s\",\"core_sha\":\"%s\",\"mode\":\"%s\",\"addr\":\"%s\",\"port\":%lld,\"session\":\"%s\",\"nick\":\"%s\",\"ra\":\"%s\"}",
-        et, eg, es, ec, sha, kind == 2 ? "lan" : relay ? "relay" : "direct", ea, relay ? (e->mitm_port ? e->mitm_port : 55435) : (e->port ? e->port : 55435), relay ? e->session : "", en, er);
+        et, eg, es, ec, sha, kind == 3 ? "wait" : kind == 2 ? "lan" : relay ? "relay" : "direct", ea, kind == 3 ? 0 : relay ? (e->mitm_port ? e->mitm_port : 55435) : (e->port ? e->port : 55435), relay && kind != 3 ? e->session : "", en, er);
     ws_send(g_conn, 1, l, strlen(l));
 }
 
@@ -318,7 +329,9 @@ static void pl_send_status(const char *state) { char l[120]; snprintf(l, sizeof 
 static void pl_fail(const char *why) {
     popup_retroarch(&g_plcfg, why);
     char l[200], ew[120]; jesc_buf(ew, sizeof ew, why); snprintf(l, sizeof l, "{\"t\":\"play_error\",\"msg\":\"%s\"}", ew);
-    apps_broadcast(l); logf_("play: failed: %s", why); g_pl.st = PL_IDLE;
+    apps_broadcast(l); logf_("play: failed: %s", why);
+    if (g_pl.iid[0] && g_conn && g_authed && pl_hosting()) { char ci[40], cl[120]; jesc_buf(ci, sizeof ci, g_pl.iid); snprintf(cl, sizeof cl, "{\"t\":\"play_cancel\",\"iid\":\"%s\"}", ci); ws_send(g_conn, 1, cl, strlen(cl)); }   /* the friend's invitation goes away */
+    g_pl.st = PL_IDLE;
 }
 static void pl_go_relay(const Cfg *cfg) {                                  /* restart the host in relay mode */
     char args[64]; snprintf(args, sizeof args, "-H");
@@ -344,6 +357,7 @@ static void play_host(const Cfg *cfg, const char *rom, const char *core, int rel
         char l[220]; snprintf(l, sizeof l, "{\"t\":\"play_ready\",\"mode\":\"lan\",\"addr\":\"%s\",\"port\":55435,\"nick\":\"%s\"}", e.ip, g_pl.nick); apps_broadcast(l);
         g_pl.st = PL_READY; logf_("play: host ready (lan %s)", e.ip); pl_send_invite(&e, 2); return;
     }
+    g_pl.st = relay ? PL_WAIT_RELAY : PL_WAIT_DIRECT; { PlEntry none; memset(&none, 0, sizeof none); pl_send_invite(&none, 3); if (g_pl.st == PL_IDLE) return; }     /* the friend sees the invitation at once, "getting ready" */
     if (relay) { pl_go_relay(cfg); return; }
     if (pl_write_run("-H", 0) || pl_start(cfg)) { pl_fail("cannot start the game"); return; }
     g_pl.st = PL_WAIT_DIRECT; g_pl.t0 = mono_ms(); g_pl.next_poll = g_pl.t0 + PL_POLL_MS;
