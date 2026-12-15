@@ -657,6 +657,7 @@ void play_event(const J *ev) {
         inv_check(v);
     } else if (!strcmp(t, "play_cancelled")) inv_drop(j_str(ev, "iid", ""));
     else if (!strcmp(t, "play_checked")) { Inv *v = inv_find(j_str(ev, "iid", "")); if (v) snprintf(v->coreok, sizeof v->coreok, "%s", j_str(ev, "core", "?")); }
+    else if (!strcmp(t, "play_rom_ready")) { if (app_top() == &scr_note && g_nt_wait) app_pop(); Inv *v = inv_find(j_str(ev, "iid", "")); if (v) inv_check(v); }   /* the game arrived: back to the invitation, which now checks the core */
     else if (!strcmp(t, "play_launch")) app_quit();                                        /* RetroArch takes the screen: OnionOS runs the command after we exit */
     else if (!strcmp(t, "play_error")) note_open("Play together", j_str(ev, "msg", "Something went wrong."), 0);
     else if (!strcmp(t, "play_answer") && !strcmp(j_str(ev, "answer", ""), "decline")) { char m[100]; snprintf(m, sizeof m, "%s said no.", j_str(ev, "by", "Your friend")); note_open("Play together", m, 0); }
@@ -667,7 +668,7 @@ void play_event(const J *ev) {
 static void iv_enter(void *arg) { (void)arg; g_isel = 0; }
 static int iv_can_join(const Inv *v, char *why, int wcap) {
     char rom[PATH_MAX]; why[0] = 0;
-    if (!find_rom(v, rom, sizeof rom)) { snprintf(why, wcap, "You do not have this game."); return 0; }
+    if (!find_rom(v, rom, sizeof rom)) { snprintf(why, wcap, "You do not have this game. %s can send you a copy.", v->from); return 0; }
     if (!strcmp(v->coreok, "missing")) { snprintf(why, wcap, "You need the core for this game. %s can send you theirs; it is used for this game only.", v->from); return 0; }
     if (!strcmp(v->coreok, "differs")) { snprintf(why, wcap, "Your core differs from %s's. %s can send theirs; it is used for this game only.", v->from, v->from); return 0; }
     if (strcmp(v->coreok, "ok")) { snprintf(why, wcap, "Checking..."); return 0; }
@@ -676,6 +677,7 @@ static int iv_can_join(const Inv *v, char *why, int wcap) {
 static int iv_core_offer(const Inv *v) {                                           /* the game is here but the core is not (or differs): the host's can be borrowed */
     char rom[PATH_MAX]; return find_rom(v, rom, sizeof rom) && (!strcmp(v->coreok, "missing") || !strcmp(v->coreok, "differs"));
 }
+static int iv_rom_offer(const Inv *v) { char rom[PATH_MAX]; return !find_rom(v, rom, sizeof rom); }   /* the game is not here: the host's copy can be sent */
 static void iv_key(int b) {
     Inv *v = inv_find(g_iiid); char why[120];
     if (b == B_UP && g_isel > 0) { g_isel--; return; } if (b == B_DOWN && g_isel < 2) { g_isel++; return; }
@@ -683,6 +685,12 @@ static void iv_key(int b) {
     if (b == B_A) b = g_isel == 0 ? B_A : g_isel == 1 ? B_B : B_X;
     if (!v) { if (b == B_A || b == B_B || b == B_X) app_pop(); return; }
     if (b == B_A) {
+        if (iv_rom_offer(v)) {                                                      /* the button press is the consent: the host sends the game into Roms/<system>/ */
+            char ei[60], line[160], m[160]; j_escape(ei, sizeof ei, v->iid);
+            snprintf(line, sizeof line, "{\"t\":\"play_getrom\",\"iid\":\"%s\"}", ei); snprintf(m, sizeof m, "Getting the game from %s...", v->from);
+            if (ipc_send(line)) note_open("Play together", "Cannot reach the message helper.", 0); else note_open("Play together", m, 1);
+            return;
+        }
         if (iv_core_offer(v)) {                                                     /* the button press is the consent: msgd asks the host for the core, used for this game only */
             char rom[PATH_MAX], er[PATH_MAX * 2], ei[60], line[PATH_MAX * 2 + 200]; find_rom(v, rom, sizeof rom); j_escape(er, sizeof er, rom); j_escape(ei, sizeof ei, v->iid);
             snprintf(line, sizeof line, "{\"t\":\"play_getcore\",\"iid\":\"%s\",\"rom\":\"%s\"}", ei, er);
@@ -707,13 +715,13 @@ static void iv_draw(SDL_Surface *s) {
     snprintf(l2, sizeof l2, "%s invites you to play", v->from);
     char sysl[100]; snprintf(sysl, sizeof sysl, "%s%s", v->system, !strcmp(v->mode, "lan") ? " - LAN (on same network)" : "");
     int py = file_panel(s, LIST_Y, v->game, sysl, l2, 0x1f8a2c), hy = py + 8;
-    int can = iv_can_join(v, why, sizeof why), have = find_rom(v, rom, sizeof rom), offer = iv_core_offer(v);
+    int can = iv_can_join(v, why, sizeof why), have = find_rom(v, rom, sizeof rom), offer = iv_core_offer(v) || iv_rom_offer(v);
     char st[160]; snprintf(st, sizeof st, "Game: %s   Core: %s", have ? "found" : "missing", !strcmp(v->coreok, "ok") ? "ready" : !strcmp(v->coreok, "?") ? "checking" : v->coreok);
     text_draw(s, F.s16b, 16, hy, st, can ? 0x1f8a2c : C_RED);
     if (!can && strcmp(why, "Checking...")) wrapped(s, F.s16, 16, hy + font_height(F.s16b) + 2, SCR_W - 32, why, C_INK, 0);
     else if (can) text_draw(s, F.s16, 16, hy + font_height(F.s16b) + 2, "The game opens in RetroArch. Quit it to come back.", C_SUB);
     int by = hy + font_height(F.s16b) + 2 + 2 * (font_height(F.s16) + 2) + 6;
-    const char *const lab[3] = { offer ? "Get the core and join" : "Join", "Decline", "Later" }; static const uint32_t bg[3] = { C_GREEN, C_RED, 0x9fd3f5 };
+    const char *const lab[3] = { iv_rom_offer(v) ? "Get the game and join" : offer ? "Get the core and join" : "Join", "Decline", "Later" }; static const uint32_t bg[3] = { C_GREEN, C_RED, 0x9fd3f5 };
     for (int i = 0; i < 3; i++) { gfx_box(s, 12, by + i * 50, SCR_W - 24, 42, 3, C_INK, i == 0 && !can && !offer ? 0xc9d6df : bg[i], 3);
         if (i == g_isel) gfx_rect(s, 22, by + i * 50 + 6, SCR_W - 44, 30, C_SELBAR);
         text_draw(s, F.s20b, (SCR_W - text_width(F.s20b, lab[i])) / 2, by + i * 50 + (42 - font_height(F.s20b)) / 2, lab[i], i == g_isel ? C_WHITE : (i == 0 && !can && !offer ? C_SUB : C_INK)); }

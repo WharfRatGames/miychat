@@ -26,6 +26,7 @@ static Cfg g_plcfg;                                   /* config as it was when t
 /* A core received for ONE session: lives in <dir>/play/cores/<session>/, is used with -L and is deleted afterwards. */
 static char g_corepath[460];                          /* set while this session plays with a received core */
 static struct { int on; char iid[40], from[40], core[100], sha[80], rom[420], mode[12], addr[96], session[48], dir[400]; long long port, t0; } g_cw;   /* we asked the host for its core */
+static struct { int on; char iid[40], from[40], game[140], system[60], dir[400]; long long t0; } g_rw;   /* we asked the host for the game */
 static void pl_rmtree(const char *dir, int depth) {
     DIR *d = opendir(dir); if (!d) return; struct dirent *e;
     while ((e = readdir(d))) {
@@ -224,6 +225,11 @@ static void play_server_msg(const char *t, const char *line) {
             else popup_retroarch(&g_plcfg, "Could not send the core");
             return;
         }
+        if (!strcmp(ans, "need_rom")) { logf_("play: %s asks for the game", by);                                      /* same rules: our invited friend, our live session, the game of this session */
+            if (g_pl.st == PL_READY && g_pl.to[0] && !strcmp(by, g_pl.to) && g_pl.rom[0] && !rom_send_start(by, g_pl.rom)) { snprintf(m, sizeof m, "Sending the game to %s", by); popup_retroarch(&g_plcfg, m); }
+            else popup_retroarch(&g_plcfg, "Could not send the game");
+            return;
+        }
         snprintf(m, sizeof m, !strcmp(ans, "accept") ? "%s is joining" : "%s said no", by); popup_retroarch(&g_plcfg, m); return;
     }
     if (strcmp(t, "play_invite") || !iid[0] || strlen(line) >= sizeof g_inv[0].line) return;
@@ -340,8 +346,36 @@ static void play_getcore(const char *iid, const char *rom) {
     pl_send_status("getting_core");
 }
 
+/* ---- getting the game of the host (only when we do not have it; the user pressed the button) ---- */
+static int rom_offer_ok(const char *from, const char *name, long long size, char *dir, size_t cap) {
+    if (!g_rw.on || strcmp(from, g_rw.from) || size <= 0 || size > ROM_SHARE_MAX) return 0;
+    size_t gl = strlen(g_rw.game); if (strncasecmp(name, g_rw.game, gl) || name[gl] != '.') return 0;        /* <game>.<extension>: the one we were invited to */
+    snprintf(dir, cap, "%s", g_rw.dir); return 1;
+}
+static void rom_received(const char *path) {
+    if (!g_rw.on) return;
+    char iid[40]; snprintf(iid, sizeof iid, "%s", g_rw.iid); g_rw.on = 0;
+    if (!path) { pl_fail("could not get the game"); return; }
+    char l[120], ei[60]; jesc_buf(ei, sizeof ei, iid); snprintf(l, sizeof l, "{\"t\":\"play_rom_ready\",\"iid\":\"%s\"}", ei); apps_broadcast(l);
+}
+static void play_getrom(const char *iid) {
+    pl_inv_expire(); const PlInv *iv = NULL; for (int i = 0; i < PL_MAXINV; i++) if (g_inv[i].iid[0] && !strcmp(g_inv[i].iid, iid)) iv = &g_inv[i];
+    if (!iv) { pl_fail("that invitation is gone"); return; }
+    if (g_pl.st != PL_IDLE && g_pl.st != PL_READY) { pl_fail("already busy"); return; }
+    if (!g_conn || !g_authed) { pl_fail("not connected to the server"); return; }
+    memset(&g_rw, 0, sizeof g_rw);
+    jstr(iv->line, "from", g_rw.from, sizeof g_rw.from); jstr(iv->line, "game", g_rw.game, sizeof g_rw.game); jstr(iv->line, "system", g_rw.system, sizeof g_rw.system);
+    if (!g_rw.from[0] || !g_rw.game[0] || !g_rw.system[0] || !pl_text_ok(g_rw.game, 128) || !pl_text_ok(g_rw.system, 40) || strpbrk(g_rw.game, "/\\") || strpbrk(g_rw.system, "/\\") || g_rw.system[0] == '.' || g_rw.game[0] == '.' || strstr(g_rw.system, "..")) { memset(&g_rw, 0, sizeof g_rw); pl_fail("bad invitation"); return; }
+    for (const char *c = iid; *c; c++) if (!isalnum((unsigned char)*c) && *c != '-' && *c != '_') { memset(&g_rw, 0, sizeof g_rw); pl_fail("bad invitation"); return; }
+    snprintf(g_rw.dir, sizeof g_rw.dir, "%s/Roms/%s", xroot(), g_rw.system); mkdir(g_rw.dir, 0755);
+    struct stat sb; if (stat(g_rw.dir, &sb) || !S_ISDIR(sb.st_mode)) { memset(&g_rw, 0, sizeof g_rw); pl_fail("cannot store the game"); return; }
+    snprintf(g_rw.iid, sizeof g_rw.iid, "%s", iid); g_rw.on = 1; g_rw.t0 = mono_ms();
+    char ei[60], l[160]; jesc_buf(ei, sizeof ei, iid); snprintf(l, sizeof l, "{\"t\":\"play_reply\",\"iid\":\"%s\",\"answer\":\"need_rom\"}", ei); ws_send(g_conn, 1, l, strlen(l));
+    pl_send_status("getting_game");
+}
+
 static void play_stop(void) {
-    g_cw.on = 0;
+    g_cw.on = 0; g_rw.on = 0;
     if (g_pl.st == PL_IDLE) return;
     if (g_pl.fpid > 0) { kill(g_pl.fpid, SIGKILL); waitpid(g_pl.fpid, NULL, 0); g_pl.fpid = 0; }
     if (g_pl.st != PL_READY && g_pl.st != PL_JOINING) pl_kill_ra();
@@ -361,6 +395,7 @@ static void pl_ready(const PlEntry *e, int relay) {
 static void play_tick(void) {
     const Cfg *cfg = &g_plcfg;
     if (g_cw.on && mono_ms() - g_cw.t0 > 90000) pl_cw_fail("the core did not arrive");
+    if (g_rw.on && mono_ms() - g_rw.t0 > 180000) { g_rw.on = 0; pl_fail("the game did not arrive"); }
     if (g_corepath[0] && g_pl.st == PL_JOINING && mono_ms() - g_pl.t0 > 45000 && !getenv("MIYCHAT_PLAY_TEST") && !retroarch_running(&g_plcfg)) { pl_core_cleanup(); g_pl.st = PL_IDLE; }   /* the game is over: the borrowed core goes */
     if (g_pl.st != PL_WAIT_DIRECT && g_pl.st != PL_WAIT_RELAY) return;
     int relay = g_pl.st == PL_WAIT_RELAY; long long now = mono_ms();
@@ -393,6 +428,7 @@ static void play_app(App *a, const char *line) {
     if (!strcmp(t, "play_host")) play_host(cfg, rom, core, (int)relay, (int)lan, to, game, system);
     else if (!strcmp(t, "play_join")) play_join(cfg, rom, core, mode, addr, port, sess, iid);
     else if (!strcmp(t, "play_getcore")) play_getcore(iid, rom);
+    else if (!strcmp(t, "play_getrom")) play_getrom(iid);
     else if (!strcmp(t, "play_check")) {                                     /* is the invited core here, and the same build as the host's? */
         char want[70] = "", have[65] = "", state[10] = "ok"; jstr(line, "core_sha", want, sizeof want);
         if (!pl_core_ok(core)) strcpy(state, "missing");

@@ -106,7 +106,7 @@ shot getting_core
         self.assertEqual((ans["by"], ans["answer"]), ("crumbo", "need_core"))
         self.assertEqual(self.ra_args(), [])                       # nothing starts until the core is here
 
-    async def test_missing_game_cannot_be_joined_but_can_be_declined(self):
+    async def test_missing_game_offers_the_hosts_copy_and_asks_the_host_for_it(self):
         async def send_invite():
             await self.crumbo_online(); c = await self.bob_ws(); await c.send(self.invite()); self.sent = c
         script = LOGIN + """
@@ -116,16 +116,16 @@ expect screen invite
 wait 1000
 shot invite_nogame
 key a
-expect screen invite
-key b
-wait 1000
+expect screen note
+shot getting_game
+wait 1500
 """
         rc, out, err = await self.run_app(script, [("inv", send_invite)], timeout=60)
         self.assertEqual(rc, 0, err + out)
-        self.assertEqual(self.ra_args(), [])
         ans = await self.sent.recv(5)
         while ans["t"] != "play_answer": ans = await self.sent.recv(5)
-        self.assertEqual(ans["answer"], "decline")
+        self.assertEqual((ans["by"], ans["answer"]), ("crumbo", "need_rom"))
+        self.assertEqual(self.ra_args(), [])                       # nothing starts until the game is here
 
     async def test_host_from_the_profile_invites_the_friend(self):
         open(self.root + "/Roms/SFC/" + GAME + ".zip", "wb").write(b"rom")

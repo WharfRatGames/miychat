@@ -27,7 +27,7 @@
 typedef enum { X_FREE = 0, X_HASHING, X_OFFERING, X_OFFERED_IN, X_SETUP, X_DIRECT, X_ASK_RELAY, X_RELAY_UP, X_RELAY_DOWN, X_LINGER } XState;
 
 typedef struct {
-    XState st; char xid[20]; int out, cid, kind;                           /* kind 1 = a RetroArch core for a Play session (see play.h) */
+    XState st; char xid[20]; int out, cid, kind;                           /* kind 1 = a RetroArch core, kind 2 = the game, both for a Play session (see play.h) */
     char peer[40], name[112]; long long size; char sha[65], my_sha[65];
     int relay_ok, consent, sent_offer; long long t_state, t_prog, last_rx;
     char src[400], part[400], dir[500], dest[620]; int mode;            /* mode 0 = refuse if exists, 1 = keep both, 2 = replace */
@@ -46,6 +46,8 @@ static Xf g_xf[MAX_XF];
 static int core_offer_ok(const char *from, const char *name, const char *sha, long long size, char *dir, size_t cap);   /* play.h: are we waiting for exactly this core? */
 static void core_received(const char *path);                                                                              /* play.h: it arrived (path) or did not (NULL) */
 static int core_elf_ok(const char *path);
+static int rom_offer_ok(const char *from, const char *name, long long size, char *dir, size_t cap);   /* play.h: are we waiting for exactly this game? */
+static void rom_received(const char *path);                                                             /* play.h: it arrived (path) or did not (NULL) */
 static int g_xseq = 0;
 
 #ifdef XFER_TEST
@@ -161,6 +163,7 @@ static void xf_release(Xf *x) {
 /* the transfer failed or was cancelled: tell the app, optionally the server, clean up */
 static void xf_fail(Xf *x, const char *reason, int tell_server) {
     if (x->kind == 1 && !x->out) core_received(NULL);
+    if (x->kind == 2 && !x->out) rom_received(NULL);
     char ex[40]; jesc_buf(ex, sizeof ex, x->xid);
     if (x->xid[0]) xf_event("{\"t\":\"file_failed\",\"xid\":\"%s\",\"cid\":%d,\"reason\":\"%s\",\"dir\":\"%s\"}", ex, x->cid, reason, x->out ? "out" : "in");
     else xf_event("{\"t\":\"file_failed\",\"cid\":%d,\"reason\":\"%s\",\"dir\":\"out\"}", x->cid, reason);
@@ -170,7 +173,7 @@ static void xf_fail(Xf *x, const char *reason, int tell_server) {
     xf_release(x);
 }
 static void xf_progress(Xf *x, long long done, const char *mode, int force) {
-    if (x->kind == 1) return;                                           /* cores are an internal matter of Play: nothing shows in the file screens */
+    if (x->kind) return;                                                /* cores and borrowed games are an internal matter of Play: nothing shows in the file screens */
     long long now = mono_ms(); if (!force && now - x->t_prog < 250) return; x->t_prog = now;
     xf_event("{\"t\":\"file_progress\",\"xid\":\"%s\",\"cid\":%d,\"done\":%lld,\"total\":%lld,\"mode\":\"%s\",\"dir\":\"%s\"}", x->xid, x->cid, done, x->size, mode, x->out ? "out" : "in");
 }
@@ -268,6 +271,19 @@ static int core_send_start(const char *to, const char *core) {              /* h
     mbedtls_sha256_init(&x->sha_ctx); mbedtls_sha256_starts(&x->sha_ctx, 0); x->st = X_HASHING; x->t_state = mono_ms();
     return 0;
 }
+#define ROM_SHARE_MAX (64LL * 1024 * 1024)
+static int rom_send_start(const char *to, const char *path) {             /* host: send the game of this session to the friend who asked (a ROM inside Roms/, nothing else) */
+    char real[PATH_MAX]; struct stat st;
+    if (!g_conn || !g_authed || !realpath(path, real) || stat(real, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > ROM_SHARE_MAX || !path_allowed(real) || strlen(real) > 390) return -1;
+    const char *nm = strrchr(real, '/'); nm = nm ? nm + 1 : real;
+    if (!name_ok(nm) || !type_ok_name(nm) || !content_ok(real, nm)) return -1;
+    Xf *x = xf_new(); if (!x) return -1;
+    x->out = 1; x->kind = 2; x->cid = ++g_xseq; snprintf(x->peer, sizeof x->peer, "%s", to); snprintf(x->name, sizeof x->name, "%s", nm);
+    snprintf(x->src, sizeof x->src, "%s", real); x->size = st.st_size;
+    x->fd = open(real, O_RDONLY); if (x->fd < 0) { xf_release(x); return -1; }
+    mbedtls_sha256_init(&x->sha_ctx); mbedtls_sha256_starts(&x->sha_ctx, 0); x->st = X_HASHING; x->t_state = mono_ms();
+    return 0;
+}
 static void hash_slice(Xf *x) {                                          /* hash up to 256 KB of the source file per tick */
     uint8_t buf[16384]; int budget = 16;
     while (budget-- > 0 && x->hash_off < x->size) {
@@ -325,8 +341,8 @@ static void xf_on_sig(Xf *x, const char *data, const char *ip) {
 }
 
 /* ---------- accepting ---------- */
-static int accept_core(Xf *x, const char *dir) {                          /* auto-accept into the session folder (never anywhere else) */
-    x->kind = 1; snprintf(x->dir, sizeof x->dir, "%s", dir); x->mode = 2; snprintf(x->dest, sizeof x->dest, "%s/%s", x->dir, x->name);
+static int accept_core(Xf *x, const char *dir, int kind) {                /* auto-accept a Play core or game into the folder we chose (never anywhere else) */
+    x->kind = kind; snprintf(x->dir, sizeof x->dir, "%s", dir); x->mode = 2; snprintf(x->dest, sizeof x->dest, "%s/%s", x->dir, x->name);
     char pd[320]; snprintf(pd, sizeof pd, "%s/incoming", g_dir); mkdir(pd, 0700); snprintf(x->part, sizeof x->part, "%s/%s.part", pd, x->xid);
     x->fd = open(x->part, O_RDWR | O_CREAT | O_TRUNC, 0600); if (x->fd < 0) { ws_json("{\"t\":\"file_decline\",\"xid\":\"%s\"}", x->xid); xf_release(x); return 0; }
     mbedtls_sha256_init(&x->sha_ctx); mbedtls_sha256_starts(&x->sha_ctx, 0); x->hash_off = 0;
@@ -400,7 +416,7 @@ static void direct_rx_packet(Xf *x, const uint8_t *buf, size_t len, const struct
             if (pt[0] == 1) {
                 char ex[40]; jesc_buf(ex, sizeof ex, x->xid);
                 xf_progress(x, x->size, "direct", 1);
-                xf_event("{\"t\":\"file_done\",\"xid\":\"%s\",\"cid\":%d,\"dir\":\"out\",\"mode\":\"direct\"}", ex, x->cid);
+                if (!x->kind) xf_event("{\"t\":\"file_done\",\"xid\":\"%s\",\"cid\":%d,\"dir\":\"out\",\"mode\":\"direct\"}", ex, x->cid);
                 logf_("transfer %s sent (direct)", x->xid); xf_release(x);
             } else xf_fail(x, "bad_checksum", 1);
         }
@@ -450,9 +466,10 @@ static void finish_receive(Xf *x, int direct) {
     if (!ok) { xf_fail(x, bad_type ? "not_a_rom" : !strcmp(hex, x->sha) ? "write_error" : "bad_checksum", direct ? 0 : 1); return; }
     char ex[40], ep[640]; jesc_buf(ex, sizeof ex, x->xid); jesc_buf(ep, sizeof ep, x->dest);
     xf_progress(x, x->size, direct ? "direct" : "server", 1);
-    xf_event("{\"t\":\"file_done\",\"xid\":\"%s\",\"dir\":\"in\",\"mode\":\"%s\",\"path\":\"%s\"}", ex, direct ? "direct" : "server", ep);
+    if (!x->kind) xf_event("{\"t\":\"file_done\",\"xid\":\"%s\",\"dir\":\"in\",\"mode\":\"%s\",\"path\":\"%s\"}", ex, direct ? "direct" : "server", ep);
     logf_("transfer %s received -> %s", x->xid, x->dest);
     if (x->kind == 1) { char dp[640]; snprintf(dp, sizeof dp, "%s", x->dest); chmod(dp, 0644); core_received(dp); }
+    if (x->kind == 2) { char dp[640]; snprintf(dp, sizeof dp, "%s", x->dest); rom_received(dp); }
     ws_json("{\"t\":\"file_done\",\"xid\":\"%s\"}", x->xid);        /* direct too: otherwise the server keeps the offer open for a week */
     if (!direct) { xf_release(x); return; }
     x->done_ok = 1; x->st = X_LINGER; x->t_state = mono_ms();
@@ -501,12 +518,14 @@ static void on_server(const char *t, char *pl) {
     if (!strcmp(t, "file_offer")) {                                     /* a friend wants to send us something */
         if (xf_by_xid(xid)) return;
         char from[40] = "", name[120] = "", sha[80] = ""; long long size = 0; jstr(pl, "from", from, sizeof from); jstr(pl, "name", name, sizeof name); jstr(pl, "sha256", sha, sizeof sha); jint(pl, "size", &size);
-        char cdir[400]; int is_core = core_offer_ok(from, name, sha, size, cdir, sizeof cdir);          /* the core we asked for with the Play invitation: taken without a screen */
+        char cdir[400]; int is_core = core_offer_ok(from, name, sha, size, cdir, sizeof cdir), is_rom = 0;          /* the core we asked for with the Play invitation: taken without a screen */
+        if (!is_core) is_rom = rom_offer_ok(from, name, size, cdir, sizeof cdir);          /* the game we asked for with the Play invitation */
         if (!is_core && (!name_ok(name) || !type_ok_name(name) || size <= 0 || strlen(sha) != 64)) { ws_json("{\"t\":\"file_decline\",\"xid\":\"%s\"}", xid); return; }
         Xf *x = xf_new(); if (!x) { ws_json("{\"t\":\"file_decline\",\"xid\":\"%s\"}", xid); return; }
         snprintf(x->xid, sizeof x->xid, "%s", xid); snprintf(x->peer, sizeof x->peer, "%s", from); snprintf(x->name, sizeof x->name, "%s", name); snprintf(x->sha, sizeof x->sha, "%s", sha);
         x->size = size; x->st = X_OFFERED_IN; x->t_state = mono_ms();
-        if (is_core) { if (!accept_core(x, cdir)) core_received(NULL); return; }
+        if (is_core) { if (!accept_core(x, cdir, 1)) core_received(NULL); return; }
+        if (is_rom) { if (!accept_core(x, cdir, 2)) rom_received(NULL); return; }
         apps_broadcast(pl);
         if (apps_n() == 0) { Cfg c; cfg_load(&c); char m[140], sz[24]; if (size >= 1048576) snprintf(sz, sizeof sz, "%.1f MB", size / 1048576.0); else snprintf(sz, sizeof sz, "%lld KB", (size + 1023) / 1024); snprintf(m, sizeof m, "%s (%s)", name, sz); notify_as(&c, "FILE OFFER", from, m); }
         return;
@@ -536,7 +555,7 @@ static void on_server(const char *t, char *pl) {
         if (x->rack >= x->nchunks) ws_json("{\"t\":\"file_end\",\"xid\":\"%s\"}", x->xid); else relay_send_chunks(x);
     } else if (!strcmp(t, "file_delivered") && x->out) {
         char ex[40]; jesc_buf(ex, sizeof ex, x->xid); xf_progress(x, x->size, "server", 1);
-        xf_event("{\"t\":\"file_done\",\"xid\":\"%s\",\"cid\":%d,\"dir\":\"out\",\"mode\":\"server\"}", ex, x->cid); xf_release(x);
+        if (!x->kind) xf_event("{\"t\":\"file_done\",\"xid\":\"%s\",\"cid\":%d,\"dir\":\"out\",\"mode\":\"server\"}", ex, x->cid); xf_release(x);
     } else if (!strcmp(t, "file_ready") && !x->out && (x->st == X_SETUP || x->st == X_DIRECT)) {
         long long bytes = 0, chunks = 0; jint(pl, "bytes", &bytes); jint(pl, "chunks", &chunks);
         if (!x->keys) { xf_fail(x, "no_key", 1); return; }

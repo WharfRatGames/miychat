@@ -139,6 +139,50 @@ class NotACore(CoreSharing):
         self.assertFalse(os.path.exists(self.b.dir + "/play/cores/%s/%s" % (inv["iid"], CORE)))
 
 
+class RomSharing(InviteBase):
+    """The friend has not got the game: pressing the button gets the host's copy, into Roms/<system>/ only."""
+    rom_bytes = bytes(range(256)) * 300
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.a.rom = self.a.write("Roms/SFC/Turtles in Time.sfc", self.rom_bytes)
+        os.remove(self.b.rom)
+
+    async def ask(self):
+        await self.host()
+        inv = await self.b.app.until("play_invite", 10)
+        await self.b.app.send({"t": "play_getrom", "iid": inv["iid"]})
+        return inv
+
+    async def test_missing_game_is_fetched_from_the_host_and_stored_in_its_system_folder(self):
+        inv = await self.ask()
+        got = await self.b.app.until("play_rom_ready", 20)
+        self.assertEqual(got["iid"], inv["iid"])
+        self.assertEqual(open(self.b.root + "/Roms/SFC/Turtles in Time.sfc", "rb").read(), self.rom_bytes)
+
+    async def test_nothing_is_sent_to_a_friend_who_was_not_invited(self):
+        await self.host()
+        inv = await self.b.app.until("play_invite", 10)
+        await self.b.app.send({"t": "play_getrom", "iid": "nope"})
+        with self.assertRaises(Exception):
+            await self.b.app.until("play_rom_ready", 3)
+        self.assertFalse(os.path.exists(self.b.root + "/Roms/SFC/Turtles in Time.sfc"))
+
+
+class RomTooBig(RomSharing):
+    rom_bytes = bytes(range(256)) * 300
+
+    async def test_missing_game_is_fetched_from_the_host_and_stored_in_its_system_folder(self): pass
+    async def test_nothing_is_sent_to_a_friend_who_was_not_invited(self): pass
+
+    async def test_a_game_over_the_limit_is_not_sent(self):
+        with open(self.a.rom, "r+b") as f: f.truncate(65 * 1024 * 1024)
+        await self.ask()
+        with self.assertRaises(Exception):
+            await self.b.app.until("play_rom_ready", 4)
+        self.assertFalse(os.path.exists(self.b.root + "/Roms/SFC/Turtles in Time.sfc"))
+
+
 class RelayInvite(InviteBase):
     connectable = False
 
