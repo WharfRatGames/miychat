@@ -17,7 +17,7 @@
 typedef enum { PL_IDLE = 0, PL_WAIT_DIRECT, PL_WAIT_RELAY, PL_READY, PL_JOINING } PlState;
 typedef struct {
     PlState st; int relay_forced, lan;
-    char nick[24], rom[420], core[100], to[40], game[128], system[40], iid[40];
+    char nick[24], rom[420], core[100], to[40], game[128], system[40], iid[40], peer[40];   /* peer: who we play with (the friend we invited / the host who invited us) */
     int seen_unconn;                                  /* polls that saw our entry as not connectable */
     long long t0, next_poll; pid_t fpid; char fout[320];
 } Play;
@@ -88,14 +88,47 @@ static void pl_shq(FILE *f, const char *s) {                               /* PO
 }
 static void pl_pipath(char *out, size_t n, const char *name) { cfg_path(out, n, name); }
 
+
+/* ---------- a line per Play session in play_stats.log: connection type, delay, and the round trip to the relay / host ---------- */
+static void pl_stat(const char *fmt, ...) {
+    char p[300]; cfg_path(p, sizeof p, "play_stats.log"); struct stat st; if (!stat(p, &st) && st.st_size > 65536) unlink(p);
+    FILE *f = fopen(p, "a"); if (!f) return;
+    time_t t = time(NULL) + g_clock_off; struct tm tm; gmtime_r(&t, &tm); fprintf(f, "%04d-%02d-%02d %02d:%02d:%02dZ ", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
+    va_list ap; va_start(ap, fmt); vfprintf(f, fmt, ap); va_end(ap); fputc('\n', f); fclose(f);
+}
+/* Measures the TCP connect time to host:port three times, in a detached child (never stalls msgd), and logs it. */
+static void pl_rtt_probe(const char *label, const char *host, long long port) {
+    if (getenv("MIYCHAT_PLAY_TEST") || !host[0]) return;
+    char h[100]; snprintf(h, sizeof h, "%s", host); char lb[16]; snprintf(lb, sizeof lb, "%s", label);
+    pid_t c = fork(); if (c < 0) return;
+    if (c > 0) { waitpid(c, NULL, 0); return; }
+    if (fork() > 0) _exit(0);
+    char ps[8]; snprintf(ps, sizeof ps, "%lld", port); struct addrinfo hint, *ai = NULL; memset(&hint, 0, sizeof hint); hint.ai_socktype = SOCK_STREAM; hint.ai_family = AF_INET;
+    if (getaddrinfo(h, ps, &hint, &ai) || !ai) { pl_stat("rtt %s: no address", lb); _exit(0); }
+    long best = -1, sum = 0; int n = 0;
+    for (int i = 0; i < 3; i++) {
+        int fd = socket(AF_INET, SOCK_STREAM, 0); if (fd < 0) break; fcntl(fd, F_SETFL, O_NONBLOCK);
+        long long t0 = mono_ms(); int r = connect(fd, ai->ai_addr, ai->ai_addrlen);
+        if (r < 0 && errno == EINPROGRESS) { fd_set w; FD_ZERO(&w); FD_SET(fd, &w); struct timeval tv = { 2, 0 }; if (select(fd + 1, NULL, &w, NULL, &tv) > 0) { int e = 0; socklen_t el = sizeof e; getsockopt(fd, SOL_SOCKET, SO_ERROR, &e, &el); r = e ? -1 : 0; } }
+        long ms = (long)(mono_ms() - t0); close(fd);
+        if (!r) { sum += ms; n++; if (best < 0 || ms < best) best = ms; }
+        usleep(200000);
+    }
+    if (n) pl_stat("rtt %s: min %ld ms, avg %ld ms (%d probes)", lb, best, sum / n, n); else pl_stat("rtt %s: no answer", lb);
+    freeaddrinfo(ai); _exit(0);
+}
+
 /* Writes run script + extra config for one RetroArch start. args = RetroArch netplay flags (already validated). */
 static int pl_write_run(const char *args, int relay_host) {
     char cfgp[300], runp[300]; pl_pipath(cfgp, sizeof cfgp, "play.cfg"); pl_pipath(runp, sizeof runp, "play_run.sh");
     mkdir(g_dir, 0700);
     FILE *c = fopen(cfgp, "w"); if (!c) return -1;
+    int relay_mode = relay_host || (args && strstr(args, "--mitm-session")), delay = g_pl.lan ? 2 : relay_mode ? 6 : 4;     /* the relay adds a leg: more delay hides it; a LAN needs hardly any */
+    if (g_plcfg.play_delay >= 1 && g_plcfg.play_delay <= 12) delay = g_plcfg.play_delay;
+    pl_stat("start mode=%s delay=%d", g_pl.lan ? "lan" : relay_mode ? "relay" : "direct", delay);
     fprintf(c, "netplay_use_mitm_server = \"%s\"\nnetplay_mitm_server = \"nyc\"\nnetplay_nat_traversal = \"%s\"\nnetplay_public_announce = \"%s\"\n"
-               "savestate_auto_save = \"false\"\nsavestate_auto_load = \"false\"\ncheevos_enable = \"false\"\nnetplay_delay_frames = \"4\"\nnetplay_check_frames = \"600\"\nnetplay_nickname = \"%s\"\n",
-            relay_host ? "true" : "false", g_pl.lan ? "false" : "true", g_pl.lan ? "false" : "true", g_pl.nick);
+               "savestate_auto_save = \"false\"\nsavestate_auto_load = \"false\"\ncheevos_enable = \"false\"\nnetplay_delay_frames = \"%d\"\nnetplay_check_frames = \"600\"\nnetplay_nickname = \"%s\"\n",
+            relay_host ? "true" : "false", g_pl.lan ? "false" : "true", g_pl.lan ? "false" : "true", delay, g_pl.nick);
     fclose(c);
     FILE *r = fopen(runp, "w"); if (!r) return -1;
     fprintf(r, "#!/bin/sh\ncd "); pl_shq(r, xroot()); fputs("/RetroArch || exit 1\n", r);
@@ -234,6 +267,12 @@ typedef struct { char iid[40]; char line[900]; time_t at; } PlInv;
 static PlInv g_inv[PL_MAXINV];
 static void pl_inv_drop(const char *iid) { for (int i = 0; i < PL_MAXINV; i++) if (g_inv[i].iid[0] && !strcmp(g_inv[i].iid, iid)) g_inv[i].iid[0] = 0; }
 static void pl_inv_expire(void) { time_t n = time(NULL); for (int i = 0; i < PL_MAXINV; i++) if (g_inv[i].iid[0] && n - g_inv[i].at > 900) g_inv[i].iid[0] = 0; }
+/* true while we are in a game with this friend: their "coming online" alert would only be noise */
+static int pl_in_session_with(const char *user) {
+    if (g_pl.st == PL_IDLE || !g_pl.peer[0] || strcasecmp(g_pl.peer, user)) return 0;
+    if (mono_ms() - g_pl.t0 > 3 * 3600 * 1000LL) return 0;
+    return getenv("MIYCHAT_PLAY_TEST") || retroarch_running(&g_plcfg);
+}
 /* the server forwarded an invitation: keep it for the app (shown when it opens) and tell the player with a banner */
 static void play_server_msg(const char *t, const char *line) {
     char iid[40] = ""; jstr(line, "iid", iid, sizeof iid);
@@ -296,7 +335,7 @@ static void play_host(const Cfg *cfg, const char *rom, const char *core, int rel
     memset(&g_pl, 0, sizeof g_pl);
     snprintf(g_pl.rom, sizeof g_pl.rom, "%s", rom); snprintf(g_pl.core, sizeof g_pl.core, "%s", core);
     snprintf(g_pl.nick, sizeof g_pl.nick, "mc%02x%02x%02x", r[0], r[1], r[2]); g_pl.relay_forced = relay;
-    snprintf(g_pl.to, sizeof g_pl.to, "%s", to); snprintf(g_pl.game, sizeof g_pl.game, "%s", game); snprintf(g_pl.system, sizeof g_pl.system, "%s", system);
+    snprintf(g_pl.to, sizeof g_pl.to, "%s", to); snprintf(g_pl.peer, sizeof g_pl.peer, "%s", to); snprintf(g_pl.game, sizeof g_pl.game, "%s", game); snprintf(g_pl.system, sizeof g_pl.system, "%s", system);
     g_pl.lan = lan;
     if (lan) {                                                              /* same Wi-Fi: no router test, no relay, no lobby: invite at once */
         struct in_addr ip, mask; if (!pl_lan_ip(&ip, &mask)) { pl_fail("no Wi-Fi address"); return; }
@@ -318,13 +357,14 @@ static void play_join_ex(const Cfg *cfg, const char *rom, const char *core, cons
     if (!corepath && !pl_core_ok(core)) { pl_fail("core not installed"); return; }
     if (!pl_addr_ok(addr) || !pl_port_ok(port) || (relay && !pl_sess_ok(session)) || (!relay && strcmp(mode, "direct") && strcmp(mode, "lan"))) { pl_fail("bad invitation"); return; }
     if (!strcmp(mode, "lan") && !pl_same_net(addr)) { pl_fail("not on the same network as the host"); return; }
-    memset(&g_pl, 0, sizeof g_pl); g_pl.lan = !strcmp(mode, "lan"); snprintf(g_corepath, sizeof g_corepath, "%s", corepath ? corepath : "");
+    char host_name[40] = ""; for (int i = 0; i < PL_MAXINV; i++) if (iid[0] && g_inv[i].iid[0] && !strcmp(g_inv[i].iid, iid)) jstr(g_inv[i].line, "from", host_name, sizeof host_name);
+    memset(&g_pl, 0, sizeof g_pl); snprintf(g_pl.peer, sizeof g_pl.peer, "%s", host_name); g_pl.lan = !strcmp(mode, "lan"); snprintf(g_corepath, sizeof g_corepath, "%s", corepath ? corepath : "");
     snprintf(g_pl.rom, sizeof g_pl.rom, "%s", rom); snprintf(g_pl.core, sizeof g_pl.core, "%s", core); snprintf(g_pl.nick, sizeof g_pl.nick, "mcj%05d", (int)(mono_ms() % 100000));
     char args[260];
     if (relay) snprintf(args, sizeof args, "-C %s --port=%lld --mitm-session=%s", addr, port, session);
     else snprintf(args, sizeof args, "-C %s --port=%lld", addr, port);
     if (pl_write_run(args, 0) || pl_start(cfg)) { pl_fail("cannot start the game"); return; }
-    g_pl.st = PL_JOINING; g_pl.t0 = mono_ms(); pl_send_status("joining");
+    g_pl.st = PL_JOINING; g_pl.t0 = mono_ms(); pl_send_status("joining"); pl_rtt_probe(relay ? "relay" : "host", addr, port);
     if (iid[0] && g_conn && g_authed) {                                       /* tell the host we are on our way */
         char ei[40], l[120]; jesc_buf(ei, sizeof ei, iid); snprintf(l, sizeof l, "{\"t\":\"play_reply\",\"iid\":\"%s\",\"answer\":\"accept\"}", ei); ws_send(g_conn, 1, l, strlen(l)); pl_inv_drop(iid);
     }
@@ -410,6 +450,7 @@ static void pl_ready(const PlEntry *e, int relay) {
     else { jesc_buf(ip, sizeof ip, e->ip);
         snprintf(l, sizeof l, "{\"t\":\"play_ready\",\"mode\":\"direct\",\"addr\":\"%s\",\"port\":%lld,\"nick\":\"%s\"}", ip, e->port ? e->port : 55435, ni); }
     apps_broadcast(l); g_pl.st = PL_READY; logf_("play: host ready (%s)", relay ? "relay" : "direct"); pl_send_invite(e, relay);
+    if (relay) pl_rtt_probe("relay", e->mitm_ip, e->mitm_port ? e->mitm_port : 55435);
     if (g_pl.to[0]) { char m[100]; snprintf(m, sizeof m, "Invitation sent to %s", g_pl.to); popup_retroarch(&g_plcfg, m); }
 }
 

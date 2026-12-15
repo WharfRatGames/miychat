@@ -66,7 +66,7 @@ typedef struct {
     int port, tls, popups, vibe, dnd, quiet_start, quiet_end;   /* minutes since midnight, -1 = off */
     int vibe_gpio, vibe_active_low, ra_port, force_ra, reply, reply_window, p2p, p2p_timeout, resume_slot;
     char app_cmd[200], app_cmd_file[100], quick_flag[100], ra_cfg[160];
-    int icon, icon_x, icon_y, online_alerts, alert_gap, sound, idle_secs;                           /* the unread-message icon on the OnionOS menu */
+    int icon, icon_x, icon_y, online_alerts, alert_gap, sound, idle_secs, play_delay;                           /* the unread-message icon on the OnionOS menu */
     char ra_host[64], activity[16];     /* what friends may see: everything / game / online / invisible */
 } Cfg;
 
@@ -100,6 +100,7 @@ static void cfg_load(Cfg *c) {
         else if (!strcmp(k, "sound")) c->sound = atoi(v);
         else if (!strcmp(k, "idle_secs")) c->idle_secs = atoi(v);
         else if (!strcmp(k, "online_alerts")) c->online_alerts = atoi(v);
+        else if (!strcmp(k, "play_delay")) c->play_delay = atoi(v);      /* Play: frames of input delay; 0 = automatic by connection type */
         else if (!strcmp(k, "alert_gap")) c->alert_gap = atoi(v);
         else if (!strcmp(k, "icon_x")) c->icon_x = atoi(v);
         else if (!strcmp(k, "icon_y")) c->icon_y = atoi(v);
@@ -1285,6 +1286,7 @@ static int jtrue(const char *obj, const char *key) { const char *p = jfind(obj, 
 static void alert_online(const char *user, const char *display, const char *game) {
     Cfg c; cfg_load(&c);
     if (!c.online_alerts || !c.popups || apps_n() > 0 || c.dnd || in_quiet_hours(&c)) return;
+    if (pl_in_session_with(user)) return;                          /* we are playing with them right now */
     banner_reap(); if (g_banner > 0) return;                       /* never push a message card away */
     char w[48], t[160], m[140]; ra_text(w, sizeof w, display[0] ? display : user, ""); w[strcspn(w, ":")] = 0;
     if (game[0]) { char gt[100]; ra_text(gt, sizeof gt, "", game); snprintf(m, sizeof m, "is playing %s", gt[0] == ':' ? gt + (gt[1] == ' ' ? 2 : 1) : gt); } else snprintf(m, sizeof m, "is online");

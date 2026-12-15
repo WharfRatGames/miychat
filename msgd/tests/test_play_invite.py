@@ -19,7 +19,7 @@ class InviteBase(XBase):
         if getattr(self, "ra_versions", None):
             self.dev_a = ("", dict(env, MIYCHAT_RA_VERSION=self.ra_versions[0])); self.dev_b = ("", dict(env, MIYCHAT_RA_VERSION=self.ra_versions[1]))
         else:
-            self.dev_a = ("", env); self.dev_b = ("", env)
+            self.dev_a = (getattr(self, "cfg_a", ""), dict(env, **getattr(self, "env_a", {}))); self.dev_b = ("", env)
         await super().asyncSetUp()
         self.lobby.dir = self.a.dir
         for d in (self.a, self.b):
@@ -210,6 +210,64 @@ class RelayInvite(InviteBase):
             if self.args(self.b): break
             await asyncio.sleep(0.05)
         self.assertIn("-C relay.example --port=55435 --mitm-session=k3dqZ+i/Wzw0rbox", self.args(self.b)[0])
+
+
+class Alerts(InviteBase):
+    """The host gets no "bob is online" alert for the friend they are playing with; with no game running, they do."""
+    cfg_a = "online_alerts=1\npopups=1\nalert_gap=0\n"
+
+    async def asyncSetUp(self):
+        self.blog = os.path.join(os.environ.get("TMPDIR", "/tmp"), "alerts-%d.log" % os.getpid())
+        if os.path.exists(self.blog): os.remove(self.blog)
+        self.env_a = {"MIYCHAT_BANNER_LOG": self.blog}
+        await super().asyncSetUp()
+
+    async def asyncTearDown(self):
+        await super().asyncTearDown()
+        if os.path.exists(self.blog): os.remove(self.blog)
+
+    async def bob_wakes(self):
+        await self.b.app.send({"t": "presence_set", "level": "everything", "playing": "", "system": "", "idle": True}); await asyncio.sleep(1.5)
+        await self.b.app.send({"t": "presence_set", "level": "everything", "playing": "", "system": "", "idle": False}); await asyncio.sleep(3.5)
+
+    def banners(self): return open(self.blog).read() if os.path.exists(self.blog) else ""
+
+    async def test_no_alert_for_the_friend_we_are_playing_with(self):
+        await self.host(); self.a.app.close()
+        await self.bob_wakes()
+        self.assertNotIn("bob|", self.banners())
+
+    async def test_alert_still_comes_when_no_game_is_running(self):
+        self.a.app.close()
+        await self.bob_wakes()
+        self.assertIn("bob|is online", self.banners())
+
+
+class Delay(InviteBase):
+    """Frame delay by connection type, an override, and the one-line session log."""
+    def cfg(self, d): return open(d.dir + "/play.cfg").read()
+
+    async def test_direct_game_uses_4_frames_and_logs_the_start(self):
+        await self.host()
+        self.assertIn('netplay_delay_frames = "4"', self.cfg(self.a))
+        self.assertIn("start mode=direct delay=4", open(self.a.dir + "/play_stats.log").read())
+
+
+class DelayRelay(InviteBase):
+    connectable = False
+
+    async def test_relay_game_uses_6_frames(self):
+        await self.host()
+        self.assertIn('netplay_delay_frames = "6"', open(self.a.dir + "/play.cfg").read())
+        self.assertIn("start mode=relay delay=6", open(self.a.dir + "/play_stats.log").read())
+
+
+class DelayOverride(InviteBase):
+    cfg_a = "play_delay=9\n"
+
+    async def test_config_overrides_the_delay(self):
+        await self.host()
+        self.assertIn('netplay_delay_frames = "9"', open(self.a.dir + "/play.cfg").read())
 
 
 if __name__ == "__main__":
