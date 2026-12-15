@@ -60,9 +60,9 @@ class OtaCase(unittest.TestCase):
         sig = (key or self.key).sign(man).hex() if sign else "00" * 64
         self.write(self.web + "/manifest.sig", sig + "\n")
 
-    def run_app(self, script):
+    def run_app(self, script, **env):
         p = os.path.join(self.tmp.name, "s.txt"); self.write(p, script)
-        r = subprocess.run([APP, "--script", p, "--out", self.out], env=self.env, capture_output=True, text=True, timeout=90)
+        r = subprocess.run([APP, "--script", p, "--out", self.out], env=dict(self.env, **env), capture_output=True, text=True, timeout=90)
         return r
 
     def read(self, rel):
@@ -80,6 +80,23 @@ class TestOta(OtaCase):
         self.assertFalse(os.path.exists(self.sd + "/.miychat/update"), "staging dir cleaned up")
         self.assertTrue(os.path.exists(self.sd + "/.miychat/restart_msgd"), "msgd was replaced: flag for launch.sh")
         self.assertFalse([f for f in os.listdir(self.sd + "/App/Miychat") if f.endswith(".new")])
+
+    def test_an_install_cut_short_is_rolled_back_at_the_next_start(self):
+        self.release()
+        r = self.run_app("ota check\nota wait available\nota install\nota wait ready\n", MC_OTA_DIE_AFTER="1")      # power cut after the first file
+        self.assertEqual(r.returncode, 7, r.stderr)
+        self.assertTrue(os.path.exists(self.sd + "/.miychat/ota-undo/journal"))
+        changed = [f for f in ("App/Miychat/miychat", ".miychat/msgd") if self.read(f).startswith("new")]
+        self.assertEqual(len(changed), 1, "exactly one file was replaced before the cut")
+        r = self.run_app("wait 300\n")                                      # the next start undoes it
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((self.read("App/Miychat/miychat"), self.read(".miychat/msgd"), self.read("App/Miychat/version.txt")), ("old-binary", "old-msgd", OLD))
+        self.assertFalse(os.path.exists(self.sd + "/.miychat/ota-undo"))
+        self.assertFalse([f for f in os.listdir(self.sd + "/App/Miychat") if f.endswith(".new")])
+        self.release()
+        r = self.run_app("ota check\nota wait available\nota install\nota wait ready\n")          # and the update still installs afterwards
+        self.assertEqual((r.returncode, self.read("App/Miychat/version.txt")), (0, NEW))
+        self.assertFalse(os.path.exists(self.sd + "/.miychat/ota-undo"))
 
     def test_up_to_date_when_version_is_not_newer(self):
         self.release(version=OLD, files={"App/Miychat/version.txt": OLD})

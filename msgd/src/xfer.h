@@ -679,6 +679,11 @@ static void xfer_tick(void) {
     }
 }
 static int xfer_busy(void) { for (int i = 0; i < MAX_XF; i++) if (g_xf[i].st >= X_HASHING && g_xf[i].st != X_OFFERED_IN) return 1; return 0; }
+static void xfer_sweep_incoming(void) {                                    /* at start (we are the only msgd): a half-received file from a crash or power cut is useless and can be tens of MB */
+    char pd[320]; snprintf(pd, sizeof pd, "%s/incoming", g_dir); DIR *d = opendir(pd); if (!d) return; struct dirent *e;
+    while ((e = readdir(d))) { size_t n = strlen(e->d_name); if (n > 5 && !strcmp(e->d_name + n - 5, ".part")) { char p[400]; snprintf(p, sizeof p, "%s/%s", pd, e->d_name); unlink(p); } }
+    closedir(d);
+}
 static void xfer_shutdown(void) {
     for (int i = 0; i < MAX_XF; i++) if (g_xf[i].st && g_xf[i].st != X_OFFERED_IN) { if (g_xf[i].xid[0] && g_conn && g_authed) ws_json("{\"t\":\"file_cancel\",\"xid\":\"%s\"}", g_xf[i].xid); if (!g_xf[i].out && g_xf[i].part[0]) unlink(g_xf[i].part); xf_release(&g_xf[i]); }
 }

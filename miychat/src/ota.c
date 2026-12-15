@@ -99,11 +99,43 @@ static int curl_done(int *ok) {                      /* 1 when the child has exi
 }
 static void url_for(char *out, int cap, const char *rel) { snprintf(out, cap, "%s/%s", base_url(), rel); }
 
+/* ---- transactional install: every file that is replaced is first copied to .miychat/ota-undo and logged (fsync'd) in a journal.
+ * A failed install rolls back at once; a power cut leaves the journal behind and the next start rolls back. Done = the undo dir is removed. ---- */
+static char g_undo[300], g_jour[320]; static int g_jn;
+static int copy_file(const char *from, const char *to) {
+    FILE *a = fopen(from, "rb"), *b = fopen(to, "wb"); char buf[4096]; size_t n; int ok = a && b;
+    while (ok && (n = fread(buf, 1, sizeof buf, a)) > 0) if (fwrite(buf, 1, n, b) != n) ok = 0;
+    if (a) fclose(a); if (b) { fflush(b); fsync(fileno(b)); if (fclose(b)) ok = 0; }
+    return ok;
+}
+static void undo_paths(void) { snprintf(g_undo, sizeof g_undo, "%s/.miychat/ota-undo", root()); snprintf(g_jour, sizeof g_jour, "%s/journal", g_undo); }
+static int journal_add(const char *path, const char *abs_path, int existed) {            /* R = replaced (a copy is in the undo dir), N = new file; written before the file is touched */
+    char bk[340]; if (existed) { snprintf(bk, sizeof bk, "%s/b%d", g_undo, g_jn); if (!copy_file(abs_path, bk)) return -1; }
+    FILE *f = fopen(g_jour, "a"); if (!f) return -1;
+    fprintf(f, "%c\t%s\n", existed ? 'R' : 'N', path); fflush(f); fsync(fileno(f)); if (fclose(f)) return -1;
+    g_jn++; return 0;
+}
+static int rollback(void) {                                         /* undo what the journal lists, newest first; 1 if msgd's binary was among them */
+    undo_paths(); FILE *f = fopen(g_jour, "r"); if (!f) { rmtree_flat(g_undo); return 0; }
+    char (*ln)[260] = malloc(sizeof(char[260]) * 256); int n = 0, msgd = 0; if (!ln) { fclose(f); return 0; }
+    while (n < 256 && fgets(ln[n], 260, f)) { ln[n][strcspn(ln[n], "\r\n")] = 0; n++; } fclose(f);
+    for (int i = n - 1; i >= 0; i--) {
+        if (ln[i][1] != '\t' || !path_ok(ln[i] + 2)) continue;
+        char dst[500], bk[340]; snprintf(dst, sizeof dst, "%s/%s", root(), ln[i] + 2); snprintf(bk, sizeof bk, "%s/b%d", g_undo, i);
+        if (ln[i][0] == 'R') { char tmp[520]; snprintf(tmp, sizeof tmp, "%s.new", dst); if (copy_file(bk, tmp)) rename(tmp, dst); else unlink(tmp); }
+        else unlink(dst);
+        if (!strcmp(ln[i] + 2, ".miychat/msgd")) msgd = 1;
+    }
+    free(ln); rmtree_flat(g_undo); return msgd;
+}
+
 void ota_init(void) {
     memset(&O, 0, sizeof O); O.state = OTA_IDLE;
     char p[400]; snprintf(p, sizeof p, "%s/App/Miychat/version.txt", root()); char *v = slurp(p, NULL);
     if (v) { v[strcspn(v, "\r\n")] = 0; snprintf(O.cur, sizeof O.cur, "%s", v); free(v); } else snprintf(O.cur, sizeof O.cur, "unknown");
     snprintf(g_stage, sizeof g_stage, "%s/.miychat/update", root());
+    { undo_paths(); struct stat us; if (!stat(g_jour, &us) && rollback()) {                  /* an install was cut short (power loss, crash): put the old files back */
+        char fl[400]; snprintf(fl, sizeof fl, "%s/.miychat/restart_msgd", root()); FILE *f = fopen(fl, "w"); if (f) fclose(f); } }
     snprintf(g_manifest, sizeof g_manifest, "%s/manifest.json", g_stage); snprintf(g_sigf, sizeof g_sigf, "%s/manifest.sig", g_stage);
 }
 
@@ -154,7 +186,11 @@ static void next_download(void) {                    /* start the next needed fi
         return;
     }
     /* all downloaded and verified: move into place; version.txt goes last so a half install is retried */
-    int msgd = 0;
+    int msgd = 0; undo_paths(); rmtree_flat(g_undo); mkdirs(g_jour); g_jn = 0;
+    int budget = -1;
+#ifdef OTA_ALLOW_PUBKEY_ENV
+    { const char *e = getenv("MC_OTA_DIE_AFTER"); if (e) budget = atoi(e); }                   /* tests: simulate a power cut after N files */
+#endif
     for (int pass = 0; pass < 2; pass++) for (int i = 0; i < g_nf; i++) {
         int is_ver = !strcmp(g_f[i].path, "App/Miychat/version.txt"); if (!g_f[i].need || is_ver != pass) continue;
         char src[500], dst[500], tmp[520]; snprintf(src, sizeof src, "%s/f%d.part", g_stage, i); snprintf(dst, sizeof dst, "%s/%s", root(), g_f[i].path);
@@ -162,13 +198,18 @@ static void next_download(void) {                    /* start the next needed fi
         if (rename(src, tmp)) {                      /* fall back to copy if rename fails */
             FILE *a = fopen(src, "rb"), *b = fopen(tmp, "wb"); char buf[4096]; size_t n; int ok = a && b;
             while (ok && (n = fread(buf, 1, sizeof buf, a)) > 0) if (fwrite(buf, 1, n, b) != n) ok = 0;
-            if (a) fclose(a); if (b && fclose(b)) ok = 0; if (!ok) { unlink(tmp); fail("Couldn't write to the card"); return; }
+            if (a) fclose(a); if (b && fclose(b)) ok = 0; if (!ok) { unlink(tmp); rollback(); fail("Couldn't write to the card - nothing was changed"); return; }
         }
         { const char *pp = g_f[i].path; size_t L = strlen(pp);
           if (!strcmp(pp, "App/Miychat/miychat") || !strcmp(pp, ".miychat/msgd") || (L > 3 && !strcmp(pp + L - 3, ".sh"))) chmod(tmp, 0755); }
-        if (rename(tmp, dst)) { unlink(tmp); fail("Couldn't write to the card"); return; }
+        { struct stat es; int existed = !stat(dst, &es);
+          if (journal_add(g_f[i].path, dst, existed)) { unlink(tmp); rollback(); fail("Couldn't write to the card - nothing was changed"); return; } }
+        if (budget == 0) _exit(7);
+        if (rename(tmp, dst)) { unlink(tmp); rollback(); fail("Couldn't write to the card - nothing was changed"); return; }
+        if (budget > 0) budget--;
         if (!strcmp(g_f[i].path, ".miychat/msgd")) msgd = 1;
     }
+    rmtree_flat(g_undo);                              /* all files are in place: the install is final */
     if (msgd) {                                      /* launch.sh restarts the helper on the next (re)launch */
         char fl[400]; snprintf(fl, sizeof fl, "%s/.miychat/restart_msgd", root()); FILE *f = fopen(fl, "w"); if (f) fclose(f); O.restart_msgd = 1;
         ipc_send("{\"t\":\"quit\"}");                 /* stop the old helper now; the boot supervisor (or launch.sh) starts the new one */

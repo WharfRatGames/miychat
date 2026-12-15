@@ -899,7 +899,9 @@ static void set_state(const char *s) {
 static int ipc_open(void) {
     const char *e = getenv("MIYCHAT_SOCK"); if (e) snprintf(g_sock, sizeof g_sock, "%s", e);
     for (int i = 0; i < MAX_APPS; i++) g_apps[i].fd = -1;
-    struct sockaddr_un a; memset(&a, 0, sizeof a); a.sun_family = AF_UNIX; snprintf(a.sun_path, sizeof a.sun_path, "%s", g_sock);
+    struct sockaddr_un a; memset(&a, 0, sizeof a); a.sun_family = AF_UNIX;
+    if (strlen(g_sock) >= sizeof a.sun_path) { logf_("socket path too long (max %d): %s", (int)sizeof a.sun_path - 1, g_sock); return -2; }     /* never cut it short: that would bind somewhere else */
+    snprintf(a.sun_path, sizeof a.sun_path, "%s", g_sock);
     int s = socket(AF_UNIX, SOCK_STREAM, 0);
     if (s >= 0) { int r = connect(s, (struct sockaddr *)&a, sizeof a); close(s); if (r == 0) return -1; }   /* another msgd is alive */
     unlink(g_sock);
@@ -1443,7 +1445,7 @@ int main(int argc, char **argv) {
     int io = ipc_open();
     if (io == -1) { fprintf(stderr, "msgd is already running\n"); return 0; }
     if (io < 0) return 1;
-    sweep_stale_helpers(); pl_core_cleanup();                          /* a borrowed core never outlives its session, not even a crash */
+    sweep_stale_helpers(); pl_core_cleanup(); xfer_sweep_incoming();                          /* a borrowed core never outlives its session, not even a crash */
     long long last_id = inbox_last_id(); int backoff = 2; long long started = mono_ms();
     logf_("msgd started (dir %s)", g_dir);
     while (!g_stop) {

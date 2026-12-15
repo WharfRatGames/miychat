@@ -318,3 +318,41 @@ class TestSendChecks(XBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestLifecycle(XBase):
+    dev_a = ("", {"MIYCHAT_XFER_DROP": "25"})
+    dev_b = ("", {"MIYCHAT_XFER_DROP": "25"})
+
+    async def test_closing_the_app_mid_transfer_does_not_stop_it(self):
+        data = os.urandom(4 * 1024 * 1024)
+        src = self.a.write("Roms/GBA/Keep.gba", data)
+        off = await self.offer(src)
+        await self.accept(off["xid"], self.b.root + "/Roms")
+        await self.b.app.until("file_progress", 20)
+        self.b.app.close()                                            # the player leaves the app: only msgd is left
+        dest = self.b.root + "/Roms/Keep.gba"
+        for _ in range(600):
+            if os.path.exists(dest): break
+            await asyncio.sleep(0.1)
+        self.assertEqual(self.b.read(dest), data)
+        self.assertEqual(os.listdir(self.b.dir + "/incoming"), [], "no .part files left behind")
+
+    async def test_restarting_msgd_mid_transfer_leaves_nothing_half_written_and_the_next_transfer_works(self):
+        src = self.a.write("Roms/Long.bin", os.urandom(30 * 1024 * 1024))
+        off = await self.offer(src)
+        await self.accept(off["xid"], self.b.root + "/Roms")
+        await self.b.app.until("file_progress", 20)
+        self.b.app.close(); self.b.proc.kill(); await self.b.proc.wait()          # the helper dies hard (crash, power cut)
+        self.b.proc = await asyncio.create_subprocess_exec(MSGD, env=self.b.env, stderr=asyncio.subprocess.PIPE)
+        self.b.app = await FakeApp.connect(self.b.sock)
+        await self.b.app.until_state("connected")
+        await asyncio.sleep(1.0)
+        self.assertFalse(os.path.exists(self.b.root + "/Roms/Long.bin"), "a half-received file must never appear as the real one")
+        self.assertEqual(os.listdir(self.b.dir + "/incoming"), [], "the leftover partial file is cleaned up at start")
+        data = os.urandom(5000)
+        src2 = self.a.write("Saves/After.srm", data)
+        off2 = await self.offer(src2, cid=9)
+        await self.accept(off2["xid"])
+        done = await self.b.app.until("file_done", 30)
+        self.assertEqual(self.b.read(done["path"]), data)

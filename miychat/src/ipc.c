@@ -20,7 +20,9 @@ int ipc_connected(void) { return g_fd >= 0; }
 static void try_connect(void) {
     time_t now = time(NULL); if (now == g_retry) return; g_retry = now;                 /* at most once a second */
     int s = socket(AF_UNIX, SOCK_STREAM, 0); if (s < 0) return;
-    struct sockaddr_un a; memset(&a, 0, sizeof a); a.sun_family = AF_UNIX; snprintf(a.sun_path, sizeof a.sun_path, "%s", g_path);
+    struct sockaddr_un a; memset(&a, 0, sizeof a); a.sun_family = AF_UNIX;
+    if (strlen(g_path) >= sizeof a.sun_path) { close(s); return; }                    /* too long for a socket address: never connect to a cut-off path */
+    snprintf(a.sun_path, sizeof a.sun_path, "%s", g_path);
     if (connect(s, (struct sockaddr *)&a, sizeof a) < 0) { close(s); return; }
     fcntl(s, F_SETFL, O_NONBLOCK); g_fd = s; g_len = 0;
 }
