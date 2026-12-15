@@ -4,9 +4,13 @@ cd "$(dirname "$0")"
 D=/mnt/SDCARD/.miychat
 export HOME="$PWD"
 export MC_ASSETS="$PWD"
-# the device clock is UTC: show times in your time zone (POSIX TZ string; change "tz=" in .miychat/config)
+# the device clock is UTC: times show in this device's own time zone. The server works it out and the helper keeps it in
+# .miychat/tz; until the first answer, OnionOS's own setting is used. "tz=" in .miychat/config (POSIX TZ string) forces one.
 TZV=$(sed -n 's/^tz=//p' $D/config 2>/dev/null | head -n1)
-export TZ="${TZV:-EST5EDT,M3.2.0,M11.1.0}"
+[ -n "$TZV" ] && export MC_TZ_FIXED=1
+[ -z "$TZV" ] && TZV=$(head -n1 $D/tz 2>/dev/null)
+[ -z "$TZV" ] && TZV=$(head -n1 /mnt/SDCARD/.tmp_update/config/.tz 2>/dev/null)
+[ -n "$TZV" ] && export TZ="$TZV"
 export MC_ROTATE=180                    # this SDL presents the screen upside down
 export MC_START_MSGD="sh /mnt/SDCARD/.tmp_update/startup/msgd.sh >/dev/null 2>&1 &"
 export LD_LIBRARY_PATH="$PWD/lib:/mnt/SDCARD/miyoo/lib:/config/lib:/customer/lib:$LD_LIBRARY_PATH"

@@ -145,6 +145,10 @@ long long net_now(void) { return (long long)time(NULL) + M.clock_off; }
 int model_apply(const J *ev) {
     const char *t = j_str(ev, "t", "");
     if ((!strcmp(t, "hello") || !strcmp(t, "friends")) && j_int(ev, "now", 0) > 1700000000) M.clock_off = j_int(ev, "now", 0) - (long long)time(NULL);
+    if ((!strcmp(t, "hello") || !strcmp(t, "friends")) && !getenv("MC_TZ_FIXED")) {     /* the server says which timezone this device is in (from its address) */
+        const char *z = j_str(ev, "tz", "");
+        if (z[0] && strlen(z) < 64 && strcmp(z, getenv("TZ") ? getenv("TZ") : "")) { setenv("TZ", z, 1); tzset(); M.seq++; }
+    }
     if (!strcmp(t, "status")) {
         snprintf(M.state, sizeof M.state, "%s", j_str(ev, "state", "offline")); snprintf(M.user, sizeof M.user, "%s", j_str(ev, "user", ""));
         M.msgd_up = 1; if (strcmp(M.state, "not_logged_in")) M.busy = 0;

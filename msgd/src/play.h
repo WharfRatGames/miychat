@@ -199,6 +199,27 @@ static void pl_find_entry(const char *json, const char *nick, PlEntry *e) {
 }
 
 
+/* ---------- RetroArch version (shown as a note on the invitation when host and friend differ) ---------- */
+static const char *pl_ra_version(void) {                                   /* e.g. "1.22.2"; "" if unknown; asked once, then kept */
+    static char v[24]; static int done;
+    if (done) return v; done = 1; v[0] = 0;
+    const char *t = getenv("MIYCHAT_RA_VERSION");
+    if (t) { snprintf(v, sizeof v, "%.15s", t); return v; }
+    if (getenv("MIYCHAT_PLAY_TEST")) return v;                              /* tests: the fake RetroArch must not be run just to ask its version */
+    char cmd[400]; snprintf(cmd, sizeof cmd, "cd '%s/RetroArch' 2>/dev/null && HOME='%s/RetroArch' ./retroarch --version 2>&1 </dev/null", xroot(), xroot());
+    FILE *f = popen(cmd, "r"); if (!f) return v;
+    char ln[300]; int n = 0;
+    while (!v[0] && n++ < 10 && fgets(ln, sizeof ln, f)) {
+        for (char *q = ln; *q && !v[0]; q++) {                             /* the first "v1.22.2" (or "1.22.2") after a space */
+            if ((q == ln || q[-1] == ' ') && (q[0] == 'v' ? isdigit((unsigned char)q[1]) : isdigit((unsigned char)q[0]))) {
+                char *b = q[0] == 'v' ? q + 1 : q, *e = b; while (isdigit((unsigned char)*e) || *e == '.') e++;
+                if (e > b && memchr(b, '.', (size_t)(e - b))) { size_t k = (size_t)(e - b); if (k > sizeof v - 1) k = sizeof v - 1; memcpy(v, b, k); v[k] = 0; }
+            }
+        }
+    }
+    pclose(f); return v;
+}
+
 /* ---------- invitations ---------- */
 static int pl_sha_file(const char *path, char *hex) {                      /* SHA-256 of a file as 64 hex characters; 0 if unreadable */
     FILE *f = fopen(path, "rb"); if (!f) return 0;
@@ -246,10 +267,10 @@ static void pl_send_invite(const PlEntry *e, int relay) {                  /* re
     if (!g_pl.to[0]) return;
     if (!g_conn || !g_authed) { pl_fail("not connected to the server"); return; }
     char sha[65] = "", cp[320]; snprintf(cp, sizeof cp, "%s/RetroArch/.retroarch/cores/%s", xroot(), g_pl.core); pl_sha_file(cp, sha);
-    char eg[200], es[60], ec[140], en[40], ea[100], et[60]; jesc_buf(eg, sizeof eg, g_pl.game); jesc_buf(es, sizeof es, g_pl.system); jesc_buf(ec, sizeof ec, g_pl.core);
+    char eg[200], es[60], ec[140], en[40], ea[100], et[60], er[28]; jesc_buf(er, sizeof er, pl_ra_version()); jesc_buf(eg, sizeof eg, g_pl.game); jesc_buf(es, sizeof es, g_pl.system); jesc_buf(ec, sizeof ec, g_pl.core);
     jesc_buf(en, sizeof en, g_pl.nick); jesc_buf(ea, sizeof ea, relay ? e->mitm_ip : e->ip); jesc_buf(et, sizeof et, g_pl.to);
-    char l[900]; snprintf(l, sizeof l, "{\"t\":\"play_invite\",\"to\":\"%s\",\"game\":\"%s\",\"system\":\"%s\",\"core\":\"%s\",\"core_sha\":\"%s\",\"mode\":\"%s\",\"addr\":\"%s\",\"port\":%lld,\"session\":\"%s\",\"nick\":\"%s\"}",
-        et, eg, es, ec, sha, kind == 2 ? "lan" : relay ? "relay" : "direct", ea, relay ? (e->mitm_port ? e->mitm_port : 55435) : (e->port ? e->port : 55435), relay ? e->session : "", en);
+    char l[960]; snprintf(l, sizeof l, "{\"t\":\"play_invite\",\"to\":\"%s\",\"game\":\"%s\",\"system\":\"%s\",\"core\":\"%s\",\"core_sha\":\"%s\",\"mode\":\"%s\",\"addr\":\"%s\",\"port\":%lld,\"session\":\"%s\",\"nick\":\"%s\",\"ra\":\"%s\"}",
+        et, eg, es, ec, sha, kind == 2 ? "lan" : relay ? "relay" : "direct", ea, relay ? (e->mitm_port ? e->mitm_port : 55435) : (e->port ? e->port : 55435), relay ? e->session : "", en, er);
     ws_send(g_conn, 1, l, strlen(l));
 }
 
@@ -433,7 +454,7 @@ static void play_app(App *a, const char *line) {
         char want[70] = "", have[65] = "", state[10] = "ok"; jstr(line, "core_sha", want, sizeof want);
         if (!pl_core_ok(core)) strcpy(state, "missing");
         else if (want[0]) { char cp[320]; snprintf(cp, sizeof cp, "%s/RetroArch/.retroarch/cores/%s", xroot(), core); if (!pl_sha_file(cp, have) || strcmp(have, want)) strcpy(state, "differs"); }
-        char l[200], ei[40]; jesc_buf(ei, sizeof ei, iid); snprintf(l, sizeof l, "{\"t\":\"play_checked\",\"iid\":\"%s\",\"core\":\"%s\"}", ei, state); app_send(a, l);
+        char l[240], ei[40]; jesc_buf(ei, sizeof ei, iid); snprintf(l, sizeof l, "{\"t\":\"play_checked\",\"iid\":\"%s\",\"core\":\"%s\",\"ra\":\"%s\"}", ei, state, pl_ra_version()); app_send(a, l);
     }
     else if (!strcmp(t, "play_stop")) play_stop();
     else if (!strcmp(t, "play_decline")) {                                   /* the player said no: the server tells the host */

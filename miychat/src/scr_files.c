@@ -689,7 +689,7 @@ const Screen scr_corepick = { "corepick", cp_enter, cp_draw, cp_key, NULL };
 void play_browse(const char *peer) { char r[PATH_MAX]; roms_dir(r, sizeof r); browse_start(BR_PLAY, r, r, peer); }
 
 /* invitations that arrived (from the server through msgd) */
-typedef struct { char iid[40], from[20], game[128], system[40], core[100], core_sha[70], mode[10], addr[96], session[48], nick[32], coreok[10]; long long port; int later; } Inv;
+typedef struct { char iid[40], from[20], game[128], system[40], core[100], core_sha[70], mode[10], addr[96], session[48], nick[32], coreok[10], ra[20], ra_me[20]; long long port; int later; } Inv;
 #define MAXINV 4
 static Inv g_inv[MAXINV]; static int g_ninv; static int g_isel = 0; static char g_iiid[40];
 static Inv *inv_find(const char *iid) { for (int i = 0; i < g_ninv; i++) if (!strcmp(g_inv[i].iid, iid)) return &g_inv[i]; return NULL; }
@@ -724,10 +724,10 @@ void play_event(const J *ev) {
         snprintf(v->iid, sizeof v->iid, "%s", iid); snprintf(v->from, sizeof v->from, "%s", j_str(ev, "from", "")); snprintf(v->game, sizeof v->game, "%s", j_str(ev, "game", ""));
         snprintf(v->system, sizeof v->system, "%s", j_str(ev, "system", "")); snprintf(v->core, sizeof v->core, "%s", j_str(ev, "core", "")); snprintf(v->core_sha, sizeof v->core_sha, "%s", j_str(ev, "core_sha", ""));
         snprintf(v->mode, sizeof v->mode, "%s", j_str(ev, "mode", "")); snprintf(v->addr, sizeof v->addr, "%s", j_str(ev, "addr", "")); snprintf(v->session, sizeof v->session, "%s", j_str(ev, "session", ""));
-        snprintf(v->nick, sizeof v->nick, "%s", j_str(ev, "nick", "")); v->port = j_int(ev, "port", 0); snprintf(v->coreok, sizeof v->coreok, "?");
+        snprintf(v->nick, sizeof v->nick, "%s", j_str(ev, "nick", "")); v->port = j_int(ev, "port", 0); snprintf(v->coreok, sizeof v->coreok, "?"); snprintf(v->ra, sizeof v->ra, "%s", j_str(ev, "ra", ""));
         inv_check(v);
     } else if (!strcmp(t, "play_cancelled")) inv_drop(j_str(ev, "iid", ""));
-    else if (!strcmp(t, "play_checked")) { Inv *v = inv_find(j_str(ev, "iid", "")); if (v) snprintf(v->coreok, sizeof v->coreok, "%s", j_str(ev, "core", "?")); }
+    else if (!strcmp(t, "play_checked")) { Inv *v = inv_find(j_str(ev, "iid", "")); if (v) { snprintf(v->coreok, sizeof v->coreok, "%s", j_str(ev, "core", "?")); snprintf(v->ra_me, sizeof v->ra_me, "%s", j_str(ev, "ra", "")); } }
     else if (!strcmp(t, "play_rom_ready")) { if (app_top() == &scr_note && g_nt_wait) app_pop(); Inv *v = inv_find(j_str(ev, "iid", "")); if (v) inv_check(v); }   /* the game arrived: back to the invitation, which now checks the core */
     else if (!strcmp(t, "play_launch")) app_quit();                                        /* RetroArch takes the screen: OnionOS runs the command after we exit */
     else if (!strcmp(t, "play_error")) note_open("Play together", j_str(ev, "msg", "Something went wrong."), 0);
@@ -779,6 +779,14 @@ static void iv_key(int b) {
         char ei[60], line[160]; j_escape(ei, sizeof ei, v->iid); snprintf(line, sizeof line, "{\"t\":\"play_decline\",\"iid\":\"%s\"}", ei); ipc_send(line); inv_drop(g_iiid); app_pop();
     } else if (b == B_X) { v->later = 1; app_pop(); }
 }
+static int ra_cmp(const char *a, const char *b) {                                   /* <0: a older than b, 0 same, >0 newer */
+    for (int i = 0; i < 3; i++) { long x = strtol(a, (char **)&a, 10), y = strtol(b, (char **)&b, 10); if (x != y) return x < y ? -1 : 1; if (*a == '.') a++; if (*b == '.') b++; }
+    return 0;
+}
+static int iv_ra_note(const Inv *v, char *out, int cap) {                          /* a different RetroArch version than the host's: a note, never a block */
+    if (!v->ra[0] || !v->ra_me[0] || !ra_cmp(v->ra_me, v->ra)) return 0;
+    snprintf(out, cap, "Your RetroArch (%s) is %s than the host's (%s). It should work, but may glitch.", v->ra_me, ra_cmp(v->ra_me, v->ra) < 0 ? "older" : "newer", v->ra); return 1;
+}
 static void iv_draw(SDL_Surface *s) {
     Inv *v = inv_find(g_iiid); ui_background(s);
     if (!v) { ui_title(s, "Invitation", ""); gfx_box(s, 12, LIST_Y + 60, SCR_W - 24, 100, 3, C_INK, C_WHITE, 3); centered(s, F.s20b, LIST_Y + 96, "This invitation is gone", C_INK); ui_hints(s, "B|Close"); return; }
@@ -789,10 +797,12 @@ static void iv_draw(SDL_Surface *s) {
     int can = iv_can_join(v, why, sizeof why), have = find_rom(v, rom, sizeof rom), offer = iv_core_offer(v) || iv_rom_offer(v);
     char st[160]; snprintf(st, sizeof st, "Game: %s   Core: %s", have ? "found" : "missing", !strcmp(v->coreok, "ok") ? "ready" : !strcmp(v->coreok, "?") ? "checking" : v->coreok);
     text_draw(s, F.s16b, 16, hy, st, can ? 0x1f8a2c : C_RED);
-    if (!can && strcmp(why, "Checking...")) wrapped(s, F.s16, 16, hy + font_height(F.s16b) + 2, SCR_W - 32, why, C_INK, 0);
+    char rnote[200]; int note = iv_ra_note(v, rnote, sizeof rnote); int ny = hy + font_height(F.s16b) + 2;
+    if (note && (can || offer)) { gfx_box(s, 12, ny - 1, SCR_W - 24, 2 * (font_height(F.s16) + 2) + 4, 3, C_INK, 0xfff3c4, 3); wrapped(s, F.s16, 20, ny + 2, SCR_W - 40, rnote, C_INK, 0); }
+    else if (!can && strcmp(why, "Checking...")) wrapped(s, F.s16, 16, hy + font_height(F.s16b) + 2, SCR_W - 32, why, C_INK, 0);
     else if (can) text_draw(s, F.s16, 16, hy + font_height(F.s16b) + 2, "The game opens in RetroArch. Quit it to come back.", C_SUB);
     int by = hy + font_height(F.s16b) + 2 + 2 * (font_height(F.s16) + 2) + 6;
-    const char *const lab[3] = { iv_rom_offer(v) ? "Get the game and join" : offer ? "Get the core and join" : "Join", "Decline", "Later" }; static const uint32_t bg[3] = { C_GREEN, C_RED, 0x9fd3f5 };
+    const char *const lab[3] = { iv_rom_offer(v) ? "Get the game and join" : offer ? "Get the core and join" : note ? "Join anyway" : "Join", "Decline", "Later" }; static const uint32_t bg[3] = { C_GREEN, C_RED, 0x9fd3f5 };
     for (int i = 0; i < 3; i++) { gfx_box(s, 12, by + i * 50, SCR_W - 24, 42, 3, C_INK, i == 0 && !can && !offer ? 0xc9d6df : bg[i], 3);
         if (i == g_isel) gfx_rect(s, 22, by + i * 50 + 6, SCR_W - 44, 30, C_SELBAR);
         text_draw(s, F.s20b, (SCR_W - text_width(F.s20b, lab[i])) / 2, by + i * 50 + (42 - font_height(F.s20b)) / 2, lab[i], i == g_isel ? C_WHITE : (i == 0 && !can && !offer ? C_SUB : C_INK)); }

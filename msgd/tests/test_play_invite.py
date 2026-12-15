@@ -16,7 +16,10 @@ class InviteBase(XBase):
     async def asyncSetUp(self):
         self.lobby = Lobby(None, None, self.connectable)
         env = {"MIYCHAT_PLAY_TEST": "1", "MIYCHAT_LOBBY": "127.0.0.1:%d" % self.lobby.port}
-        self.dev_a = ("", env); self.dev_b = ("", env)
+        if getattr(self, "ra_versions", None):
+            self.dev_a = ("", dict(env, MIYCHAT_RA_VERSION=self.ra_versions[0])); self.dev_b = ("", dict(env, MIYCHAT_RA_VERSION=self.ra_versions[1]))
+        else:
+            self.dev_a = ("", env); self.dev_b = ("", env)
         await super().asyncSetUp()
         self.lobby.dir = self.a.dir
         for d in (self.a, self.b):
@@ -40,6 +43,17 @@ class InviteBase(XBase):
     async def host(self):
         await self.a.app.send({"t": "play_host", "to": "bob", "rom": self.a.rom, "core": CORE, "game": "Turtles in Time", "system": "SFC"})
         return await self.a.app.until("play_invited", 40)
+
+
+class RaVersion(InviteBase):
+    ra_versions = ("1.22.2", "1.15.0")
+
+    async def test_invite_carries_the_hosts_version_and_the_check_answers_with_the_friends(self):
+        sent = await self.host()
+        inv = await self.b.app.until("play_invite", 10)
+        self.assertEqual(inv["ra"], "1.22.2")
+        await self.b.app.send({"t": "play_check", "iid": inv["iid"], "core": CORE, "core_sha": inv["core_sha"]})
+        self.assertEqual((await self.b.app.until("play_checked", 5))["ra"], "1.15.0")
 
 
 class Invite(InviteBase):

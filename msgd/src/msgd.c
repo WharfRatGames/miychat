@@ -62,6 +62,7 @@ static void logf_(const char *fmt, ...) {
 
 typedef struct {
     char user[64], token[128], host[128], path[64];
+    char tz[64];                                              /* optional override ("tz=" in config); normally empty: the server says which timezone this device is in */
     int port, tls, popups, vibe, dnd, quiet_start, quiet_end;   /* minutes since midnight, -1 = off */
     int vibe_gpio, vibe_active_low, ra_port, force_ra, reply, reply_window, p2p, p2p_timeout, resume_slot;
     char app_cmd[200], app_cmd_file[100], quick_flag[100], ra_cfg[160];
@@ -107,6 +108,7 @@ static void cfg_load(Cfg *c) {
         else if (!strcmp(k, "popups")) c->popups = atoi(v);
         else if (!strcmp(k, "vibe")) c->vibe = atoi(v);
         else if (!strcmp(k, "dnd")) c->dnd = atoi(v);
+        else if (!strcmp(k, "tz") && v[0] && strlen(v) < sizeof c->tz) strcpy(c->tz, v);
         else if (!strcmp(k, "quiet_start")) c->quiet_start = parse_hhmm(v);
         else if (!strcmp(k, "quiet_end")) c->quiet_end = parse_hhmm(v);
         else if (!strcmp(k, "vibe_gpio")) c->vibe_gpio = atoi(v);
@@ -427,9 +429,24 @@ static int retroarch_running(const Cfg *cfg) {
     closedir(d); return found;
 }
 
+static long long g_clock_off;                                 /* server time minus this device's clock: Miyoos often have no battery clock, so "now" comes from the server */
+static char g_tz[64];                                         /* this device's timezone as the server last said (POSIX TZ string); kept in the "tz" file so it is known before the next connect */
+static void tz_remember(const char *tz) {
+    if (!tz[0] || !strcmp(tz, g_tz) || strlen(tz) >= sizeof g_tz) return;
+    for (const char *q = tz; *q; q++) if (!isalnum((unsigned char)*q) && !strchr("+-,.:/<>_", *q)) return;      /* only what a TZ string can hold: it ends up in a shell script */
+    snprintf(g_tz, sizeof g_tz, "%s", tz);
+    char p[300]; cfg_path(p, sizeof p, "tz"); FILE *f = fopen(p, "w"); if (f) { fprintf(f, "%s\n", g_tz); fclose(f); }
+}
+static void tz_apply(const Cfg *cfg) {                        /* override > the server's answer > the saved answer > OnionOS's own setting > UTC */
+    static int loaded; if (!loaded) { loaded = 1; char p[300], ln[80] = ""; cfg_path(p, sizeof p, "tz"); FILE *f = fopen(p, "r");
+        if (!f) f = fopen("/mnt/SDCARD/.tmp_update/config/.tz", "r");
+        if (f) { if (fgets(ln, sizeof ln, f)) { ln[strcspn(ln, "\r\n")] = 0; if (!g_tz[0] && strlen(ln) < sizeof g_tz) snprintf(g_tz, sizeof g_tz, "%s", ln); } fclose(f); } }
+    const char *z = cfg->tz[0] ? cfg->tz : g_tz; if (z[0]) setenv("TZ", z, 1); else unsetenv("TZ"); tzset();
+}
 static int in_quiet_hours(const Cfg *cfg) {
     if (cfg->quiet_start < 0 || cfg->quiet_end < 0 || cfg->quiet_start == cfg->quiet_end) return 0;
-    time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm);
+    tz_apply(cfg);
+    time_t t = time(NULL) + (time_t)g_clock_off; struct tm tm; localtime_r(&t, &tm);      /* the true moment, shown in this device's own timezone */
     int m = tm.tm_hour * 60 + tm.tm_min;
     return cfg->quiet_start < cfg->quiet_end ? (m >= cfg->quiet_start && m < cfg->quiet_end)
                                              : (m >= cfg->quiet_start || m < cfg->quiet_end);
@@ -1344,7 +1361,7 @@ static SessEnd session(const Cfg *cfg, long long *last_id) {
                 if (strcmp(t, "pong") && strcmp(t, "auth_ok") && strncmp(t, "file_", 5)) apps_broadcast(pl);   /* the app sees everything else */
                 if (!strncmp(t, "file_", 5) || !strcmp(t, "error")) on_server(t, pl);
                 if (!strncmp(t, "play_", 5)) play_server_msg(t, pl);
-                if (!strcmp(t, "hello") || !strcmp(t, "friends")) presence_roster(pl); else if (!strcmp(t, "presence")) presence_update(pl, 1);
+                if (!strcmp(t, "hello") || !strcmp(t, "friends")) { long long sn = 0; jint(pl, "now", &sn); if (sn > 1700000000) g_clock_off = sn - (long long)time(NULL); char tzs[64] = ""; jstr(pl, "tz", tzs, sizeof tzs); tz_remember(tzs); presence_roster(pl); } else if (!strcmp(t, "presence")) presence_update(pl, 1);
                 if (!strcmp(t, "auth_ok")) { g_authed = 1; xfer_on_auth(); set_state("connected"); logf_("authenticated as %s", cfg->user); pres_at = 0; presence_tick(&c, 1); pres_at = mono_ms() + 10000; }
                 else if (!strcmp(t, "error")) {
                     char code[32] = ""; jstr(pl, "code", code, sizeof code); logf_("server error: %s", code);

@@ -15,7 +15,7 @@ GAME = "Turtles in Time (USA)"
 
 class PlayApp(TF.TestFilesApp):                       # crumbo (the app) is friends with bob (a real msgd + FakeApp)
     async def asyncSetUp(self):
-        os.environ["MIYCHAT_PLAY_TEST"] = "1"; os.environ["MIYCHAT_LAN_IP"] = "10.1.2.3/24"
+        os.environ["MIYCHAT_PLAY_TEST"] = "1"; os.environ["MIYCHAT_RA_VERSION"] = "1.22.2"; os.environ["MIYCHAT_LAN_IP"] = "10.1.2.3/24"
         self.lobby = Lobby(None, None, True)
         os.environ["MIYCHAT_LOBBY"] = "127.0.0.1:%d" % self.lobby.port
         await super().asyncSetUp()
@@ -27,7 +27,7 @@ class PlayApp(TF.TestFilesApp):                       # crumbo (the app) is frie
         ra = r + "/RetroArch/retroarch"; open(ra, "w").write(FAKE_RA % {"dir": self.dir, "root": r}); os.chmod(ra, 0o755)
 
     async def asyncTearDown(self):
-        self.lobby.stop(); os.environ.pop("MIYCHAT_PLAY_TEST", None); os.environ.pop("MIYCHAT_LAN_IP", None); os.environ.pop("MIYCHAT_LOBBY", None)
+        self.lobby.stop(); os.environ.pop("MIYCHAT_PLAY_TEST", None); os.environ.pop("MIYCHAT_RA_VERSION", None); os.environ.pop("MIYCHAT_LAN_IP", None); os.environ.pop("MIYCHAT_LOBBY", None)
         pf = self.dir + "/play_ra.pid"
         if os.path.exists(pf):
             try: os.kill(int(open(pf).read()), 9)
@@ -212,6 +212,20 @@ expect screen note
         inv = await self.bob.until("play_invite", 30)
         self.assertEqual((inv["mode"], inv["addr"], inv["port"]), ("lan", "10.1.2.3", 55435))
         self.assertIn("-H", self.ra_args()[0])
+
+    async def test_invitation_notes_a_different_retroarch_version(self):
+        open(self.root + "/Roms/SFC/" + GAME + ".zip", "wb").write(b"rom")
+        async def send_invite():
+            await self.crumbo_online(); c = await self.bob_ws(); await c.send(self.invite(ra="1.25.0")); self.sent = c
+        script = LOGIN + """
+expect nf 1
+sync inv
+expect screen invite
+wait 1000
+shot invite_ra_note
+"""
+        rc, out, err = await self.run_app(script, [("inv", send_invite)], timeout=60)
+        self.assertEqual(rc, 0, err + out)
 
     async def test_invitation_to_a_lan_game_says_so(self):
         open(self.root + "/Roms/SFC/" + GAME + ".zip", "wb").write(b"rom")
