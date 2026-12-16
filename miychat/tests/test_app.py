@@ -240,6 +240,10 @@ expect screen chat
 """)
         self.assertEqual(rc, 0, err + out)
 
+    async def test_profile_buttons_work_and_the_x_menu_too(self):
+        rc, out, err = await self.run_app("demo\nkey right\nexpect screen profile\nshot profile_buttons\nkey a\nexpect screen chat\nkey b\nexpect screen profile\nkey right\nkey a\nexpect screen quick\nkey b\nexpect screen profile\nkey x\nexpect screen fmenu\nkey b\nexpect screen profile\nkey b\nexpect screen friends\n")
+        self.assertEqual(rc, 0, err + out)
+
     async def test_friends_shortcuts_still_work(self):
         rc, out, err = await self.run_app("demo\nkey x\nexpect screen fmenu\nkey b\nexpect screen friends\nkey y\nexpect screen friends\n")
         self.assertEqual(rc, 0, err + out)

@@ -243,7 +243,7 @@ static char g_pu[20] = ""; static int g_psel = 0;
 static int p_self(void) { return !strcasecmp(g_pu, M.user); }
 static const Friend *pfriend(void) { return model_friend(g_pu); }
 static void p_enter(void *arg) { snprintf(g_pu, sizeof g_pu, "%s", arg ? (const char *)arg : ""); g_psel = 0; }
-static int p_n(void) { return p_self() ? 3 : 0; }                                            /* a friend's profile is information only: the X menu has the actions */
+static int p_n(void) { return p_self() ? 3 : 6; }
 static void p_save_status(const char *t, int ok, void *ud) { (void)ud; if (!ok) return; char e[100], line[200]; j_escape(e, sizeof e, t); snprintf(line, sizeof line, "{\"t\":\"set_profile\",\"status\":\"%s\"}", e); ipc_send(line); snprintf(M.my_status, sizeof M.my_status, "%.40s", t); }
 static void p_save_bio(const char *t, int ok, void *ud) { (void)ud; if (!ok) return; char e[400], line[460]; j_escape(e, sizeof e, t); snprintf(line, sizeof line, "{\"t\":\"set_profile\",\"bio\":\"%s\"}", e); ipc_send(line); snprintf(M.my_bio, sizeof M.my_bio, "%.160s", t); }
 static void mf_open(int which);
@@ -254,6 +254,10 @@ static void p_run(int i) {
         else p_open_ra();
         return;
     }
+    if (i == 0) app_push(&scr_chat, g_pu); else if (i == 1) app_push(&scr_quick, g_pu); else if (i == 2) app_push(&scr_sendmenu, g_pu);
+    else if (i == 3) { const Friend *f = pfriend(); if (f && f->online) play_browse(g_pu); }
+    else if (i == 4) trade_open(g_pu);
+    else { const Friend *f = pfriend(); if (f && f->ra) p_open_ra(); }
 }
 static void p_next(int dir) { for (int i = 0; i < M.nf; i++) if (!strcmp(M.f[i].user, g_pu)) { int j = i + dir; if (j >= 0 && j < M.nf) snprintf(g_pu, sizeof g_pu, "%s", M.f[j].user); return; } }
 static void p_key(int b) {
@@ -262,7 +266,7 @@ static void p_key(int b) {
     switch (b) {
     case B_LEFT: if (g_psel > 0) g_psel--; break;
     case B_RIGHT: if (g_psel < p_n() - 1) g_psel++; break;
-    case B_A: if (p_self()) p_run(g_psel); break;
+    case B_A: p_run(g_psel); break;
     case B_L: if (!p_self()) p_next(-1); break;
     case B_R: if (!p_self()) p_next(1); break;
     case B_X: if (!p_self() && pfriend()) fm_open(g_pu, 1); break;
@@ -372,9 +376,10 @@ static void p_draw(SDL_Surface *s) {
         }
     }
     static const char *const mine[3] = { "Status", "About", "RA" };
-    if (!self && y == TITLE_H + 8 && !nrec) { gfx_box(s, x, y, w, 78, 3, C_INK, C_PANEL, 3); text_draw(s, F.s20b, x + 14, y + 10, "Nothing shared yet.", C_INK); text_draw(s, F.s16, x + 14, y + 44, "Press X for chat, files, play and trade.", C_SUB); }
-    if (self) ui_actionbar(s, mine, NULL, p_n(), g_psel);
-    ui_hints(s, self ? "A|Choose;Left/Right|Move;B|Back" : "X|Menu;L/R|Next friend|Next;B|Back");
+    if (!self && y == TITLE_H + 8 && !nrec) { gfx_box(s, x, y, w, 78, 3, C_INK, C_PANEL, 3); text_draw(s, F.s20b, x + 14, y + 10, "Nothing shared yet.", C_INK); text_draw(s, F.s16, x + 14, y + 44, "The buttons below, or X, open the actions.", C_SUB); }
+    const char *lab[6] = { "Chat", "Quick", "File", f && f->online ? "Play" : "~Play", "Trade", f && f->ra ? "RA" : "~RA" };
+    ui_actionbar(s, self ? mine : lab, NULL, p_n(), g_psel);
+    ui_hints(s, self ? "A|Choose;Left/Right|Move;B|Back" : "A|Choose;Left/Right|Move;X|Menu;L/R|Next friend|Next;B|Back");
 }
 /* ---------- the friend menu (X on the friends list or a profile) ---------- */
 static char g_mu[20]; static int g_msel = 0, g_mfrom = 0;

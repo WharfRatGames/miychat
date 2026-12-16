@@ -153,9 +153,10 @@ void ui_actionbar(SDL_Surface *s, const char *const *labels, const char *const *
         char *bar = strchr(full, '|'); if (bar) { *bar = 0; snprintf(shrt, sizeof shrt, "%s", bar + 1); }
         int tagw = 0, room = w - 16;                                                                     /* the tag hangs on the corner: the label keeps the whole button */
         const char *t = full; if (text_width(F.s20b, t) > room && shrt[0]) t = shrt;
-        char fit[48]; ui_fit(F.s20b, t, room, fit, sizeof fit);
-        int tw = text_width(F.s20b, fit), tx = x + (w - tw - tagw) / 2, ty = BAR_Y + (BAR_H - font_height(F.s20b)) / 2;
-        text_draw(s, F.s20b, tx, ty, fit, on ? C_WHITE : dim ? 0x78a0b8 : C_INK);
+        const Font *bf = F.s20b; if (text_width(bf, t) > room) bf = F.s16b;                              /* a long label gets the smaller font before it would be cut with ".." */
+        char fit[48]; ui_fit(bf, t, room, fit, sizeof fit);
+        int tw = text_width(bf, fit), tx = x + (w - tw - tagw) / 2, ty = BAR_Y + (BAR_H - font_height(bf)) / 2;
+        text_draw(s, bf, tx, ty, fit, on ? C_WHITE : dim ? 0x78a0b8 : C_INK);
         if (tags && tags[i]) ui_badge(s, x + w - 4, BAR_Y - 14, tags[i]);
     }
 }
