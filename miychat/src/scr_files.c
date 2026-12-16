@@ -493,10 +493,10 @@ static void p_draw(SDL_Surface *s) {
     ui_fit(F.s20b, x->name, SCR_W - 60, name, sizeof name); fmt_size(x->size, z2, sizeof z2);
     if (x->st == XS_P2PFAIL && x->out) {
         snprintf(t, sizeof t, "Send failed to %s", x->peer); ui_title(s, t, "");
-        centered(s, F.s24b, TITLE_H + 40, "Couldn't connect directly", C_RED);
-        if (x->relay_ok) wrapped(s, F.s20, 40, TITLE_H + 90, SCR_W - 80, "One of your Wi-Fi networks blocks direct transfers. Send through the Miychat server instead? (Files up to 750 MB.)", C_INK, 1);
-        else wrapped(s, F.s20, 40, TITLE_H + 90, SCR_W - 80, "One of your Wi-Fi networks blocks direct transfers, and this file is too big for the server (max 750 MB).", C_INK, 1);
-        int by = TITLE_H + 210; if (x->relay_ok) button(s, 140, by, SCR_W - 280, 44, "Use server", g_rsel == 0, C_INK);
+        centered(s, F.s24b, TITLE_H + 40, "Couldn't send it yet", C_RED);
+        if (x->relay_ok) wrapped(s, F.s20, 40, TITLE_H + 90, SCR_W - 80, "The usual way is blocked by one of your Wi-Fi networks. Try another way? (Files up to 750 MB.)", C_INK, 1);
+        else wrapped(s, F.s20, 40, TITLE_H + 90, SCR_W - 80, "The usual way is blocked by one of your Wi-Fi networks, and this file is too big to try another way (max 750 MB).", C_INK, 1);
+        int by = TITLE_H + 210; if (x->relay_ok) button(s, 140, by, SCR_W - 280, 44, "Try another way", g_rsel == 0, C_INK);
         button(s, 140, by + 56, SCR_W - 280, 44, "Cancel", g_rsel == 1 || !x->relay_ok, C_INK);
         ui_hints(s, x->relay_ok ? "A|Select;B|Cancel" : "A|OK;B|Cancel"); return;
     }
@@ -517,7 +517,7 @@ static void p_draw(SDL_Surface *s) {
     }
     if (x->st == XS_HASH) snprintf(status, sizeof status, "Getting the file ready...");
     else if (x->st == XS_WAIT) snprintf(status, sizeof status, "Waiting for %s to accept...", x->peer);
-    else { const char *how = !x->mode[0] ? "Connecting..." : !strcmp(x->mode, "direct") ? "Direct connection" : "Through the Miychat server";
+    else { const char *how = !x->mode[0] ? "Connecting..." : x->out ? "Sending" : "Receiving";
         if (x->mode[0] && x->rate > 0) { char r[24]; fmt_size((long long)x->rate, r, sizeof r); snprintf(status, sizeof status, "%s - %s/s", how, r); } else snprintf(status, sizeof status, "%s", how); }
     int py = file_panel(s, LIST_Y, x->name, z2, status, x->st == XS_ACTIVE ? C_SUB : 0x1f8a2c);
     if (x->st == XS_ACTIVE) {

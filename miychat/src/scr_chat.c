@@ -116,7 +116,7 @@ static void draw(SDL_Surface *s) {
         if (cx->st == XS_OFFER) snprintf(l2, sizeof l2, "%s - wants to send you a file", z);
         else if (cx->st == XS_HASH) snprintf(l2, sizeof l2, "Getting ready...");
         else if (cx->st == XS_WAIT) snprintf(l2, sizeof l2, "Waiting for %s to accept...", cx->peer);
-        else if (cx->st <= XS_P2PFAIL) snprintf(l2, sizeof l2, cx->st == XS_P2PFAIL ? "Couldn't connect directly - press A" : "%s %d%%", cx->out ? "Sending" : "Receiving", cx->size ? (int)(cx->done * 100 / cx->size) : 0);
+        else if (cx->st <= XS_P2PFAIL) snprintf(l2, sizeof l2, cx->st == XS_P2PFAIL ? "Couldn't send it yet - press A" : "%s %d%%", cx->out ? "Sending" : "Receiving", cx->size ? (int)(cx->done * 100 / cx->size) : 0);
         else if (cx->st == XS_DONE) snprintf(l2, sizeof l2, cx->out ? "Sent!" : "Saved!");
         else if (cx->st == XS_DECLINED) snprintf(l2, sizeof l2, "Declined");
         else if (cx->st == XS_CANCELLED) snprintf(l2, sizeof l2, "Cancelled");
