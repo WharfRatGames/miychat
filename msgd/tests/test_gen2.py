@@ -78,4 +78,49 @@ class T(unittest.TestCase):
         rc, o = self.run_("put", self.bk, mon(ABRA)); self.assertEqual((rc, o["err"]), (4, "boxes full")); self.sums_ok(self.save())
 
 
+class Gold(T):
+    """The same checks on a real new-game Gold save (Silver has this layout). Different offsets, and the backup copy is left alone."""
+    def setUp(self):
+        self.d = tempfile.mkdtemp(); self.srm = os.path.join(self.d, "g.srm"); self.bk = os.path.join(self.d, "bk"); os.makedirs(self.bk)
+        shutil.copy(os.path.join(HERE, "fixtures", "gold_new.srm"), self.srm)
+    def sums_ok(self, b):
+        self.assertEqual(len(b), 0x8000); self.assertEqual(b[0x2D69] | b[0x2D6A] << 8, sum(b[0x2009:0x2D69]) & 0xFFFF); self.assertEqual(b[0x2D6B], 0x7F)
+        orig = open(os.path.join(HERE, "fixtures", "gold_new.srm"), "rb").read(); self.assertEqual(b[0x0800:0x2000], orig[0x0800:0x2000])      # backup area untouched
+    def test_real_save_lists_the_starter(self):
+        rc, l = self.run_("list"); self.assertEqual(rc, 0)
+        self.assertEqual([(e["where"], e["species"], e["name"], e["level"], e["item"]) for e in l], [("party", 152, "CHIKORITA", 5, 173)])
+    def test_put_into_box_keeps_every_checksum_and_marks_the_dex(self):
+        rc, o = self.run_("put", self.bk, mon(ABRA, 12, nick="ABRA")); self.assertEqual((rc, o["ok"], o["box"]), (0, True, 0))
+        b = self.save(); self.sums_ok(b)
+        self.assertEqual((b[0x2D6C], b[0x2D6D]), (1, ABRA)); self.assertTrue(b[0x2A4C + 7] & 0x40 and b[0x2A6C + 7] & 0x40)
+        rc, l = self.run_("list"); self.assertEqual([(e["where"], e["name"]) for e in l], [("party", "CHIKORITA"), ("box", "ABRA")])
+    def test_take_from_box_and_party_rules(self):
+        self.run_("put", self.bk, mon(ABRA, 12)); rc, o = self.run_("take", self.bk, "box0", "0"); self.assertEqual((rc, o["ok"]), (0, True)); self.sums_ok(self.save())
+        self.assertEqual(self.run_("take", self.bk, "party", "0")[0], 4)
+    def test_trade_evolutions(self):
+        rc, o = self.run_("put", self.bk, mon(ONIX, 30, METAL_COAT)); self.assertEqual((rc, o["species"]), (0, STEELIX)); b = self.save(); self.sums_ok(b); self.assertEqual(b[0x2D6C + 22 + 1], 0)
+    test_default_nickname_follows_the_evolution = test_bad_offers_are_refused = test_trade_evolutions_crystal_only = None      # Crystal-offset checks, covered above
+    def test_not_a_gold_save(self):
+        b = bytearray(open(self.srm, "rb").read()); b[0x2100] ^= 1; open(self.srm, "wb").write(b); self.assertEqual(self.run_("list")[0], 2)
+
+
+class BoxInUse(unittest.TestCase):
+    """The box in use is wCurBox (Crystal 0x2700, Gold 0x2724): Pokemon go there first, listing and taking use it."""
+    def run_(self, srm, bk, *a):
+        p = subprocess.run([MSGD, "g2", a[0], srm, *a[1:]], capture_output=True, text=True); return p.returncode, json.loads(p.stdout)
+    def test_both_games(self):
+        for fixture, curbox, live in (("crystal_new.srm", 0x2700, 0x2D10), ("gold_new.srm", 0x2724, 0x2D6C)):
+            d = tempfile.mkdtemp(); srm = os.path.join(d, "x.srm"); bk = os.path.join(d, "bk"); os.makedirs(bk)
+            b = bytearray(open(os.path.join(HERE, "fixtures", fixture), "rb").read()); b[curbox] = 2          # box 3 in use
+            b[0x4000 + 2 * 0x450:0x4000 + 3 * 0x450] = b[live:live + 0x450]                                  # its stored copy matches the live one
+            ck = 0x2D0D if fixture.startswith("crystal") else 0x2D69; z = 0x2B83 if fixture.startswith("crystal") else 0x2D69
+            b[ck:ck + 2] = (sum(b[0x2009:z]) & 0xFFFF).to_bytes(2, "little")
+            if fixture.startswith("crystal"): b[0x1209:0x1209 + 0xB7A] = b[0x2009:0x2009 + 0xB7A]; b[0x1F0D:0x1F0F] = b[ck:ck + 2]
+            open(srm, "wb").write(b)
+            rc, o = self.run_(srm, bk, "put", bk, mon(ABRA, 12)); self.assertEqual((rc, o["box"]), (0, 2), fixture)
+            b2 = open(srm, "rb").read(); self.assertEqual((b2[live], b2[live + 1]), (1, ABRA)); self.assertEqual(b2[0x4000 + 2 * 0x450], 1)
+            rc, l = self.run_(srm, bk, "list"); self.assertEqual([(e["where"], e["box"]) for e in l if e["where"] == "box"], [("box", 2)])
+            shutil.rmtree(d)
+
+
 if __name__ == "__main__": unittest.main()

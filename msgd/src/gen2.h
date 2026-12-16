@@ -1,31 +1,33 @@
-/* gen2.h - Pokemon Crystal (Game Boy Color, Gen 2) save files, for Miychat's save-swap trade.
+/* gen2.h - Pokemon Gold / Silver / Crystal (Game Boy Color, Gen 2) save files, for Miychat's save-swap trade.
  *
- * Same idea as gen1.h: edit the 32 KiB battery save (.srm) itself, whatever core wrote it.
- * CRYSTAL ONLY so far: every offset below was checked against a real Crystal save made on a Miyoo
- * (main checksum and backup checksum both match). Gold/Silver use other offsets and are NOT supported
- * until a real Gold/Silver save has been checked (g2_valid refuses them).
- * Layout: main data 0x2009..0x2B82, 16-bit sum at 0x2D0D, check bytes 0x63 (0x2008) and 0x7F (0x2D0F);
- * a backup copy of the same data at 0x1209 with its sum at 0x1F0D. Party at 0x2865 (count, 7 species
- * bytes, 6 x 48-byte Pokemon, 6 x 11 OT names, 6 x 11 nicknames). Pokedex owned 0x2A27, seen 0x2A47
- * (32 bytes each). The box in use is live at 0x2D10; PC boxes 1-7 at 0x4000 and 8-14 at 0x6000, each
- * 0x450 bytes: count, 21 species bytes, 20 x 32-byte Pokemon at +22, OT names at +662, nicknames at +882.
- * A box Pokemon is the first 32 bytes of a party one (level is byte 31 in both), so a received Pokemon
- * goes into a box and the game works out its stats and HP when it is withdrawn.
+ * Same idea as gen1.h: edit the 32 KiB battery save (.srm) itself, whatever core wrote it. Every offset below was
+ * checked against a real save made on a Miyoo (a Crystal one and a Gold one; Silver has the Gold layout).
+ *                         Crystal            Gold / Silver
+ *   main data             0x2009..0x2B82     0x2009..0x2D68      check byte 0x63 at 0x2008, 16-bit sum right after the data
+ *   sum / second check    0x2D0D / 0x7F      0x2D69 / 0x7F       (the 0x7F sits two bytes after the sum)
+ *   backup copy           0x1209 (mirror)    not touched         Crystal's is a plain mirror, kept in step; Gold's is laid out
+ *                                            differently, and the game only reads it when the main copy is damaged
+ *   party                 0x2865             0x288A              count, 7 species bytes, 6 x 48-byte Pokemon, 6 x 11 OT, 6 x 11 nicknames
+ *   Pokedex owned / seen  0x2A27 / 0x2A47    0x2A4C / 0x2A6C     32 bytes each
+ *   box in use (live)     0x2D10             0x2D6C
+ * PC boxes 1-7 at 0x4000, 8-14 at 0x6000, 0x450 bytes each (both games): count, 21 species bytes, 20 x 32-byte Pokemon at +22,
+ * OT names at +662, nicknames at +882. A box Pokemon is the first 32 bytes of a party one (level is byte 31 in both), so a
+ * received Pokemon goes into a box and the game works out its stats and HP when it is withdrawn.
+ * The box in use is wCurBox (Crystal 0x2700, Gold 0x2724); a received Pokemon goes into that live box first.
  */
 #ifndef GEN2_H
 #define GEN2_H
 #include "gen1.h"
 
+typedef struct { const char *name; int main_z, cs, bak_a, bak_cs, party, dex_own, dex_seen, live, curbox; } G2Layout;
 #define G2_MAIN_A   0x2009
-#define G2_MAIN_Z   0x2B83
-#define G2_CS       0x2D0D
-#define G2_BAK_A    0x1209
-#define G2_BAK_CS   0x1F0D
-#define G2_PARTY    0x2865
-#define G2_DEX_OWN  0x2A27
-#define G2_DEX_SEEN 0x2A47
-#define G2_CURBOX_N 0x2724      /* box number in use (low 4 bits): read from the live save, not yet seen to change */
-#define G2_CURBOX   0x2D10
+static const G2Layout G2_CRYSTAL = { "crystal", 0x2B83, 0x2D0D, 0x1209, 0x1F0D, 0x2865, 0x2A27, 0x2A47, 0x2D10, 0x2700 };
+static const G2Layout G2_GOLD    = { "gold",    0x2D69, 0x2D69, 0,      0,      0x288A, 0x2A4C, 0x2A6C, 0x2D6C, 0x2724 };
+static const G2Layout *g2_L = &G2_CRYSTAL;      /* the layout of the save loaded last (set by g2_valid) */
+#define G2_PARTY    (g2_L->party)
+#define G2_DEX_OWN  (g2_L->dex_own)
+#define G2_DEX_SEEN (g2_L->dex_seen)
+#define G2_CURBOX   (g2_L->live)
 #define G2_BOXLEN   0x450
 #define G2_BOXCAP   20
 #define G2_EGG      0xFD
@@ -59,23 +61,31 @@ static int g2_text_ok(const uint8_t *t) {                             /* a termi
 static void g2_text_norm(uint8_t *t) { int i = 0; while (i < 11 && t[i] != 0x50) i++; for (; i < 11; i++) t[i] = 0x50; }
 
 static uint16_t g2_sum(const uint8_t *b, int a, int z) { uint16_t s = 0; for (int i = a; i < z; i++) s = (uint16_t)(s + b[i]); return s; }
-static int g2_curbox(const uint8_t *b) { return (b[G2_CURBOX_N] & 0x0F) % 14; }
+#define G2_BOXES 14
 static uint8_t *g2_boxp(uint8_t *b, int box) { return b + (box < 7 ? 0x4000 : 0x6000) + (box % 7) * G2_BOXLEN; }
+/* The box in use (wCurBox, 3 bytes before the box names; from the pokecrystal / pokegold source, both read 0 = box 1 on the real saves). */
+static int g2_curbox(const uint8_t *b) { return (b[g2_L->curbox] & 0x7F) % G2_BOXES; }
 static uint8_t *g2_boxdata(uint8_t *b, int box) { return box == g2_curbox(b) ? b + G2_CURBOX : g2_boxp(b, box); }
-static void g2_fix(uint8_t *b) {                                      /* after an edit: store the live box in its slot, refresh the backup copy, both sums */
+static void g2_fix(uint8_t *b) {                                      /* after an edit: store the live box in its slot (as the game does), refresh the backup, both sums */
     memcpy(g2_boxp(b, g2_curbox(b)), b + G2_CURBOX, G2_BOXLEN);
-    uint16_t s = g2_sum(b, G2_MAIN_A, G2_MAIN_Z);
-    b[G2_CS] = (uint8_t)s; b[G2_CS + 1] = (uint8_t)(s >> 8);
-    memcpy(b + G2_BAK_A, b + G2_MAIN_A, G2_MAIN_Z - G2_MAIN_A);
-    b[G2_BAK_CS] = (uint8_t)s; b[G2_BAK_CS + 1] = (uint8_t)(s >> 8);
+    uint16_t s = g2_sum(b, G2_MAIN_A, g2_L->main_z);
+    b[g2_L->cs] = (uint8_t)s; b[g2_L->cs + 1] = (uint8_t)(s >> 8);
+    if (g2_L->bak_a) {
+        memcpy(b + g2_L->bak_a, b + G2_MAIN_A, g2_L->main_z - G2_MAIN_A);
+        b[g2_L->bak_cs] = (uint8_t)s; b[g2_L->bak_cs + 1] = (uint8_t)(s >> 8);
+    }
 }
-/* 1 = a Crystal save whose main checksum is right (never saved, other game, damaged = 0) */
+/* 1 = a Crystal or Gold/Silver save whose main checksum is right (never saved, other game, damaged = 0); sets g2_L */
 static int g2_valid(const uint8_t *b, long len) {
-    if (len != G1_SIZE) return 0;
-    if (b[0x2008] != 0x63 || b[0x2D0F] != 0x7F) return 0;
-    if ((b[G2_CS] | b[G2_CS + 1] << 8) != g2_sum(b, G2_MAIN_A, G2_MAIN_Z)) return 0;
-    if (b[G2_PARTY] > 6 || b[G2_CURBOX] > G2_BOXCAP) return 0;
-    return 1;
+    if (len != G1_SIZE || b[0x2008] != 0x63) return 0;
+    static const G2Layout *const all[] = { &G2_CRYSTAL, &G2_GOLD };
+    for (int k = 0; k < 2; k++) {
+        const G2Layout *L = all[k];
+        if (b[L->cs + 2] != 0x7F || (b[L->cs] | b[L->cs + 1] << 8) != g2_sum(b, G2_MAIN_A, L->main_z)) continue;
+        if (b[L->party] > 6 || b[L->live] > G2_BOXCAP) continue;
+        g2_L = L; return 1;
+    }
+    return 0;
 }
 static int g2_load(const char *path, uint8_t *b) {
     FILE *f = fopen(path, "rb"); if (!f) return 0;
@@ -93,7 +103,7 @@ static int g2_list(uint8_t *b, g2_ent *out, int max) {
         out[n].ref = (g1_ref){1, 0, i}; out[n].species = m[0]; out[n].level = m[31]; out[n].item = m[1];
         g2_text(b + G2_PARTY + 8 + 288 + 66 + i * 11, 11, out[n].nick); n++;
     }
-    for (int bx = 0; bx < 14; bx++) {
+    for (int bx = 0; bx < G2_BOXES; bx++) {
         uint8_t *d = g2_boxdata(b, bx); int c = d[0]; if (c > G2_BOXCAP) continue;
         for (int i = 0; i < c && n < max; i++) {
             const uint8_t *m = d + 22 + i * 32;
@@ -121,7 +131,7 @@ static int g2_take(uint8_t *b, const g1_ref *r, g2_mon *m) {
         memset(b + G2_PARTY + 8 + (c - 1) * 48, 0, 48); memset(ot + (c - 1) * 11, 0x50, 11); memset(nk + (c - 1) * 11, 0x50, 11);
         b[G2_PARTY + 1 + (c - 1)] = 0xFF; b[G2_PARTY] = (uint8_t)(c - 1);
     } else {
-        if (r->box < 0 || r->box > 13) return 0;
+        if (r->box < 0 || r->box >= G2_BOXES) return 0;
         uint8_t *d = g2_boxdata(b, r->box); int c = d[0];
         if (c > G2_BOXCAP || r->idx < 0 || r->idx >= c || d[1 + r->idx] == G2_EGG || !g2_valid_species(d[22 + r->idx * 32])) return 0;
         memcpy(m->raw, d + 22 + r->idx * 32, 32); memcpy(m->ot, d + 662 + r->idx * 11, 11); memcpy(m->nick, d + 882 + r->idx * 11, 11);
@@ -174,11 +184,11 @@ static int g2_evolve(g2_mon *m) {
     return to;
 }
 
-/* g2_put: add to the first PC box with room (the box in use first). Box 0..13, -1 = every box is full. Marks the Pokedex. */
+/* g2_put: add to the box in use if it has room, else the next box with room. Returns the box 0..13, -1 = every box is full. Marks the Pokedex. */
 static int g2_put(uint8_t *b, const g2_mon *m) {
     int cur = g2_curbox(b);
-    for (int k = 0; k < 14; k++) {
-        int bx = (cur + k) % 14; uint8_t *d = g2_boxdata(b, bx); int c = d[0];
+    for (int k = 0; k < G2_BOXES; k++) {
+        int bx = (cur + k) % G2_BOXES; uint8_t *d = g2_boxdata(b, bx); int c = d[0];
         if (c >= G2_BOXCAP) continue;
         d[1 + c] = m->raw[0]; d[2 + c] = 0xFF;
         memcpy(d + 22 + c * 32, m->raw, 32); memcpy(d + 662 + c * 11, m->ot, 11); memcpy(d + 882 + c * 11, m->nick, 11);
