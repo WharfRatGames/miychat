@@ -570,7 +570,9 @@ void trade_event(const J *ev) {
         if (g_nm < g_mtotal && g_nm > from) mons_req(g_nm); else g_mloaded = 1;
         app_dirty();
     } else if (!strcmp(t, "trade_error")) {
-        const char *r = j_str(ev, "reason", ""); if (app_top() == &scr_tr_msg || app_top() == &scr_tr_bk || app_top() == &scr_tr_rs || app_top() == &scr_tr_games || app_top() == &scr_tr_mons || app_top() == &scr_tr_review || app_top() == &scr_tr_status || app_top() == &scr_tr_in || app_top() == &scr_tr_agree)
+        const char *r = j_str(ev, "reason", ""); char who[160]; snprintf(who, sizeof who, "%s needs to update Miychat first (Settings, then check for updates). Then you can trade.", j_str(ev, "who", "Your friend"));
+        if (!strcmp(r, "friend_old")) { if (app_top() == &scr_tr_status || app_top() == &scr_tr_msg || app_top() == &scr_tr_review || app_top() == &scr_tr_mons) { trade_pop_to_start(); msg_open("Cannot trade yet", who, 0); } return; }
+        if (app_top() == &scr_tr_msg || app_top() == &scr_tr_bk || app_top() == &scr_tr_rs || app_top() == &scr_tr_games || app_top() == &scr_tr_mons || app_top() == &scr_tr_review || app_top() == &scr_tr_status || app_top() == &scr_tr_in || app_top() == &scr_tr_agree)
             msg_open("Trade Pokemon", reason_text(r), 0);
     } else if (!strcmp(t, "trade_offered")) {
         Tr *x = tr_add(tid); x->state = TS_SENT; snprintf(x->peer, sizeof x->peer, "%s", j_str(ev, "to", "")); snprintf(x->mine_name, sizeof x->mine_name, "%s", g_sent_name);

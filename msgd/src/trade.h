@@ -123,6 +123,9 @@ static void tr_remember(const char *line) {
     snprintf(g_tro[slot].tid, sizeof g_tro[slot].tid, "%s", tid); snprintf(g_tro[slot].line, sizeof g_tro[slot].line, "%s", line); g_tro[slot].at = time(NULL);
 }
 static void tr_forget(const char *tid) { for (int i = 0; i < TR_MAXOPEN; i++) if (!strcmp(g_tro[i].tid, tid)) g_tro[i].tid[0] = 0; }
+/* tell the server this Miychat can trade: an offer to a friend who is online without it is refused up front (their app would never show it) */
+#define TRADE_PROTO 1
+static void trade_on_auth(void) { char l[64]; snprintf(l, sizeof l, "{\"t\":\"trade_hello\",\"v\":%d}", TRADE_PROTO); tr_to_server(l); }
 static void trade_app_attached(App *a) { for (int i = 0; i < TR_MAXOPEN; i++) if (g_tro[i].tid[0]) app_send(a, g_tro[i].line); }
 
 static void tr_notready(const char *tid, const char *why) {
