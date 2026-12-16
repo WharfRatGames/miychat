@@ -57,6 +57,7 @@ class PlayApp(TF.TestFilesApp):                       # crumbo (the app) is frie
 
     async def test_invitation_is_shown_and_join_starts_retroarch(self):
         open(self.root + "/Roms/SFC/" + GAME + ".zip", "wb").write(b"rom")
+        open(self.root + "/Roms/SFC/" + GAME + ".srm", "wb").write(b"save")                 # same name, sorts first: joining must still load the game
         async def send_invite():
             try:
                 await self.crumbo_online(); c = await self.bob_ws(); await c.send(self.invite())
@@ -80,7 +81,7 @@ key a
         for _ in range(100):
             if self.ra_args(): break
             await asyncio.sleep(0.05)
-        self.assertIn("-C 203.0.113.7 --port=55435", self.ra_args()[0])
+        self.assertIn("-C 203.0.113.7 --port=55435", self.ra_args()[0]); self.assertIn(GAME + ".zip", self.ra_args()[0]); self.assertNotIn(".srm", self.ra_args()[0])
         ans = await self.sent.recv(5)
         while ans["t"] != "play_answer": ans = await self.sent.recv(5)
         self.assertEqual((ans["by"], ans["answer"]), ("crumbo", "accept"))
@@ -129,6 +130,7 @@ wait 1500
 
     async def test_host_from_the_profile_invites_the_friend(self):
         open(self.root + "/Roms/SFC/" + GAME + ".zip", "wb").write(b"rom")
+        open(self.root + "/Roms/SFC/" + GAME + ".srm", "wb").write(b"save")                 # a save next to the game: not listed, never picked
         open(self.root + "/Roms/GBA/x.gba" if os.makedirs(self.root + "/Roms/GBA", exist_ok=True) is None else "", "wb").write(b"g")
         script = LOGIN + """
 expect nf 1

@@ -73,6 +73,8 @@ static int ent_cmp(const void *a, const void *b) {
     const Ent *x = a, *y = b; if (x->dir != y->dir) return y->dir - x->dir; return strcasecmp(x->name, y->name);
 }
 static int send_ok(const char *name);                                    /* only saves, save states and ROMs may be sent */
+static int not_a_game(const char *name);
+static int g_list_play;                                   /* Play together: only games, never saves or other extras */
 static void list_dir(const char *path, int folders_only, int send_only) {
     g_ne = 0; DIR *d = opendir(path); if (!d) return;
     int at_root = !strcmp(path, sd_root()) || (strlen(path) == strlen(sd_root()) + 1 && path[strlen(path) - 1] == '/');
@@ -83,7 +85,7 @@ static void list_dir(const char *path, int folders_only, int send_only) {
         char full[PATH_MAX]; join(full, sizeof full, path, n); struct stat st; if (stat(full, &st)) continue;
         Ent *x = &g_e[g_ne];
         if (S_ISDIR(st.st_mode)) { x->dir = 1; x->n = count_in(full); }
-        else if (S_ISREG(st.st_mode) && !folders_only && (!send_only || send_ok(n))) x->dir = 0;
+        else if (S_ISREG(st.st_mode) && !folders_only && (!send_only || (send_ok(n) && !(g_list_play && not_a_game(n))))) x->dir = 0;
         else continue;
         snprintf(x->name, sizeof x->name, "%s", n); x->size = st.st_size; x->mtime = st.st_mtime; g_ne++;
     }
@@ -266,7 +268,7 @@ static char g_dir[PATH_MAX];                          /* the folder chosen for a
 static int g_dir_set = 0;                             /* the browser set g_dir (the "Where to put it" screen picks it up) */
 
 static void play_start(const char *peer, const char *rom);
-static void b_load(void) { list_dir(B.cur, B.mode == BR_FOLDER, B.mode == BR_SEND || B.mode == BR_PLAY); B.up = strcmp(B.cur, B.base) != 0; }
+static void b_load(void) { g_list_play = B.mode == BR_PLAY; list_dir(B.cur, B.mode == BR_FOLDER, B.mode == BR_SEND || B.mode == BR_PLAY); B.up = strcmp(B.cur, B.base) != 0; }
 static int b_rows(void) { return g_ne + B.up; }
 static int b_vis(void) { return (SCR_H - HINTS_H - LIST_Y - 14 - (B.mode == BR_FOLDER ? 22 : 0)) / 50; }
 static void b_clamp(void) {
@@ -617,9 +619,11 @@ static void play_cores_for(const char *rom, const char *dflt) {
     }
     closedir(d); qsort(g_pc, g_npc, sizeof g_pc[0], pc_less);
 }
+static int not_a_game(const char *name);
 static char g_pm_core[100];
 static void play_go(const char *peer, const char *rom, int lan) {
     char core[100], sys[40], game[128], eg[300], er[PATH_MAX * 2], line[PATH_MAX * 2 + 500];
+    if (not_a_game(rom)) { note_open("Cannot play together", "That file is a save or other extra, not a game. Pick the game itself.", 0); return; }
     if (!play_core_for(rom, core, sizeof core, sys, sizeof sys)) { note_open("Cannot play together", "This system has no Netplay core on this device, so it cannot be played together over the internet.", 0); return; }
     if (g_pm_core[0]) snprintf(core, sizeof core, "%s", g_pm_core);                                   /* the host's choice (only ever one the list offered) */
     stem_of(rom, game, sizeof game); j_escape(eg, sizeof eg, game); j_escape(er, sizeof er, rom);
@@ -695,11 +699,17 @@ static Inv g_inv[MAXINV]; static int g_ninv; static int g_isel = 0; static char 
 static Inv *inv_find(const char *iid) { for (int i = 0; i < g_ninv; i++) if (!strcmp(g_inv[i].iid, iid)) return &g_inv[i]; return NULL; }
 static void inv_drop(const char *iid) { for (int i = 0; i < g_ninv; i++) if (!strcmp(g_inv[i].iid, iid)) { g_inv[i] = g_inv[--g_ninv]; return; } }
 static Inv *inv_first(void) { for (int i = 0; i < g_ninv; i++) if (!g_inv[i].later) return &g_inv[i]; return NULL; }
+static int not_a_game(const char *name) {                                         /* saves, states, pictures... that sit next to a game and share its name */
+    static const char *const x[] = { "srm", "sav", "rtc", "state", "png", "jpg", "jpeg", "bmp", "txt", "cfg", "xml", "db", "ips", "ups", "bps", "cht", "sub", "lrm", "bak", "tmp", "log", "json", NULL };
+    const char *dot = strrchr(name, '.'); if (!dot) return 0; dot++;
+    for (int i = 0; x[i]; i++) if (!strcasecmp(dot, x[i])) return 1;
+    return !strncasecmp(dot, "state", 5) || (!strncasecmp(dot, "st", 2) && dot[2] >= '0' && dot[2] <= '9' && !dot[3]);
+}
 static int find_rom(const Inv *v, char *out, int cap) {                           /* Roms/<system>/<game>.<any extension> */
     char dir[PATH_MAX], rel[200]; snprintf(rel, sizeof rel, "Roms/%s", v->system); join(dir, sizeof dir, sd_root(), rel);
     DIR *d = opendir(dir); if (!d) return 0; struct dirent *e; int ok = 0;
     while (!ok && (e = readdir(d))) {
-        if (e->d_name[0] == '.') continue; char st[160]; stem_of(e->d_name, st, sizeof st);
+        if (e->d_name[0] == '.' || not_a_game(e->d_name)) continue; char st[160]; stem_of(e->d_name, st, sizeof st);
         if (!strcasecmp(st, v->game)) { char p[PATH_MAX]; join(p, sizeof p, dir, e->d_name); struct stat sb; if (!stat(p, &sb) && S_ISREG(sb.st_mode)) { snprintf(out, cap, "%s", p); ok = 1; } }
     }
     closedir(d); return ok;
