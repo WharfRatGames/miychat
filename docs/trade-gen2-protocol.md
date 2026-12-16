@@ -1,9 +1,9 @@
-# Gen 2 trading: protocol (draft, nothing below is built yet except `msgd/src/gen2.h`)
+# Gen 2 trading: protocol (built 2026-12-16: Crystal, Gold and Silver verified against real saves; not yet tried between two devices)
 
 Same save-swap as Gen 1 (see `msgd/src/trade.h`, `server/trade.py`): each Miyoo edits its own `.srm`, the server only relays one Pokemon each way.
 
 ## Games and generations
-`game` in every trade frame becomes one of `red blue yellow` (Gen 1) or `crystal` (Gen 2). `gold` / `silver` are reserved and refused until their save layout is checked on a real device.
+`game` in every trade frame is one of `red blue yellow` (Gen 1) or `crystal gold silver` (Gen 2). Layouts checked on real saves: Crystal, Gold, Silver (fixtures in `msgd/tests/fixtures`). Gold/Silver share a layout; their backup copy is not a plain mirror, so it is left alone.
 The generation of a mon is implied by its game, so no new field is needed on `mon`:
 - Gen 1 `mon`: 110 hex chars = 33 data + 11 OT + 11 nickname (unchanged).
 - Gen 2 `mon`: 108 hex chars = 32 data + 11 OT + 11 nickname (`g2_mon`).
@@ -24,7 +24,7 @@ Applied by the RECEIVER's msgd in `trade_prepare` (it has `their_game` already) 
 ## msgd <-> app additions
 - `trade_games`: entries get `"gen":1|2`; Crystal listed when its ROM exists.
 - `trade_mons {v, from, for}`: `for` = the friend's game or generation; each mon gets `"no":"gen2_only|item|move|egg|mail"` when it cannot go there (empty = fine). Rows also carry `"item": <id>, "itemname": "King's Rock"`.
-- `trade_status.get` and `dest`: unchanged. Gen 2 arrivals always `dest:"box"` for now (party arrival needs a Gen 2 base-stat table).
+- `trade_status.get` and `dest`: unchanged. Gen 2 arrivals may go to the party (`dest:"party"`, the default) or a box; a full party uses a box. Party stats come from the Gen 2 base-stat table in `gen2.h` (from pokecrystal), full HP, no status, checked against the real starters in the three saves.
 - New `trade_notready` / `trade_error` reasons: `gen_mismatch` (cannot convert), `held_item`, `egg`, `mail`, `unsupported_game`, `bad_layout`.
 
 ## Both players confirm (protocol 3)
@@ -37,5 +37,12 @@ After the answering player picks a Pokemon, BOTH sides get a final confirm scree
 ## The trade scene
 The existing link-beam scene (`scr_trade.c`, shown on `trade_status go`) is reused unchanged for Gen 2. It only needs a generation-aware species name and evolution lookup (`mon_species`, `mon_evo`, `g1n_name`), including the held-item evolutions. Animated mockup: https://claude.ai/artifact/4ra3ug4w4Jd4PvLCffShMV
 
-## Not in this step
-Gold/Silver, party arrival for Gen 2, Gen 3. Server and app work starts after the mockup (artifact L7y3kuaUabPWZKp9RduTKT) is approved.
+## Save states, backups and the revert guard (msgd, `trade.h`)
+RetroArch (Onion: `savestate_auto_load`/`savestate_auto_save`, the game switcher) loads `states/<core>/<game>.state.auto` at launch and writes its memory back to the `.srm` on exit, which reverts a trade.
+- After a trade write and after a restore, msgd renames that game's `.state.auto` (and `.png`) to `.state.auto.before-trade`; an undo renames it back. `trade_status {state:"written", auto_state:0|1}` and `trade_restored {auto_state}` say whether one was set aside (the done screen then adds "Do not load an older save state").
+- Backups (`Saves/Trade backups`, newest 20 per game): one before the write and one of the NEW save right after it.
+- Revert guard: after each trade msgd stores `trade_guard` (save path, pre-trade copy, post-trade copy, time; up to 8 games). Every 15 s (`MIYCHAT_GUARD_MS` for tests), when RetroArch is not running: save == post copy -> keep watching; save == pre copy byte for byte -> it was reverted: write the post copy back, set the state aside again, `trade_reverted {auto_state}` to the app (message "Trade restored") and a banner if the app is closed; anything else (played) -> forget. A restore or an undo forgets the entry; entries expire after 3 days.
+- Not covered: numbered state slots (`.state`, `.state1`...) loaded by hand; Syncthing (see resume.md) syncs the saves and states folders two ways.
+
+## Not built
+Gen 3 (GBA saves), a trade history screen.
