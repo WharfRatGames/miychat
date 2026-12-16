@@ -104,12 +104,28 @@ class Gold(T):
         b = bytearray(open(self.srm, "rb").read()); b[0x2100] ^= 1; open(self.srm, "wb").write(b); self.assertEqual(self.run_("list")[0], 2)
 
 
+class Silver(Gold):
+    """A real new-game Silver save (made on a Miyoo): same layout as Gold, checked on the real file."""
+    FIXTURE = "silver_new.srm"
+    def setUp(self):
+        self.d = tempfile.mkdtemp(); self.srm = os.path.join(self.d, "s.srm"); self.bk = os.path.join(self.d, "bk"); os.makedirs(self.bk)
+        shutil.copy(os.path.join(HERE, "fixtures", "silver_new.srm"), self.srm)
+    def sums_ok(self, b):
+        self.assertEqual(b[0x2D69] | b[0x2D6A] << 8, sum(b[0x2009:0x2D69]) & 0xFFFF); self.assertEqual((b[0x2008], b[0x2D6B]), (0x63, 0x7F))
+    def test_real_save_lists_the_starter(self):
+        rc, l = self.run_("list"); self.assertEqual(rc, 0)
+        self.assertEqual([(e["where"], e["species"], e["name"], e["level"], e["item"]) for e in l], [("party", 155, "CYNDAQUIL", 5, 173)])
+    def test_put_into_box_keeps_every_checksum_and_marks_the_dex(self):
+        rc, o = self.run_("put", self.bk, mon(ABRA, 12, nick="ABRA")); self.assertEqual((rc, o["box"]), (0, 0)); self.sums_ok(self.save())
+        rc, l = self.run_("list"); self.assertEqual([(e["where"], e["name"]) for e in l], [("party", "CYNDAQUIL"), ("box", "ABRA")])
+
+
 class BoxInUse(unittest.TestCase):
     """The box in use is wCurBox (Crystal 0x2700, Gold 0x2724): Pokemon go there first, listing and taking use it."""
     def run_(self, srm, bk, *a):
         p = subprocess.run([MSGD, "g2", a[0], srm, *a[1:]], capture_output=True, text=True); return p.returncode, json.loads(p.stdout)
     def test_both_games(self):
-        for fixture, curbox, live in (("crystal_new.srm", 0x2700, 0x2D10), ("gold_new.srm", 0x2724, 0x2D6C)):
+        for fixture, curbox, live in (("crystal_new.srm", 0x2700, 0x2D10), ("gold_new.srm", 0x2724, 0x2D6C), ("silver_new.srm", 0x2724, 0x2D6C)):
             d = tempfile.mkdtemp(); srm = os.path.join(d, "x.srm"); bk = os.path.join(d, "bk"); os.makedirs(bk)
             b = bytearray(open(os.path.join(HERE, "fixtures", fixture), "rb").read()); b[curbox] = 2          # box 3 in use
             b[0x4000 + 2 * 0x450:0x4000 + 3 * 0x450] = b[live:live + 0x450]                                  # its stored copy matches the live one
