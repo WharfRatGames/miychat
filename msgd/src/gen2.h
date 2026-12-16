@@ -1,0 +1,201 @@
+/* gen2.h - Pokemon Crystal (Game Boy Color, Gen 2) save files, for Miychat's save-swap trade.
+ *
+ * Same idea as gen1.h: edit the 32 KiB battery save (.srm) itself, whatever core wrote it.
+ * CRYSTAL ONLY so far: every offset below was checked against a real Crystal save made on a Miyoo
+ * (main checksum and backup checksum both match). Gold/Silver use other offsets and are NOT supported
+ * until a real Gold/Silver save has been checked (g2_valid refuses them).
+ * Layout: main data 0x2009..0x2B82, 16-bit sum at 0x2D0D, check bytes 0x63 (0x2008) and 0x7F (0x2D0F);
+ * a backup copy of the same data at 0x1209 with its sum at 0x1F0D. Party at 0x2865 (count, 7 species
+ * bytes, 6 x 48-byte Pokemon, 6 x 11 OT names, 6 x 11 nicknames). Pokedex owned 0x2A27, seen 0x2A47
+ * (32 bytes each). The box in use is live at 0x2D10; PC boxes 1-7 at 0x4000 and 8-14 at 0x6000, each
+ * 0x450 bytes: count, 21 species bytes, 20 x 32-byte Pokemon at +22, OT names at +662, nicknames at +882.
+ * A box Pokemon is the first 32 bytes of a party one (level is byte 31 in both), so a received Pokemon
+ * goes into a box and the game works out its stats and HP when it is withdrawn.
+ */
+#ifndef GEN2_H
+#define GEN2_H
+#include "gen1.h"
+
+#define G2_MAIN_A   0x2009
+#define G2_MAIN_Z   0x2B83
+#define G2_CS       0x2D0D
+#define G2_BAK_A    0x1209
+#define G2_BAK_CS   0x1F0D
+#define G2_PARTY    0x2865
+#define G2_DEX_OWN  0x2A27
+#define G2_DEX_SEEN 0x2A47
+#define G2_CURBOX_N 0x2724      /* box number in use (low 4 bits): read from the live save, not yet seen to change */
+#define G2_CURBOX   0x2D10
+#define G2_BOXLEN   0x450
+#define G2_BOXCAP   20
+#define G2_EGG      0xFD
+
+typedef struct { uint8_t raw[32]; uint8_t ot[11]; uint8_t nick[11]; } g2_mon;      /* what travels in an offer: 54 bytes */
+
+static const char *const g2_extra[100] = { "CHIKORITA", "BAYLEEF", "MEGANIUM", "CYNDAQUIL", "QUILAVA", "TYPHLOSION", "TOTODILE", "CROCONAW", "FERALIGATR", "SENTRET", "FURRET", "HOOTHOOT", "NOCTOWL", "LEDYBA", "LEDIAN", "SPINARAK", "ARIADOS", "CROBAT", "CHINCHOU", "LANTURN", "PICHU", "CLEFFA", "IGGLYBUFF", "TOGEPI", "TOGETIC", "NATU", "XATU", "MAREEP", "FLAAFFY", "AMPHAROS", "BELLOSSOM", "MARILL", "AZUMARILL", "SUDOWOODO", "POLITOED", "HOPPIP", "SKIPLOOM", "JUMPLUFF", "AIPOM", "SUNKERN", "SUNFLORA", "YANMA", "WOOPER", "QUAGSIRE", "ESPEON", "UMBREON", "MURKROW", "SLOWKING", "MISDREAVUS", "UNOWN", "WOBBUFFET", "GIRAFARIG", "PINECO", "FORRETRESS", "DUNSPARCE", "GLIGAR", "STEELIX", "SNUBBULL", "GRANBULL", "QWILFISH", "SCIZOR", "SHUCKLE", "HERACROSS", "SNEASEL", "TEDDIURSA", "URSARING", "SLUGMA", "MAGCARGO", "SWINUB", "PILOSWINE", "CORSOLA", "REMORAID", "OCTILLERY", "DELIBIRD", "MANTINE", "SKARMORY", "HOUNDOUR", "HOUNDOOM", "KINGDRA", "PHANPY", "DONPHAN", "PORYGON2", "STANTLER", "SMEARGLE", "TYROGUE", "HITMONTOP", "SMOOCHUM", "ELEKID", "MAGBY", "MILTANK", "BLISSEY", "RAIKOU", "ENTEI", "SUICUNE", "LARVITAR", "PUPITAR", "TYRANITAR", "LUGIA", "HO-OH", "CELEBI" };
+static const char *g2_name(int s) { return s >= 1 && s <= 151 ? g1_dex[s - 1] : s >= 152 && s <= 251 ? g2_extra[s - 152] : ""; }
+static int g2_valid_species(int s) { return s >= 1 && s <= 251; }
+
+static void g2_text(const uint8_t *t, int n, char *out) {
+    int k = 0;
+    for (int i = 0; i < n && t[i] != 0x50; i++) {
+        uint8_t c = t[i]; char ch = '?';
+        if (c >= 0x80 && c <= 0x99) ch = (char)('A' + c - 0x80); else if (c >= 0xA0 && c <= 0xB9) ch = (char)('a' + c - 0xA0);
+        else if (c >= 0xF6 && c <= 0xFF) ch = (char)('0' + c - 0xF6); else if (c == 0x7F) ch = ' ';
+        else if (c == 0xE8) ch = '.'; else if (c == 0xE3) ch = '-'; else if (c == 0xE7) ch = '!'; else if (c == 0xE6) ch = '?'; else if (c == 0xF4) ch = ',';
+        out[k++] = ch;
+    }
+    out[k] = 0;
+}
+static void g2_encode(const char *s, uint8_t *t, int n) {
+    int i = 0;
+    for (; s[i] && i < n - 1; i++) { char c = s[i]; t[i] = c >= 'A' && c <= 'Z' ? (uint8_t)(0x80 + c - 'A') : c >= 'a' && c <= 'z' ? (uint8_t)(0xA0 + c - 'a') : c >= '0' && c <= '9' ? (uint8_t)(0xF6 + c - '0') : c == '-' ? 0xE3 : c == '.' ? 0xE8 : 0x7F; }
+    for (; i < n; i++) t[i] = 0x50;
+}
+static int g2_text_ok(const uint8_t *t) {                             /* a terminator within 11 bytes, and only text before it */
+    for (int i = 0; i < 11; i++) { if (t[i] == 0x50) return i > 0; if (t[i] < 0x7F) return 0; }
+    return 0;
+}
+static void g2_text_norm(uint8_t *t) { int i = 0; while (i < 11 && t[i] != 0x50) i++; for (; i < 11; i++) t[i] = 0x50; }
+
+static uint16_t g2_sum(const uint8_t *b, int a, int z) { uint16_t s = 0; for (int i = a; i < z; i++) s = (uint16_t)(s + b[i]); return s; }
+static int g2_curbox(const uint8_t *b) { return (b[G2_CURBOX_N] & 0x0F) % 14; }
+static uint8_t *g2_boxp(uint8_t *b, int box) { return b + (box < 7 ? 0x4000 : 0x6000) + (box % 7) * G2_BOXLEN; }
+static uint8_t *g2_boxdata(uint8_t *b, int box) { return box == g2_curbox(b) ? b + G2_CURBOX : g2_boxp(b, box); }
+static void g2_fix(uint8_t *b) {                                      /* after an edit: store the live box in its slot, refresh the backup copy, both sums */
+    memcpy(g2_boxp(b, g2_curbox(b)), b + G2_CURBOX, G2_BOXLEN);
+    uint16_t s = g2_sum(b, G2_MAIN_A, G2_MAIN_Z);
+    b[G2_CS] = (uint8_t)s; b[G2_CS + 1] = (uint8_t)(s >> 8);
+    memcpy(b + G2_BAK_A, b + G2_MAIN_A, G2_MAIN_Z - G2_MAIN_A);
+    b[G2_BAK_CS] = (uint8_t)s; b[G2_BAK_CS + 1] = (uint8_t)(s >> 8);
+}
+/* 1 = a Crystal save whose main checksum is right (never saved, other game, damaged = 0) */
+static int g2_valid(const uint8_t *b, long len) {
+    if (len != G1_SIZE) return 0;
+    if (b[0x2008] != 0x63 || b[0x2D0F] != 0x7F) return 0;
+    if ((b[G2_CS] | b[G2_CS + 1] << 8) != g2_sum(b, G2_MAIN_A, G2_MAIN_Z)) return 0;
+    if (b[G2_PARTY] > 6 || b[G2_CURBOX] > G2_BOXCAP) return 0;
+    return 1;
+}
+static int g2_load(const char *path, uint8_t *b) {
+    FILE *f = fopen(path, "rb"); if (!f) return 0;
+    long n = (long)fread(b, 1, G1_SIZE + 1, f); fclose(f);
+    return g2_valid(b, n);
+}
+
+typedef struct { g1_ref ref; int species; int level; int item; char nick[12]; } g2_ent;
+/* g2_list: every Pokemon that can be traded (party first, then boxes 1..14); eggs are left out */
+static int g2_list(uint8_t *b, g2_ent *out, int max) {
+    int n = 0;
+    for (int i = 0; i < b[G2_PARTY] && n < max; i++) {
+        const uint8_t *m = b + G2_PARTY + 8 + i * 48;
+        if (b[G2_PARTY + 1 + i] == G2_EGG || !g2_valid_species(m[0])) continue;
+        out[n].ref = (g1_ref){1, 0, i}; out[n].species = m[0]; out[n].level = m[31]; out[n].item = m[1];
+        g2_text(b + G2_PARTY + 8 + 288 + 66 + i * 11, 11, out[n].nick); n++;
+    }
+    for (int bx = 0; bx < 14; bx++) {
+        uint8_t *d = g2_boxdata(b, bx); int c = d[0]; if (c > G2_BOXCAP) continue;
+        for (int i = 0; i < c && n < max; i++) {
+            const uint8_t *m = d + 22 + i * 32;
+            if (d[1 + i] == G2_EGG || !g2_valid_species(m[0])) continue;
+            out[n].ref = (g1_ref){0, bx, i}; out[n].species = m[0]; out[n].level = m[31]; out[n].item = m[1];
+            g2_text(d + 662 + 220 + i * 11, 11, out[n].nick); n++;
+        }
+    }
+    return n;
+}
+
+/* g2_take: copy the Pokemon out and remove it (never the last party member, never an egg). 1 = done */
+static int g2_take(uint8_t *b, const g1_ref *r, g2_mon *m) {
+    uint8_t *ot = b + G2_PARTY + 8 + 288, *nk = ot + 66;
+    if (r->party) {
+        int c = b[G2_PARTY]; if (r->idx < 0 || r->idx >= c || c <= 1) return 0;
+        uint8_t *p = b + G2_PARTY + 8 + r->idx * 48;
+        if (b[G2_PARTY + 1 + r->idx] == G2_EGG || !g2_valid_species(p[0])) return 0;
+        memcpy(m->raw, p, 32); memcpy(m->ot, ot + r->idx * 11, 11); memcpy(m->nick, nk + r->idx * 11, 11);
+        for (int i = r->idx; i < c - 1; i++) {
+            b[G2_PARTY + 1 + i] = b[G2_PARTY + 2 + i];
+            memcpy(b + G2_PARTY + 8 + i * 48, b + G2_PARTY + 8 + (i + 1) * 48, 48);
+            memcpy(ot + i * 11, ot + (i + 1) * 11, 11); memcpy(nk + i * 11, nk + (i + 1) * 11, 11);
+        }
+        memset(b + G2_PARTY + 8 + (c - 1) * 48, 0, 48); memset(ot + (c - 1) * 11, 0x50, 11); memset(nk + (c - 1) * 11, 0x50, 11);
+        b[G2_PARTY + 1 + (c - 1)] = 0xFF; b[G2_PARTY] = (uint8_t)(c - 1);
+    } else {
+        if (r->box < 0 || r->box > 13) return 0;
+        uint8_t *d = g2_boxdata(b, r->box); int c = d[0];
+        if (c > G2_BOXCAP || r->idx < 0 || r->idx >= c || d[1 + r->idx] == G2_EGG || !g2_valid_species(d[22 + r->idx * 32])) return 0;
+        memcpy(m->raw, d + 22 + r->idx * 32, 32); memcpy(m->ot, d + 662 + r->idx * 11, 11); memcpy(m->nick, d + 882 + r->idx * 11, 11);
+        for (int i = r->idx; i < c - 1; i++) {
+            d[1 + i] = d[2 + i];
+            memcpy(d + 22 + i * 32, d + 22 + (i + 1) * 32, 32); memcpy(d + 662 + i * 11, d + 662 + (i + 1) * 11, 11); memcpy(d + 882 + i * 11, d + 882 + (i + 1) * 11, 11);
+        }
+        memset(d + 22 + (c - 1) * 32, 0, 32); memset(d + 662 + (c - 1) * 11, 0x50, 11); memset(d + 882 + (c - 1) * 11, 0x50, 11);
+        d[1 + (c - 1)] = 0xFF; d[0] = (uint8_t)(c - 1);
+    }
+    g2_fix(b);
+    return 1;
+}
+
+static int g2_is_mail(int it) { return it == 0x9E || (it >= 0xB5 && it <= 0xBD); }      /* mail text is stored elsewhere, so it cannot travel */
+/* An offer is only used if it looks like a real Pokemon. 1 = ok */
+static int g2_mon_ok(g2_mon *m) {
+    g2_text_norm(m->ot); g2_text_norm(m->nick);
+    const uint8_t *r = m->raw;
+    if (!g2_valid_species(r[0])) return 0;
+    if (r[31] < 2 || r[31] > 100) return 0;                            /* level (an egg is not a level-1 Pokemon here) */
+    if (g2_is_mail(r[1]) || r[1] > 190) return 0;
+    for (int i = 0; i < 4; i++) if (r[2 + i] > 251) return 0;
+    if (!r[2]) return 0;                                               /* at least one move */
+    if (!g2_text_ok(m->ot) || !g2_text_ok(m->nick)) return 0;
+    return 1;
+}
+
+/* Trade evolution: the old four and the five that need a held item (the item is used up). New species, 0 = none. */
+static int g2_trade_evo(int s, int item, int *use_item) {
+    *use_item = 0;
+    switch (s) {
+    case 64: return 65;  case 67: return 68;  case 75: return 76;  case 93: return 94;       /* Kadabra, Machoke, Graveler, Haunter */
+    }
+    *use_item = 1;
+    if (s == 95 && item == 0x8F) return 208;   /* Onix + Metal Coat -> Steelix */
+    if (s == 123 && item == 0x8F) return 212;  /* Scyther + Metal Coat -> Scizor */
+    if (s == 61 && item == 0x52) return 186;   /* Poliwhirl + King's Rock -> Politoed */
+    if (s == 79 && item == 0x52) return 199;   /* Slowpoke + King's Rock -> Slowking */
+    if (s == 117 && item == 0x97) return 230;  /* Seadra + Dragon Scale -> Kingdra */
+    if (s == 137 && item == 0xAC) return 233;  /* Porygon + Up-Grade -> Porygon2 */
+    *use_item = 0; return 0;
+}
+static int g2_evolve(g2_mon *m) {
+    int used; int to = g2_trade_evo(m->raw[0], m->raw[1], &used); if (!to) return 0;
+    char cur[12]; g2_text(m->nick, 11, cur);
+    int was_default = !strcasecmp(cur, g2_name(m->raw[0]));
+    m->raw[0] = (uint8_t)to; if (used) m->raw[1] = 0;
+    if (was_default) g2_encode(g2_name(to), m->nick, 11);
+    return to;
+}
+
+/* g2_put: add to the first PC box with room (the box in use first). Box 0..13, -1 = every box is full. Marks the Pokedex. */
+static int g2_put(uint8_t *b, const g2_mon *m) {
+    int cur = g2_curbox(b);
+    for (int k = 0; k < 14; k++) {
+        int bx = (cur + k) % 14; uint8_t *d = g2_boxdata(b, bx); int c = d[0];
+        if (c >= G2_BOXCAP) continue;
+        d[1 + c] = m->raw[0]; d[2 + c] = 0xFF;
+        memcpy(d + 22 + c * 32, m->raw, 32); memcpy(d + 662 + c * 11, m->ot, 11); memcpy(d + 882 + c * 11, m->nick, 11);
+        d[0] = (uint8_t)(c + 1);
+        int dn = m->raw[0] - 1;
+        b[G2_DEX_OWN + dn / 8] |= (uint8_t)(1 << (dn % 8)); b[G2_DEX_SEEN + dn / 8] |= (uint8_t)(1 << (dn % 8));
+        g2_fix(b);
+        return bx;
+    }
+    return -1;
+}
+static void g2_mon_hex(const g2_mon *m, char *out) { g1_hex(m->raw, 32, out); g1_hex(m->ot, 11, out + 64); g1_hex(m->nick, 11, out + 86); }   /* 108 chars + NUL */
+static int g2_mon_unhex(const char *s, g2_mon *m) {
+    if (strlen(s) != 108) return 0;
+    char t[65];
+    memcpy(t, s, 64); t[64] = 0; if (!g1_unhex(t, m->raw, 32)) return 0;
+    memcpy(t, s + 64, 22); t[22] = 0; if (!g1_unhex(t, m->ot, 11)) return 0;
+    memcpy(t, s + 86, 22); t[22] = 0; return g1_unhex(t, m->nick, 11);
+}
+#endif

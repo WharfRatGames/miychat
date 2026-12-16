@@ -896,6 +896,7 @@ static void set_state(const char *s) {
 
 #include "xfer.h"
 #include "gen1.h"
+#include "gen2.h"
 #include "play.h"
 #include "trade.h"
 
@@ -1502,6 +1503,32 @@ int main(int argc, char **argv) {
             if (!inparty && bx < 0) { printf("{\"ok\":false,\"err\":\"boxes full\"}\n"); return 4; }
             if (!g1_store(path, sv)) { printf("{\"ok\":false,\"err\":\"write failed\"}\n"); return 5; }
             printf("{\"ok\":true,\"where\":\"%s\",\"box\":%d,\"species\":%d,\"evolved\":%d}\n", inparty ? "party" : "box", bx, m.raw[0], ev ? 1 : 0); return 0;
+        }
+        return 2;
+    }
+    if (argc >= 4 && !strcmp(argv[1], "g2")) {                        /* g2 list SRM | g2 take SRM BACKUPDIR party|boxN IDX | g2 put SRM BACKUPDIR HEX: Gen 2 (Crystal) save tools (tests, support) */
+        static uint8_t sv[G1_SIZE + 1]; const char *cmd = argv[2], *path = argv[3];
+        if (!g2_load(path, sv)) { printf("{\"ok\":false,\"err\":\"not a Crystal save\"}\n"); return 2; }
+        if (!strcmp(cmd, "list")) {
+            static g2_ent en[300]; int n = g2_list(sv, en, 300); printf("[");
+            for (int i = 0; i < n; i++) printf("%s{\"where\":\"%s\",\"box\":%d,\"idx\":%d,\"species\":%d,\"name\":\"%s\",\"level\":%d,\"item\":%d,\"nick\":\"%s\"}", i ? "," : "", en[i].ref.party ? "party" : "box", en[i].ref.box, en[i].ref.idx, en[i].species, g2_name(en[i].species), en[i].level, en[i].item, en[i].nick);
+            printf("]\n"); return 0;
+        }
+        if (!strcmp(cmd, "take") && argc >= 7) {
+            int isp = !strcmp(argv[5], "party"); if (!isp && strncmp(argv[5], "box", 3)) return 2; g1_ref r = {isp, isp ? 0 : atoi(argv[5] + 3), atoi(argv[6])};
+            g2_mon m;
+            if (!g1_backup(path, argv[4])) { printf("{\"ok\":false,\"err\":\"backup failed\"}\n"); return 3; }
+            if (!g2_take(sv, &r, &m)) { printf("{\"ok\":false,\"err\":\"cannot take\"}\n"); return 4; }
+            if (!g1_store(path, sv)) { printf("{\"ok\":false,\"err\":\"write failed\"}\n"); return 5; }
+            char hx[109]; g2_mon_hex(&m, hx); printf("{\"ok\":true,\"mon\":\"%s\"}\n", hx); return 0;
+        }
+        if (!strcmp(cmd, "put") && argc >= 6) {
+            g2_mon m; if (!g2_mon_unhex(argv[5], &m) || !g2_mon_ok(&m)) { printf("{\"ok\":false,\"err\":\"bad pokemon\"}\n"); return 4; }
+            if (!g1_backup(path, argv[4])) { printf("{\"ok\":false,\"err\":\"backup failed\"}\n"); return 3; }
+            int ev = g2_evolve(&m); int bx = g2_put(sv, &m);
+            if (bx < 0) { printf("{\"ok\":false,\"err\":\"boxes full\"}\n"); return 4; }
+            if (!g1_store(path, sv)) { printf("{\"ok\":false,\"err\":\"write failed\"}\n"); return 5; }
+            printf("{\"ok\":true,\"box\":%d,\"species\":%d,\"evolved\":%d}\n", bx, m.raw[0], ev ? 1 : 0); return 0;
         }
         return 2;
     }
