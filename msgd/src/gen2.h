@@ -36,6 +36,9 @@ typedef struct { uint8_t raw[32]; uint8_t ot[11]; uint8_t nick[11]; } g2_mon;   
 
 static const char *const g2_extra[100] = { "CHIKORITA", "BAYLEEF", "MEGANIUM", "CYNDAQUIL", "QUILAVA", "TYPHLOSION", "TOTODILE", "CROCONAW", "FERALIGATR", "SENTRET", "FURRET", "HOOTHOOT", "NOCTOWL", "LEDYBA", "LEDIAN", "SPINARAK", "ARIADOS", "CROBAT", "CHINCHOU", "LANTURN", "PICHU", "CLEFFA", "IGGLYBUFF", "TOGEPI", "TOGETIC", "NATU", "XATU", "MAREEP", "FLAAFFY", "AMPHAROS", "BELLOSSOM", "MARILL", "AZUMARILL", "SUDOWOODO", "POLITOED", "HOPPIP", "SKIPLOOM", "JUMPLUFF", "AIPOM", "SUNKERN", "SUNFLORA", "YANMA", "WOOPER", "QUAGSIRE", "ESPEON", "UMBREON", "MURKROW", "SLOWKING", "MISDREAVUS", "UNOWN", "WOBBUFFET", "GIRAFARIG", "PINECO", "FORRETRESS", "DUNSPARCE", "GLIGAR", "STEELIX", "SNUBBULL", "GRANBULL", "QWILFISH", "SCIZOR", "SHUCKLE", "HERACROSS", "SNEASEL", "TEDDIURSA", "URSARING", "SLUGMA", "MAGCARGO", "SWINUB", "PILOSWINE", "CORSOLA", "REMORAID", "OCTILLERY", "DELIBIRD", "MANTINE", "SKARMORY", "HOUNDOUR", "HOUNDOOM", "KINGDRA", "PHANPY", "DONPHAN", "PORYGON2", "STANTLER", "SMEARGLE", "TYROGUE", "HITMONTOP", "SMOOCHUM", "ELEKID", "MAGBY", "MILTANK", "BLISSEY", "RAIKOU", "ENTEI", "SUICUNE", "LARVITAR", "PUPITAR", "TYRANITAR", "LUGIA", "HO-OH", "CELEBI" };
 static const char *g2_name(int s) { return s >= 1 && s <= 151 ? g1_dex[s - 1] : s >= 152 && s <= 251 ? g2_extra[s - 152] : ""; }
+/* Held item names by item id 1..190 (from the pokecrystal item name table; unused ids are "?") */
+static const char *const g2_items[190] = { "MASTER BALL", "ULTRA BALL", "BRIGHTPOWDER", "GREAT BALL", "# BALL", "?", "BICYCLE", "MOON STONE", "ANTIDOTE", "BURN HEAL", "ICE HEAL", "AWAKENING", "PARLYZ HEAL", "FULL RESTORE", "MAX POTION", "HYPER POTION", "SUPER POTION", "POTION", "ESCAPE ROPE", "REPEL", "MAX ELIXER", "FIRE STONE", "THUNDERSTONE", "WATER STONE", "?", "HP UP", "PROTEIN", "IRON", "CARBOS", "LUCKY PUNCH", "CALCIUM", "RARE CANDY", "X ACCURACY", "LEAF STONE", "METAL POWDER", "NUGGET", "# DOLL", "FULL HEAL", "REVIVE", "MAX REVIVE", "GUARD SPEC.", "SUPER REPEL", "MAX REPEL", "DIRE HIT", "?", "FRESH WATER", "SODA POP", "LEMONADE", "X ATTACK", "?", "X DEFEND", "X SPEED", "X SPECIAL", "COIN CASE", "ITEMFINDER", "?", "EXP.SHARE", "OLD ROD", "GOOD ROD", "SILVER LEAF", "SUPER ROD", "PP UP", "ETHER", "MAX ETHER", "ELIXER", "RED SCALE", "SECRETPOTION", "S.S.TICKET", "MYSTERY EGG", "CLEAR BELL", "SILVER WING", "MOOMOO MILK", "QUICK CLAW", "PSNCUREBERRY", "GOLD LEAF", "SOFT SAND", "SHARP BEAK", "PRZCUREBERRY", "BURNT BERRY", "ICE BERRY", "POISON BARB", "KING'S ROCK", "BITTER BERRY", "MINT BERRY", "RED APRICORN", "TINYMUSHROOM", "BIG MUSHROOM", "SILVERPOWDER", "BLU APRICORN", "?", "AMULET COIN", "YLW APRICORN", "GRN APRICORN", "CLEANSE TAG", "MYSTIC WATER", "TWISTEDSPOON", "WHT APRICORN", "BLACKBELT", "BLK APRICORN", "?", "PNK APRICORN", "BLACKGLASSES", "SLOWPOKETAIL", "PINK BOW", "STICK", "SMOKE BALL", "NEVERMELTICE", "MAGNET", "MIRACLEBERRY", "PEARL", "BIG PEARL", "EVERSTONE", "SPELL TAG", "RAGECANDYBAR", "GS BALL", "BLUE CARD", "MIRACLE SEED", "THICK CLUB", "FOCUS BAND", "?", "ENERGYPOWDER", "ENERGY ROOT", "HEAL POWDER", "REVIVAL HERB", "HARD STONE", "LUCKY EGG", "CARD KEY", "MACHINE PART", "EGG TICKET", "LOST ITEM", "STARDUST", "STAR PIECE", "BASEMENT KEY", "PASS", "?", "?", "?", "CHARCOAL", "BERRY JUICE", "SCOPE LENS", "?", "?", "METAL COAT", "DRAGON FANG", "?", "LEFTOVERS", "?", "?", "?", "MYSTERYBERRY", "DRAGON SCALE", "BERSERK GENE", "?", "?", "?", "SACRED ASH", "HEAVY BALL", "FLOWER MAIL", "LEVEL BALL", "LURE BALL", "FAST BALL", "?", "LIGHT BALL", "FRIEND BALL", "MOON BALL", "LOVE BALL", "NORMAL BOX", "GORGEOUS BOX", "SUN STONE", "POLKADOT BOW", "?", "UP-GRADE", "BERRY", "GOLD BERRY", "SQUIRTBOTTLE", "?", "PARK BALL", "RAINBOW WING", "?", "BRICK PIECE", "SURF MAIL", "LITEBLUEMAIL", "PORTRAITMAIL", "LOVELY MAIL", "EON MAIL", "MORPH MAIL", "BLUESKY MAIL", "MUSIC MAIL", "MIRAGE MAIL", "?" };
+static const char *g2_item_name(int id) { return id >= 1 && id <= 190 ? g2_items[id - 1] : ""; }
 static int g2_valid_species(int s) { return s >= 1 && s <= 251; }
 
 static void g2_text(const uint8_t *t, int n, char *out) {
@@ -115,6 +118,14 @@ static int g2_list(uint8_t *b, g2_ent *out, int max) {
     return n;
 }
 
+/* g2_peek: read the Pokemon's data without changing the save. 1 = there is one */
+static int g2_peek(uint8_t *b, const g1_ref *r, g2_mon *m) {
+    memset(m, 0, sizeof *m);
+    if (r->party) { if (r->idx < 0 || r->idx >= b[G2_PARTY] || r->idx > 5) return 0; memcpy(m->raw, b + G2_PARTY + 8 + r->idx * 48, 32); return 1; }
+    if (r->box < 0 || r->box >= G2_BOXES) return 0;
+    uint8_t *d = g2_boxdata(b, r->box); if (d[0] > G2_BOXCAP || r->idx < 0 || r->idx >= d[0]) return 0;
+    memcpy(m->raw, d + 22 + r->idx * 32, 32); return 1;
+}
 /* g2_take: copy the Pokemon out and remove it (never the last party member, never an egg). 1 = done */
 static int g2_take(uint8_t *b, const g1_ref *r, g2_mon *m) {
     uint8_t *ot = b + G2_PARTY + 8 + 288, *nk = ot + 66;
@@ -207,5 +218,25 @@ static int g2_mon_unhex(const char *s, g2_mon *m) {
     memcpy(t, s, 64); t[64] = 0; if (!g1_unhex(t, m->raw, 32)) return 0;
     memcpy(t, s + 64, 22); t[22] = 0; if (!g1_unhex(t, m->ot, 11)) return 0;
     memcpy(t, s + 86, 22); t[22] = 0; return g1_unhex(t, m->nick, 11);
+}
+
+/* g2_find: like g1_find, for a Gen 2 save (newest valid one in any core's folder) */
+static int g2_find(const char *savesroot, const char *game, char *out, size_t outn) {
+    DIR *d = opendir(savesroot); if (!d) return 0;
+    uint8_t *buf = malloc(G1_SIZE + 1); if (!buf) { closedir(d); return 0; }
+    struct dirent *e; time_t best = 0; int found = 0;
+    while ((e = readdir(d))) {
+        if (e->d_name[0] == '.') continue;
+        char p[1100]; snprintf(p, sizeof p, "%.400s/%.200s/%.400s.srm", savesroot, e->d_name, game);
+        struct stat st; if (stat(p, &st) || !S_ISREG(st.st_mode) || st.st_size != G1_SIZE) continue;
+        if (!g2_load(p, buf)) continue;
+        if (!found || st.st_mtime > best) { best = st.st_mtime; snprintf(out, outn, "%s", p); found = 1; }
+    }
+    closedir(d); free(buf); return found;
+}
+/* Pokemon Crystal / Gold / Silver ROM names (not Pinball, cards...) and which one */
+static const char *g2_variant_of(const char *name) {
+    if (strncasecmp(name, "Pokemon", 7) && strncasecmp(name, "Pok\xc3\xa9mon", 8)) return "";
+    return strcasestr(name, "Crystal Version") ? "crystal" : strcasestr(name, "Gold Version") ? "gold" : strcasestr(name, "Silver Version") ? "silver" : "";
 }
 #endif

@@ -896,7 +896,7 @@ static void set_state(const char *s) {
 
 #include "xfer.h"
 #include "gen1.h"
-#include "gen2.h"
+#include "gen12.h"
 #include "play.h"
 #include "trade.h"
 
@@ -1525,7 +1525,7 @@ int main(int argc, char **argv) {
         if (!strcmp(cmd, "put") && argc >= 6) {
             g2_mon m; if (!g2_mon_unhex(argv[5], &m) || !g2_mon_ok(&m)) { printf("{\"ok\":false,\"err\":\"bad pokemon\"}\n"); return 4; }
             if (!g1_backup(path, argv[4])) { printf("{\"ok\":false,\"err\":\"backup failed\"}\n"); return 3; }
-            int ev = g2_evolve(&m); int bx = g2_put(sv, &m);
+            int ev = argc >= 7 && !strcmp(argv[6], "noevo") ? 0 : g2_evolve(&m); int bx = g2_put(sv, &m);        /* noevo: set a save up without a trade evolution (tests) */
             if (bx < 0) { printf("{\"ok\":false,\"err\":\"boxes full\"}\n"); return 4; }
             if (!g1_store(path, sv)) { printf("{\"ok\":false,\"err\":\"write failed\"}\n"); return 5; }
             printf("{\"ok\":true,\"box\":%d,\"species\":%d,\"evolved\":%d}\n", bx, m.raw[0], ev ? 1 : 0); return 0;
