@@ -42,6 +42,7 @@ int ui_init(const char *assets) {
 }
 
 void ui_background(SDL_Surface *s) {
+    gfx_selband(0, 0);
     static const uint32_t sky[5] = { 0x38a8f0, 0x58b8f4, 0x7cc8f8, 0xa0d8fc, 0xc4e8fe };
     for (int i = 0; i < 5; i++) gfx_rect(s, 0, i * 96, SCR_W, 96, sky[i]);
     gfx_rect(s, 0, SCR_H - 70, SCR_W, 70, C_GRASS);                              /* pixel grass strip */
@@ -145,16 +146,16 @@ void ui_actionbar(SDL_Surface *s, const char *const *labels, const char *const *
     const int M = 12, GAP = 10; int w = (SCR_W - 2 * M - GAP * (n - 1)) / n;
     for (int i = 0; i < n; i++) {
         int x = M + i * (w + GAP), on = i == sel;
-        if (on) gfx_box(s, x - 4, BAR_Y - 4, w + 8, BAR_H + 8, 3, C_WHITE, C_WHITE, 0);                  /* focus ring */
+        if (on) gfx_box(s, x - 4, BAR_Y - 4, w + 8, BAR_H + 8, 3, 0xffdf4d, 0xffdf4d, 0);                  /* focus ring */
         int dim = labels[i][0] == '~';                                                                   /* greyed out: nothing to open */
-        gfx_box(s, x, BAR_Y, w, BAR_H, 3, C_INK, on ? C_GREEN : dim ? 0x78a0b8 : C_BLUE, 3);
+        gfx_box(s, x, BAR_Y, w, BAR_H, 3, C_INK, dim ? 0xc9d6df : C_WHITE, 3); if (on) gfx_rect(s, x + 8, BAR_Y + 7, w - 16, BAR_H - 14, C_SELBAR);
         char full[48], shrt[48]; snprintf(full, sizeof full, "%s", labels[i] + dim); shrt[0] = 0;
         char *bar = strchr(full, '|'); if (bar) { *bar = 0; snprintf(shrt, sizeof shrt, "%s", bar + 1); }
         int tagw = 0, room = w - 16;                                                                     /* the tag hangs on the corner: the label keeps the whole button */
         const char *t = full; if (text_width(F.s20b, t) > room && shrt[0]) t = shrt;
         char fit[48]; ui_fit(F.s20b, t, room, fit, sizeof fit);
         int tw = text_width(F.s20b, fit), tx = x + (w - tw - tagw) / 2, ty = BAR_Y + (BAR_H - font_height(F.s20b)) / 2;
-        if (on) text_draw(s, F.s20b, tx, ty, fit, C_INK); else if (dim) text_draw(s, F.s20b, tx, ty, fit, 0xdce8f0); else text_draw_shadow(s, F.s20b, tx, ty, fit, C_WHITE, C_INK);
+        text_draw(s, F.s20b, tx, ty, fit, on ? C_WHITE : dim ? 0x78a0b8 : C_INK);
         if (tags && tags[i]) ui_badge(s, x + w - 4, BAR_Y - 14, tags[i]);
     }
 }

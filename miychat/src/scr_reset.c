@@ -54,12 +54,12 @@ static void key(int b) {
 }
 static void field(SDL_Surface *s, int y, const char *label, const char *val, int pw, int sel) {
     text_draw(s, F.s16, 14, y, label, C_INK); y += 20;
-    gfx_box(s, 12, y, SCR_W - 24, 36, 3, C_INK, C_WHITE, 3); if (sel) gfx_box(s, 15, y + 3, SCR_W - 30, 30, 3, C_GREEN, C_WHITE, 0);
+    gfx_box(s, 12, y, SCR_W - 24, 36, 3, C_INK, C_WHITE, 3); if (sel) gfx_box(s, 15, y + 3, SCR_W - 30, 30, 3, C_SELBAR, C_WHITE, 0);
     char shown[80]; if (pw) { size_t k; for (k = 0; k < strlen(val) && k < 40; k++) shown[k] = '*'; shown[k] = 0; } else snprintf(shown, sizeof shown, "%s", val);
     text_draw(s, F.s20, 26, y + 5, shown, C_INK);
 }
 static void button(SDL_Surface *s, int y, const char *t, int sel) {
-    int w = text_width(F.s20b, t) + 60; gfx_box(s, 12, y, w, 36, 3, C_INK, sel ? C_GREEN : C_BLUE, 3); text_draw(s, F.s20b, 42, y + 5, t, sel ? C_INK : C_WHITE);
+    int w = text_width(F.s20b, t) + 60; gfx_box(s, 12, y, w, 36, 3, C_INK, C_WHITE, 3); if (sel) gfx_rect(s, 18, y + 6, w - 12, 24, C_SELBAR); text_draw(s, F.s20b, 42, y + 5, t, sel ? C_WHITE : C_INK);
 }
 static void draw(SDL_Surface *s) {
     ui_background(s); ui_title(s, "Forgot password", phase ? "step 2 of 2" : "step 1 of 2");

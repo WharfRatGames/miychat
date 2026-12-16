@@ -10,6 +10,7 @@
 #define C_GREEN   0x58cf48
 #define C_GRASS   0x2a9a2f
 #define C_BLUE    0x38a8f0
+#define C_SELBAR  0x1f6fd0                           /* the selector: dark blue, white text on it */
 #define C_TITLE   0x1b6fc8
 #define C_SUB     0x3a5f80
 #define C_RED     0xe2483d

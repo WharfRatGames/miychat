@@ -34,8 +34,8 @@ static void q_draw(SDL_Surface *s) {
     ui_background(s); ui_title(s, "Quick replies", g_qto);
     int rowh = 50, y = TITLE_H + 12, vis = (SCR_H - HINTS_H - y - 10) / rowh, top = g_qsel >= vis ? g_qsel - vis + 1 : 0;
     for (int i = top; i < g_nq && i < top + vis; i++, y += rowh) {
-        int sel = i == g_qsel; gfx_box(s, 12, y, SCR_W - 24, rowh - 6, 3, C_INK, sel ? C_GREEN : C_WHITE, 3);
-        char fit[80]; ui_fit(F.s20b, g_q[i], SCR_W - 70, fit, sizeof fit); text_draw(s, F.s20b, 28, y + (rowh - 6 - font_height(F.s20b)) / 2, fit, C_INK);
+        int sel = i == g_qsel; gfx_box(s, 12, y, SCR_W - 24, rowh - 6, 3, C_INK, sel ? C_SELBAR : C_WHITE, 3);
+        char fit[80]; ui_fit(F.s20b, g_q[i], SCR_W - 70, fit, sizeof fit); text_draw(s, F.s20b, 28, y + (rowh - 6 - font_height(F.s20b)) / 2, fit, sel ? C_WHITE : C_INK);
     }
     ui_hints(s, "A|Send;B|Back");
 }
@@ -67,12 +67,12 @@ static void a_key(int b) {
 static void a_draw(SDL_Surface *s) {
     ui_background(s); ui_title(s, "Add friend", "");
     int y = TITLE_H + 12, fh = font_height(F.s20b);
-    gfx_box(s, 12, y, SCR_W - 24, 56, 3, C_INK, g_asel == 0 ? C_GREEN : C_WHITE, 3); text_draw(s, F.s20b, 28, y + (56 - fh) / 2, "Add by username...", C_INK); y += 70;
+    gfx_box(s, 12, y, SCR_W - 24, 56, 3, C_INK, g_asel == 0 ? C_SELBAR : C_WHITE, 3); text_draw(s, F.s20b, 28, y + (56 - fh) / 2, "Add by username...", g_asel == 0 ? C_WHITE : C_INK); y += 70;
     if (M.ni) { text_draw(s, F.s16b, 14, y, "Friend requests", C_INK); y += 30; }
     for (int i = 0; i < M.ni && y < SCR_H - HINTS_H - 110; i++, y += 60) {
-        int sel = g_asel == i + 1; gfx_box(s, 12, y, SCR_W - 24, 54, 3, C_INK, sel ? C_GREEN : C_WHITE, 3);
-        text_draw(s, F.s20b, 28, y + (54 - fh) / 2, M.incoming[i], C_INK);
-        const char *t = sel ? "A Accept  X Decline" : "wants to add you"; text_draw(s, F.s16, SCR_W - 26 - text_width(F.s16, t), y + (54 - font_height(F.s16)) / 2, t, C_INK);
+        int sel = g_asel == i + 1; gfx_box(s, 12, y, SCR_W - 24, 54, 3, C_INK, sel ? C_SELBAR : C_WHITE, 3); uint32_t fc = sel ? C_WHITE : C_INK;
+        text_draw(s, F.s20b, 28, y + (54 - fh) / 2, M.incoming[i], fc);
+        const char *t = sel ? "A Accept  X Decline" : "wants to add you"; text_draw(s, F.s16, SCR_W - 26 - text_width(F.s16, t), y + (54 - font_height(F.s16)) / 2, t, fc);
     }
     if (M.no) { char t[120] = "Waiting for:"; for (int i = 0; i < M.no; i++) { strncat(t, " ", sizeof t - strlen(t) - 1); strncat(t, M.outgoing[i], sizeof t - strlen(t) - 1); } text_draw(s, F.s16, 14, SCR_H - HINTS_H - 62, t, C_INK); }
     if (g_aerr != M.err_seq && M.err_msg[0]) text_draw(s, F.s16b, 14, SCR_H - HINTS_H - 34, M.err_msg, C_RED);
@@ -122,8 +122,8 @@ static void l_draw(SDL_Surface *s) {
     const char *lab[2] = { "No, stay", "Yes, log out" };
     for (int i = 0; i < 2; i++) {
         int sel = i == g_lsel, xx = bx + i * (bw + gap);
-        gfx_box(s, xx, by, bw, bh, 3, C_INK, sel ? C_GREEN : C_WHITE, 3);
-        text_draw(s, F.s20b, xx + (bw - text_width(F.s20b, lab[i])) / 2, by + 10, lab[i], i && !sel ? C_RED : C_INK);
+        gfx_box(s, xx, by, bw, bh, 3, C_INK, C_WHITE, 3); if (sel) gfx_rect(s, xx + 8, by + 6, bw - 16, bh - 12, C_SELBAR);
+        text_draw(s, F.s20b, xx + (bw - text_width(F.s20b, lab[i])) / 2, by + 10, lab[i], sel ? C_WHITE : i ? C_RED : C_INK);
     }
     ui_hints(s, "A|Choose;B|Cancel");
 }
@@ -151,7 +151,7 @@ static void ac_draw(SDL_Surface *s) {
     int y = TITLE_H + 12, rh = 56; ui_list_frame(s, 12, y, SCR_W - 24, 4 * rh + 6); int cur = act_current();
     for (int i = 0; i < 4; i++) {
         int ry = y + 3 + i * rh, sel = i == g_asel2;
-        if (sel) { gfx_rect(s, 15, ry, SCR_W - 30, rh, C_GREEN); gfx_rect(s, 15, ry, SCR_W - 30, 3, C_INK); gfx_rect(s, 15, ry + rh - 3, SCR_W - 30, 3, C_INK); }
+        if (sel) { gfx_rect(s, 15, ry, SCR_W - 30, rh, C_SELBAR); gfx_rect(s, 15, ry, SCR_W - 30, 3, C_INK); gfx_rect(s, 15, ry + rh - 3, SCR_W - 30, 3, C_INK); gfx_selband(ry, ry + rh); }
         else if (i < 3) gfx_rect(s, 15, ry + rh - 3, SCR_W - 30, 3, C_ROWLINE);
         text_draw(s, F.s20b, 30, ry + 5, ACTS[i].label, C_INK);
         char fit[96]; ui_fit(F.s16, ACTS[i].desc, SCR_W - 110, fit, sizeof fit); text_draw(s, F.s16, 30, ry + 32, fit, sel ? C_INK : C_SUB);
@@ -188,7 +188,7 @@ static void s_draw(SDL_Surface *s) {
     ui_list_frame(s, 12, y, SCR_W - 24, vis * rowh + 6);
     for (int i = top; i < total && i < top + vis; i++) {
         int ry = y + 3 + (i - top) * rowh, sel = i == g_ssel;
-        if (sel) { gfx_rect(s, 15, ry, SCR_W - 30, rowh, C_GREEN); gfx_rect(s, 15, ry, SCR_W - 30, 3, C_INK); gfx_rect(s, 15, ry + rowh - 3, SCR_W - 30, 3, C_INK); }
+        if (sel) { gfx_rect(s, 15, ry, SCR_W - 30, rowh, C_SELBAR); gfx_rect(s, 15, ry, SCR_W - 30, 3, C_INK); gfx_rect(s, 15, ry + rowh - 3, SCR_W - 30, 3, C_INK); gfx_selband(ry, ry + rowh); }
         if (i < NT) {
             text_draw(s, F.s20b, 30, ry + TY, TOGS[i].label, C_INK); int on = cfg_get_int(TOGS[i].key, TOGS[i].def);
             text_draw(s, F.s20b, SCR_W - 30 - text_width(F.s20b, on ? "ON" : "OFF"), ry + TY, on ? "ON" : "OFF", on ? 0x1f8a2c : C_SUB);

@@ -56,6 +56,7 @@ static void step(int dir) {                              /* move the selection t
     int si = sel_item(); for (int i = si + dir; i >= 0 && i < g_nitem; i += dir) if (g_item[i].f >= 0) { snprintf(g_seluser, sizeof g_seluser, "%s", M.f[g_item[i].f].user); return; }
     if (dir > 0) g_bar = 0;
 }
+static void fm_open(const char *user, int from_profile);
 static void bar_run(int i) { if (i == 2) app_push(&scr_profile, M.user); else app_push(i == 0 ? &scr_addfriend : &scr_settings, NULL); }
 static void enter(void *arg) { (void)arg; clamp(); }
 
@@ -82,7 +83,7 @@ static void key(int b) {
     case B_R: for (int n = 0; n < 4 && g_bar < 0; n++) step(1); break;
     case B_A: if (si >= 0) app_push(&scr_chat, M.f[g_item[si].f].user); break;
     case B_RIGHT: if (si >= 0) app_push(&scr_profile, M.f[g_item[si].f].user); break;
-    case B_X: app_push(&scr_addfriend, NULL); break;
+    case B_X: if (si >= 0) fm_open(M.f[g_item[si].f].user, 0); else app_push(&scr_addfriend, NULL); break;
     case B_Y: g_sort = (g_sort + 1) % 4; g_top = 0; break;
     case B_B: case B_MENU: app_push(&scr_exit, NULL); break;    /* B leaves the app from the first screen, after asking */
     }
@@ -109,7 +110,7 @@ void fmt_ago_short(long long ts, char out[24]) {        /* "2h ago" */
 static void draw_row(SDL_Surface *s, const Friend *f, int ry, int sel, int last) {
     const int X = 12, W = SCR_W - 24;
     if (sel && g_bar >= 0) { gfx_rect(s, X + 3, ry, W - 6, ROW_H, 0xd6ecfa); gfx_rect(s, X + 3, ry, W - 6, 3, 0x8fb4cc); gfx_rect(s, X + 3, ry + ROW_H - 3, W - 6, 3, 0x8fb4cc); }
-    else if (sel) { gfx_rect(s, X + 3, ry, W - 6, ROW_H, C_GREEN); gfx_rect(s, X + 3, ry, W - 6, 3, C_INK); gfx_rect(s, X + 3, ry + ROW_H - 3, W - 6, 3, C_INK); }
+    else if (sel) { gfx_rect(s, X + 3, ry, W - 6, ROW_H, C_SELBAR); gfx_rect(s, X + 3, ry, W - 6, 3, C_INK); gfx_rect(s, X + 3, ry + ROW_H - 3, W - 6, 3, C_INK); gfx_selband(ry, ry + ROW_H); }
     else if (!last) gfx_rect(s, X + 3, ry + ROW_H - 3, W - 6, 3, C_ROWLINE);
     ui_dot(s, X + 12, ry + ROW_H / 2 - 10, friend_state(f));
     int bw = f->unread ? 60 : 0; char bt[8];
@@ -167,7 +168,7 @@ static void draw(SDL_Surface *s) {
     }
     ui_arrow(s, SCR_W - 70, LIST_Y + h + 22, 1, g_top > 0); ui_arrow(s, SCR_W - 30, LIST_Y + h + 22, 0, last < g_nitem);
     draw_bar(s);
-    ui_hints(s, g_bar >= 0 ? "A|Choose;Left/Right|Move;B|Back" : "A|Chat;Right|Profile;Y|Sort;B|Exit");
+    ui_hints(s, g_bar >= 0 ? "A|Choose;Left/Right|Move;B|Back" : "A|Chat;X|Menu;Right|Profile;Y|Sort;B|Exit");
 }
 
 static void event(const J *ev) { (void)ev; clamp(); }
@@ -186,8 +187,8 @@ static void x_draw(SDL_Surface *s) {
     const char *lab[2] = { "Stay", "Exit" };
     for (int i = 0; i < 2; i++) {
         int bx = 100 + i * 230, by = 262, sel = i == g_xsel;
-        gfx_box(s, bx, by, 210, 56, 3, C_INK, sel ? C_GREEN : C_BLUE, 0);
-        text_draw(s, F.s24b, bx + (210 - text_width(F.s24b, lab[i])) / 2, by + (56 - font_height(F.s24b)) / 2, lab[i], sel ? C_INK : C_WHITE);
+        gfx_box(s, bx, by, 210, 56, 3, C_INK, C_WHITE, 0); if (sel) gfx_rect(s, bx + 8, by + 7, 194, 42, C_SELBAR);
+        text_draw(s, F.s24b, bx + (210 - text_width(F.s24b, lab[i])) / 2, by + (56 - font_height(F.s24b)) / 2, lab[i], sel ? C_WHITE : C_INK);
     }
     ui_hints(s, "A|Choose;Left/Right|Move;B|Stay");
 }
@@ -230,7 +231,7 @@ static void rm_draw(SDL_Surface *s) {
     for (int i = 0; i < 2; i++) {
         int bx = 50 + i * 280, sel = i == g_rmsel;
         gfx_box(s, bx, by, bw, bh, 3, C_INK, i ? C_RED : C_GREEN, 3);
-        if (sel) gfx_rect(s, bx + 8, by + 7, bw - 16, bh - 14, 0x1f6fd0);                     /* the selector: a blue bar in the middle of the button */
+        if (sel) gfx_rect(s, bx + 8, by + 7, bw - 16, bh - 14, C_SELBAR);                     /* the selector: a blue bar in the middle of the button */
         text_draw(s, F.s20b, bx + (bw - text_width(F.s20b, lab[i])) / 2, by + (bh - font_height(F.s20b)) / 2, lab[i], sel ? C_WHITE : C_INK);
     }
     ui_hints(s, "A|Choose;Left/Right|Move;B|Cancel");
@@ -242,7 +243,7 @@ static char g_pu[20] = ""; static int g_psel = 0;
 static int p_self(void) { return !strcasecmp(g_pu, M.user); }
 static const Friend *pfriend(void) { return model_friend(g_pu); }
 static void p_enter(void *arg) { snprintf(g_pu, sizeof g_pu, "%s", arg ? (const char *)arg : ""); g_psel = 0; }
-static int p_n(void) { return p_self() ? 3 : 6; }
+static int p_n(void) { return p_self() ? 3 : 0; }                                            /* a friend's profile is information only: the X menu has the actions */
 static void p_save_status(const char *t, int ok, void *ud) { (void)ud; if (!ok) return; char e[100], line[200]; j_escape(e, sizeof e, t); snprintf(line, sizeof line, "{\"t\":\"set_profile\",\"status\":\"%s\"}", e); ipc_send(line); snprintf(M.my_status, sizeof M.my_status, "%.40s", t); }
 static void p_save_bio(const char *t, int ok, void *ud) { (void)ud; if (!ok) return; char e[400], line[460]; j_escape(e, sizeof e, t); snprintf(line, sizeof line, "{\"t\":\"set_profile\",\"bio\":\"%s\"}", e); ipc_send(line); snprintf(M.my_bio, sizeof M.my_bio, "%.160s", t); }
 static void mf_open(int which);
@@ -253,10 +254,6 @@ static void p_run(int i) {
         else p_open_ra();
         return;
     }
-    if (i == 0) app_push(&scr_chat, g_pu); else if (i == 1) app_push(&scr_quick, g_pu); else if (i == 2) app_push(&scr_sendmenu, g_pu);
-    else if (i == 3) { const Friend *f = pfriend(); if (f && f->online) play_browse(g_pu); }
-    else if (i == 4) trade_open(g_pu);
-    else { const Friend *f = pfriend(); if (f && f->ra) p_open_ra(); }
 }
 static void p_next(int dir) { for (int i = 0; i < M.nf; i++) if (!strcmp(M.f[i].user, g_pu)) { int j = i + dir; if (j >= 0 && j < M.nf) snprintf(g_pu, sizeof g_pu, "%s", M.f[j].user); return; } }
 static void p_key(int b) {
@@ -265,10 +262,10 @@ static void p_key(int b) {
     switch (b) {
     case B_LEFT: if (g_psel > 0) g_psel--; break;
     case B_RIGHT: if (g_psel < p_n() - 1) g_psel++; break;
-    case B_A: p_run(g_psel); break;
+    case B_A: if (p_self()) p_run(g_psel); break;
     case B_L: if (!p_self()) p_next(-1); break;
     case B_R: if (!p_self()) p_next(1); break;
-    case B_X: if (!p_self() && pfriend()) app_push(&scr_rmfriend, g_pu); break;
+    case B_X: if (!p_self() && pfriend()) fm_open(g_pu, 1); break;
     }
 }
 static const char *sys_long(const char *s) {
@@ -375,8 +372,56 @@ static void p_draw(SDL_Surface *s) {
         }
     }
     static const char *const mine[3] = { "Status", "About", "RA" };
-    const char *lab[6] = { "Chat", "Quick reply|Quick", "Send file|File", f && f->online ? "Play together|Play" : "~Play", "Trade Pokemon|Trade", f && f->ra ? "RA" : "~no RA" };
-    ui_actionbar(s, self ? mine : lab, NULL, p_n(), g_psel);
-    ui_hints(s, self ? "A|Choose;Left/Right|Move;B|Back" : "A|Choose;Left/Right|Move;B|Back;X|Remove;L/R|Next friend|Next");
+    if (!self && y == TITLE_H + 8 && !nrec) { gfx_box(s, x, y, w, 78, 3, C_INK, C_PANEL, 3); text_draw(s, F.s20b, x + 14, y + 10, "Nothing shared yet.", C_INK); text_draw(s, F.s16, x + 14, y + 44, "Press X for chat, files, play and trade.", C_SUB); }
+    if (self) ui_actionbar(s, mine, NULL, p_n(), g_psel);
+    ui_hints(s, self ? "A|Choose;Left/Right|Move;B|Back" : "X|Menu;L/R|Next friend|Next;B|Back");
 }
+/* ---------- the friend menu (X on the friends list or a profile) ---------- */
+static char g_mu[20]; static int g_msel = 0, g_mfrom = 0;
+enum { FM_CHAT, FM_QUICK, FM_FILE, FM_PLAY, FM_TRADE, FM_RA, FM_PROFILE, FM_REMOVE, FM_N };
+static void fm_open(const char *user, int from_profile) { snprintf(g_mu, sizeof g_mu, "%s", user); g_mfrom = from_profile; app_push(&scr_fmenu, g_mu); }
+static void fm_enter(void *arg) { (void)arg; if (g_msel < 0 || g_msel >= FM_N) g_msel = 0; }
+static int fm_off(int i) { const Friend *f = model_friend(g_mu); return (i == FM_PLAY && (!f || !f->online)) || (i == FM_RA && (!f || !f->ra)); }
+static void fm_key(int b) {
+    switch (b) {
+    case B_UP: if (g_msel > 0) g_msel--; break;
+    case B_DOWN: if (g_msel < FM_N - 1) g_msel++; break;
+    case B_B: case B_X: app_pop(); break;
+    case B_MENU: app_quit(); break;
+    case B_A: {
+        if (fm_off(g_msel)) break;
+        int i = g_msel; static char who[20]; snprintf(who, sizeof who, "%s", g_mu); app_pop();                 /* the menu goes away first: B in the next screen returns to where you were */
+        switch (i) {
+        case FM_CHAT: app_push(&scr_chat, who); break;
+        case FM_QUICK: app_push(&scr_quick, who); break;
+        case FM_FILE: app_push(&scr_sendmenu, who); break;
+        case FM_PLAY: play_browse(who); break;
+        case FM_TRADE: trade_open(who); break;
+        case FM_RA: app_push(&scr_ra, who); break;
+        case FM_PROFILE: if (!g_mfrom) app_push(&scr_profile, who); break;
+        case FM_REMOVE: app_push(&scr_rmfriend, who); break;
+        }
+        break; }
+    }
+}
+static void p_draw(SDL_Surface *s);
+static void fm_draw(SDL_Surface *s) {
+    if (g_mfrom) p_draw(s); else draw(s);
+    gfx_rect_alpha(s, 0, 0, SCR_W, SCR_H - HINTS_H, 0x001428, 140);
+    static const char *const lab[FM_N] = { "Chat", "Quick reply", "Send file", "Play together", "Trade Pokemon", "RetroAchievements", "View profile", "Remove friend" };
+    const Friend *f = model_friend(g_mu); const int x = 150, w = 340, rh = 36, hh = 34, y = 46, h = hh + FM_N * rh + 8;
+    gfx_rect(s, x + 5, y + 5, w, h, 0x0a1a2a); gfx_box(s, x, y, w, h, 4, C_INK, C_PANEL, 0); gfx_rect(s, x + 4, y + 4, w - 8, hh - 4, C_TITLE);
+    char nm[40]; ui_fit(F.s20b, f && f->display[0] ? f->display : g_mu, w - 24, nm, sizeof nm); text_draw(s, F.s20b, x + 12, y + 4 + (hh - 4 - font_height(F.s20b)) / 2, nm, C_WHITE);
+    for (int i = 0; i < FM_N; i++) {
+        if (g_mfrom && i == FM_PROFILE) { }
+        int ry = y + hh + 4 + i * rh, sel = i == g_msel, off = fm_off(i);
+        if (sel) { gfx_rect(s, x + 4, ry, w - 8, rh, C_SELBAR); gfx_selband(ry, ry + rh); }
+        uint32_t c = sel ? C_WHITE : off ? 0x8aa0b2 : i == FM_REMOVE ? 0xc3352b : C_INK;
+        text_draw(s, F.s20b, x + 18, ry + (rh - font_height(F.s20b)) / 2, lab[i], c);
+        if (off) { const char *w2 = i == FM_PLAY ? "offline" : "none"; text_draw(s, F.s16, x + w - 16 - text_width(F.s16, w2), ry + (rh - font_height(F.s16)) / 2, w2, sel ? 0xcfe6fb : 0x8aa0b2); }
+        gfx_selband(0, 0);
+    }
+    ui_hints(s, "A|Choose;Up/Down|Move;B|Close");
+}
+const Screen scr_fmenu = { "fmenu", fm_enter, fm_draw, fm_key, NULL };
 const Screen scr_profile = { "profile", p_enter, p_draw, p_key, NULL };

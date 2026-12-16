@@ -134,7 +134,7 @@ class TestApp(AppBase):
         await b.send({"t": "friend_req", "user": "crumbo"}); await self.until(c, "friend_req")
         await c.send({"t": "friend_ok", "user": "beyoo"}); await self.until(b, "friends")
         script = LOGIN.replace("expect screen friends\nshot friends_empty",
-            "expect screen friends\nwait 800\nkey right\nexpect screen profile\nkey right\nkey right\nkey right\nkey right\nkey right\nshot ra_friend_profile\nkey a\nexpect screen ra\nwait 1000\nshot ra_friend_page\nkey b\nkey b\nexpect screen friends\n"
+            "expect screen friends\nwait 800\nkey x\nexpect screen fmenu\nkey down\nkey down\nkey down\nkey down\nkey down\nshot ra_friend_menu\nkey a\nexpect screen ra\nwait 1000\nshot ra_friend_page\nkey b\nexpect screen friends\n"
             "key down\nkey right\nkey right\nkey a\nexpect screen profile\nkey right\nkey right\nshot ra_self_profile\nkey a\nexpect screen ra\nwait 1000\nshot ra_page\nkey b\nkey b\nexpect screen friends\n"
             "key y\nkey y\nkey y\nkey y\nkey right\nexpect screen settings\n" + "key down\n" * 12 + "shot ra_settings_row")
         rc, out, err = await self.run_app(script)
@@ -241,7 +241,7 @@ expect screen chat
         self.assertEqual(rc, 0, err + out)
 
     async def test_friends_shortcuts_still_work(self):
-        rc, out, err = await self.run_app("demo\nkey x\nexpect screen addfriend\nkey b\nkey y\nexpect screen friends\n")
+        rc, out, err = await self.run_app("demo\nkey x\nexpect screen fmenu\nkey b\nexpect screen friends\nkey y\nexpect screen friends\n")
         self.assertEqual(rc, 0, err + out)
 
     async def test_friends_activity_sort_and_profile(self):
@@ -258,14 +258,20 @@ expect screen friends
 key right
 expect screen profile
 shot act_profile
+key b
+expect screen friends
+key x
+expect screen fmenu
+shot act_friend_menu
 key a
 expect screen chat
 key b
-expect screen profile
-key right
+expect screen friends
+key x
+expect screen fmenu
+key down
 key a
 expect screen quick
-key b
 key b
 expect screen friends
 """)

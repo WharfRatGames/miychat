@@ -61,9 +61,9 @@ static void v_draw(SDL_Surface *s) {
     int kx = (SCR_W - 340) / 2, ky = py + 158 + 12;
     for (int i = 0; i < 12; i++) {
         int x = kx + (i % 3) * 116, y = ky + (i / 3) * 54, on = i == g_key; const Font *f = strlen(KEYS[i]) > 1 ? F.s20b : F.s24b;
-        gfx_box(s, x, y, 108, 46, 3, C_INK, on ? C_GREEN : C_BLUE, 3);
+        gfx_box(s, x, y, 108, 46, 3, C_INK, C_WHITE, 3); if (on) gfx_rect(s, x + 7, y + 6, 94, 34, C_SELBAR);
         int tx = x + (108 - text_width(f, KEYS[i])) / 2, ty = y + (46 - font_height(f)) / 2;
-        if (on) text_draw(s, f, tx, ty, KEYS[i], C_INK); else text_draw_shadow(s, f, tx, ty, KEYS[i], C_WHITE, C_INK);
+        text_draw(s, f, tx, ty, KEYS[i], on ? C_WHITE : C_INK);
     }
     ui_hints(s, "A|Press;B|Delete;X|Resend;Start|Check");
 }

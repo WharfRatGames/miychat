@@ -66,7 +66,13 @@ static void put(SDL_Surface *s, int x, int y, uint32_t px) {
     *(uint32_t *)((uint8_t *)s->pixels + y * s->pitch + x * 4) = px;
 }
 
+static int g_band0, g_band1;                                                 /* text with its top inside [g_band0, g_band1) sits on a dark blue selected row */
+void gfx_selband(int y0, int y1) { g_band0 = y0; g_band1 = y1; }
+static uint32_t on_blue(uint32_t c) {                                         /* the row colours that would vanish on the blue bar */
+    switch (c) { case 0x10223a: return 0xffffff; case 0x3a5f80: return 0xcfe6fb; case 0xe2483d: return 0xffb3ad; case 0x1f8a2c: return 0xa9f0b4; case 0x2a9a2f: return 0xa9f0b4; default: return c; }
+}
 void text_draw(SDL_Surface *s, const Font *f, int x, int y, const char *text, uint32_t rgb) {
+    if (y >= g_band0 && y < g_band1) rgb = on_blue(rgb);
     uint32_t px = map(s, rgb); const unsigned char *p = (const unsigned char *)text;
     if (SDL_MUSTLOCK(s)) SDL_LockSurface(s);
     while (*p) {

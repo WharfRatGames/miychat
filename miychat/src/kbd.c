@@ -113,13 +113,13 @@ static void draw(SDL_Surface *s) {
     gfx_rect(s, 0, KB_Y - 4, SCR_W, KB_H + 4, 0xdff1ff); gfx_rect(s, 0, KB_Y - 4, SCR_W, 4, C_INK);
     for (int r = 0; r < 4; r++) for (int c = 0; c < nkeys(r); c++) {
         int x, w; key_rect(r, c, &x, &w); int y = KB_Y + 8 + r * (KH + KGAP); const char *k = layout()[r][c]; int sel = r == g_row && c == g_col;
-        gfx_box(s, x, y, w, KH, 2, C_INK, sel ? C_GREEN : C_WHITE, 0);
+        gfx_box(s, x, y, w, KH, 2, C_INK, sel ? C_SELBAR : C_WHITE, 0);
         const char *label = k; char lb[8];
         if (!strcmp(k, "<sh>")) label = g_mode == 1 ? "SHIFT" : "Shift"; else if (!strcmp(k, "<bs>")) label = "Del"; else if (!strcmp(k, "<sym>")) label = "123";
         else if (!strcmp(k, "<abc>")) label = "abc"; else if (!strcmp(k, "<sp>")) label = "space"; else if (!strcmp(k, "<ok>")) label = g_a.ok_label ? g_a.ok_label : "OK";
         (void)lb;
         Font *f = (k[0] == '<') ? F.s16b : F.s20b;
-        text_draw(s, f, x + (w - text_width(f, label)) / 2, y + (KH - font_height(f)) / 2 + 1, label, C_INK);
+        text_draw(s, f, x + (w - text_width(f, label)) / 2, y + (KH - font_height(f)) / 2 + 1, label, sel ? C_WHITE : C_INK);
     }
     char hint[120]; snprintf(hint, sizeof hint, "A|Key;B|Delete;X|Space;Y|Shift;Start|%s", g_a.ok_label ? g_a.ok_label : "OK");
     ui_hints(s, hint);

@@ -40,12 +40,12 @@ class TradeGen2App(TF.TestFilesApp):
             await self.bob.until("trade_complete", 40)
         script = LOGIN + """
 expect nf 1
-key right
-expect screen profile
-key right
-key right
-key right
-key right
+key x
+expect screen fmenu
+key down
+key down
+key down
+key down
 key a
 expect screen trade_games
 wait 800

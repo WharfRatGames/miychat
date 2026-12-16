@@ -11,7 +11,6 @@
 #include <strings.h>
 
 #define LIST_Y (TITLE_H + 12)
-#define C_SELBAR 0x1f6fd0
 
 /* ---------- small icons (original pixel art) ---------- */
 static void px_icon(SDL_Surface *s, int x, int y, int px, const char *const *rows, int n, const uint32_t *pal, const char *keys) {

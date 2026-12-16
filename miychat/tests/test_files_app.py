@@ -57,14 +57,35 @@ expect mine bob hi from me
     async def test_remove_friend_from_the_profile(self):
         script = LOGIN + """
 expect nf 1
-key right
-expect screen profile
 key x
+expect screen fmenu
+shot friend_menu
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key a
 expect screen rmfriend
 shot rm_confirm
-key a
+key b
+expect screen friends
+key right
 expect screen profile
+shot profile_no_buttons
 key x
+expect screen fmenu
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key a
+expect screen rmfriend
 key right
 shot rm_yes
 key a

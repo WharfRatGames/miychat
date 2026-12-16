@@ -157,7 +157,7 @@ static void next_free(const char *dir, const char *name, char *out, int cap) {  
 /* ---------- drawing bits ---------- */
 #define LIST_Y (TITLE_H + 12)
 void row_bg(SDL_Surface *s, int x, int y, int w, int h, int sel, int line) {
-    if (sel) { gfx_rect(s, x, y, w, h, C_GREEN); gfx_rect(s, x, y, w, 3, C_INK); gfx_rect(s, x, y + h - 3, w, 3, C_INK); }
+    if (sel) { gfx_rect(s, x, y, w, h, C_SELBAR); gfx_rect(s, x, y, w, 3, C_INK); gfx_rect(s, x, y + h - 3, w, 3, C_INK); gfx_selband(y, y + h); }
     else if (line) gfx_rect(s, x, y + h - 3, w, 3, C_ROWLINE);
 }
 static void icon_folder(SDL_Surface *s, int x, int y) { gfx_rect(s, x, y, 10, 4, C_INK); gfx_box(s, x, y + 3, 24, 16, 3, C_INK, 0xf2c94c, 0); }
@@ -167,7 +167,7 @@ void bar(SDL_Surface *s, int x, int y, int w, int h, long long done, long long t
     int fw = total > 0 ? (int)((long long)(w - 6) * (done > total ? total : done) / total) : 0; if (fw > 0) gfx_rect(s, x + 3, y + 3, fw, h - 6, C_GREEN);
 }
 static void button(SDL_Surface *s, int x, int y, int w, int h, const char *label, int sel, uint32_t fg) {
-    gfx_box(s, x, y, w, h, 3, C_INK, sel ? C_GREEN : C_WHITE, 3); text_draw(s, F.s20b, x + (w - text_width(F.s20b, label)) / 2, y + (h - font_height(F.s20b)) / 2, label, fg);
+    gfx_box(s, x, y, w, h, 3, C_INK, C_WHITE, 3); if (sel) gfx_rect(s, x + 8, y + 6, w - 16, h - 12, C_SELBAR); text_draw(s, F.s20b, x + (w - text_width(F.s20b, label)) / 2, y + (h - font_height(F.s20b)) / 2, label, sel ? C_WHITE : fg);
 }
 void centered(SDL_Surface *s, const Font *f, int y, const char *t, uint32_t c) { text_draw(s, f, (SCR_W - text_width(f, t)) / 2, y, t, c); }
 
@@ -389,7 +389,6 @@ static void d_draw(SDL_Surface *s) {
 const Screen scr_dest = { "dest", d_enter, d_draw, d_key, NULL };
 
 /* ---------- "File offer": pops up when a friend wants to send a file (mockups/file-offer.html) ---------- */
-#define C_SELBAR 0x1f6fd0
 static char g_oxid[24]; static int g_oskip = 0, g_osel = 0;
 void offer_maybe(void) {
     const Screen *t = app_top();

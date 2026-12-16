@@ -134,11 +134,11 @@ wait 1500
         open(self.root + "/Roms/GBA/x.gba" if os.makedirs(self.root + "/Roms/GBA", exist_ok=True) is None else "", "wb").write(b"g")
         script = LOGIN + """
 expect nf 1
-key right
-expect screen profile
-key right
-key right
-key right
+key x
+expect screen fmenu
+key down
+key down
+key down
 shot profile_play
 key a
 expect screen browse
@@ -193,11 +193,11 @@ expect screen note
         open(self.root + "/Roms/SFC/" + GAME + ".zip", "wb").write(b"rom")
         script = LOGIN + """
 expect nf 1
-key right
-expect screen profile
-key right
-key right
-key right
+key x
+expect screen fmenu
+key down
+key down
+key down
 key a
 expect screen browse
 key down
@@ -282,11 +282,11 @@ shot invite_lan
         open(self.root + "/Roms/SFC/" + long + ".zip", "wb").write(b"rom")
         script = LOGIN + """
 expect nf 1
-key right
-expect screen profile
-key right
-key right
-key right
+key x
+expect screen fmenu
+key down
+key down
+key down
 key a
 expect screen browse
 key down
@@ -312,11 +312,11 @@ shot long_c
         open(self.root + "/Roms/GBA/x.gba" if os.makedirs(self.root + "/Roms/GBA", exist_ok=True) is None else "", "wb").write(b"g")
         script = LOGIN + """
 expect nf 1
-key right
-expect screen profile
-key right
-key right
-key right
+key x
+expect screen fmenu
+key down
+key down
+key down
 shot profile_play
 key a
 expect screen browse
@@ -375,11 +375,11 @@ expect screen note
         open(self.root + "/Roms/SFC/" + GAME + ".zip", "wb").write(b"rom")
         script = LOGIN + """
 expect nf 1
-key right
-expect screen profile
-key right
-key right
-key right
+key x
+expect screen fmenu
+key down
+key down
+key down
 key a
 expect screen browse
 key down
@@ -417,11 +417,11 @@ shot invite_lan
         open(self.root + "/Roms/SFC/" + long + ".zip", "wb").write(b"rom")
         script = LOGIN + """
 expect nf 1
-key right
-expect screen profile
-key right
-key right
-key right
+key x
+expect screen fmenu
+key down
+key down
+key down
 key a
 expect screen browse
 key down

@@ -29,12 +29,12 @@ class TradeApp(TF.TestFilesApp):                       # crumbo (the app) is fri
 
     OPEN_TRADE = LOGIN + """
 expect nf 1
-key right
-expect screen profile
-key right
-key right
-key right
-key right
+key x
+expect screen fmenu
+key down
+key down
+key down
+key down
 shot profile_trade
 key a
 expect screen trade_games
@@ -90,7 +90,7 @@ wait 3000
 expect screen trade_status
 shot trade_done
 key a
-expect screen profile
+expect screen friends
 """
         rc, out, err = await self.run_app(script, [("answered", bob_answers), ("done", bob_done)], timeout=90)
         if rc: print("MSGD LOG", open(self.dir + "/msgd.log").read()[-1500:] if os.path.exists(self.dir + "/msgd.log") else "none", file=sys.stderr)
@@ -144,7 +144,7 @@ shot trade_after
     async def test_ok_on_offer_sent_keeps_the_offer_open(self):
         async def bob_waits():
             await self.crumbo_online(); await self.bob.until("trade_offer", 30)
-        script = self.OPEN_TRADE + "key a\nexpect screen trade_review\nkey a\nexpect screen trade_status\nsync offered\nkey a\nexpect screen profile\nwait 1500\n"
+        script = self.OPEN_TRADE + "key a\nexpect screen trade_review\nkey a\nexpect screen trade_status\nsync offered\nkey a\nexpect screen friends\nwait 1500\n"
         rc, out, err = await self.run_app(script, [("offered", bob_waits)], timeout=60)
         self.assertEqual(rc, 0, err + out)
         self.assertEqual(self.srv.db.execute("SELECT state FROM trades").fetchone()[0], "offered")          # pressing OK did not cancel it
@@ -154,12 +154,12 @@ shot trade_after
         self.write(self.root + "/Saves/Trade backups/%s - 20261216-054100.srm" % RED, b"\xff" * 100)                 # a damaged one is listed but cannot be picked
         script = LOGIN + """
 expect nf 1
-key right
-expect screen profile
-key right
-key right
-key right
-key right
+key x
+expect screen fmenu
+key down
+key down
+key down
+key down
 key a
 expect screen trade_games
 wait 600
