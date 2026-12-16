@@ -20,7 +20,7 @@ class TradeBase(XBase):
     async def asyncSetUp(self):
         import shutil, tempfile
         self.fakeproc = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, self.fakeproc, True)             # alice's msgd looks for RetroArch here instead of in the real /proc
-        self.dev_a = ("", dict(getattr(type(self), "env_a", {}), MIYCHAT_PROC=self.fakeproc))
+        self.dev_a = ("", dict(getattr(type(self), "env_a", {}), MIYCHAT_PROC=self.fakeproc, MIYCHAT_GUARD_MS="300"))
         await super().asyncSetUp()
         self.save_a = self.put(self.a, RED, make_save([(mon(PIKA, 30), "ALICE", "SPARKY"), (mon(KADABRA, 38, (93, 0, 0, 0)), "ALICE", "KADABRA"), (mon(EEVEE, 10), "ALICE", "Fluffy")], curbox=0))
         self.save_b = self.put(self.b, BLUE, make_save([(mon(PIKA, 31), "BOB", "PIKA"), (mon(GRAVELER, 33), "BOB", "Rocky")], curbox=2))
@@ -254,6 +254,45 @@ class TestRestore(TradeBase):
             await self.a.app.send({"t": "trade_offer", "to": "bob", "v": "red", "w": "p", "b": 0, "i": 1}); tid = (await self.a.app.until("trade_offered", 10))["tid"]
             await self.a.app.send({"t": "trade_cancel", "tid": tid})                                      # (the server allows 5 open offers)
         self.assertEqual(len(self.srm_list(self.a)), 12)                                                   # (the limit of 20 is checked in test_gen1)
+
+
+class TestGuard(TradeBase):
+    """The revert guard: a game that puts the old save back after a trade gets the traded save back (only when the file is byte-identical to the pre-trade one)."""
+    async def trade_done(self):
+        await self.start_trade()
+        for d in (self.a, self.b): await d.app.until("trade_complete", 20)
+
+    async def wait_for(self, cond, secs=6):
+        for _ in range(int(secs * 10)):
+            if cond(): return True
+            await asyncio.sleep(0.1)
+        return cond()
+
+    async def test_a_reverted_save_is_put_back_and_the_state_set_aside_again(self):
+        before = open_(self.save_a); await self.trade_done(); after = open_(self.save_a); self.assertNotEqual(before, after)
+        open(self.save_a, "wb").write(before)                                                               # what RetroArch did on 110: the old save written back
+        st = self.put_state(self.a, RED)                                                                    # ... after loading its old automatic state
+        self.assertTrue(await self.wait_for(lambda: open_(self.save_a) == after))
+        self.assertEqual((await self.a.app.until("trade_reverted", 10))["auto_state"], 1); self.assertFalse(os.path.exists(st)); self.assertTrue(os.path.exists(st + ".before-trade"))
+
+    async def test_a_save_that_was_played_is_left_alone(self):
+        before = open_(self.save_a); await self.trade_done()
+        played = bytearray(before); played[0x2000] ^= 0xFF; played[0x3523] = (sum(played[0x2598:0x3523]) & 0xFF) ^ 0xFF              # differs from both and has a valid-looking checksum
+        open(self.save_a, "wb").write(bytes(played)); await asyncio.sleep(1.5); self.assertEqual(open_(self.save_a), bytes(played))
+
+    async def test_nothing_is_written_while_the_game_is_running_and_it_is_after_it_closes(self):
+        before = open_(self.save_a); await self.trade_done(); after = open_(self.save_a)
+        os.makedirs(self.fakeproc + "/4242"); open(self.fakeproc + "/4242/comm", "w").write("retroarch\n")
+        open(self.save_a, "wb").write(before); await asyncio.sleep(1.5); self.assertEqual(open_(self.save_a), before)       # the game is open: hands off
+        os.remove(self.fakeproc + "/4242/comm"); os.rmdir(self.fakeproc + "/4242")
+        self.assertTrue(await self.wait_for(lambda: open_(self.save_a) == after))
+
+    async def test_a_restore_switches_the_guard_off(self):
+        before = open_(self.save_a); await self.trade_done()
+        await self.a.app.send({"t": "trade_backups", "v": "red"}); r = await self.a.app.until("trade_backups", 10)
+        old = [x for x in r["items"] if open_(self.a.root + "/Saves/Trade backups/" + x["f"]) == before][0]
+        await self.a.app.send({"t": "trade_restore", "v": "red", "f": old["f"]}); await self.a.app.until("trade_restored", 10)
+        await asyncio.sleep(1.5); self.assertEqual(open_(self.save_a), before)                              # a deliberate roll-back stays
 
 
 if __name__ == "__main__":

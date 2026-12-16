@@ -1154,8 +1154,8 @@ static void ipc_poll(int ms, int wsfd, int *ws_ready) {
     if (g_listen >= 0) { p[n].fd = g_listen; p[n].events = POLLIN; p[n].revents = 0; map[n++] = -1; }
     for (int i = 0; i < MAX_APPS; i++) if (g_apps[i].fd >= 0) { p[n].fd = g_apps[i].fd; p[n].events = POLLIN; p[n].revents = 0; map[n++] = i; }
     if (ws_ready) *ws_ready = 0;
-    if (n == 0) { usleep(ms * 1000); xfer_tick(); play_tick(); icon_tick(); return; }
-    if (poll(p, n, ms) <= 0) { reply_tick(); xfer_tick(); play_tick(); icon_tick(); return; }
+    if (n == 0) { usleep(ms * 1000); xfer_tick(); play_tick(); trade_tick(); icon_tick(); return; }
+    if (poll(p, n, ms) <= 0) { reply_tick(); xfer_tick(); play_tick(); trade_tick(); icon_tick(); return; }
     for (int k = 0; k < n; k++) {
         if (!p[k].revents) continue;
         if (map[k] == -3) reply_events();
@@ -1166,6 +1166,7 @@ static void ipc_poll(int ms, int wsfd, int *ws_ready) {
     reply_tick();
     xfer_tick();
     play_tick();
+    trade_tick();
     icon_tick();
 }
 

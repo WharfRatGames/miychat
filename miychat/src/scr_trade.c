@@ -409,8 +409,8 @@ static void st_draw(SDL_Surface *s) {
         snprintf(body, sizeof body, "%s", t->other_blocked ? "They have to fix something on their Miyoo (the game may still be open). Cancel, or wait and they will try again." : reason_text(t->reason)); break;
     case TS_WRITING: snprintf(head, sizeof head, "Writing your save..."); snprintf(body, sizeof body, "Almost done."); break;
     case TS_DONE: hc = 0x1f8a2c;
-        if (t->dest) { snprintf(head, sizeof head, "%s joined your party", what); snprintf(body, sizeof body, "Open the game: it is already in your party.%s Backup kept in Saves/Trade backups.", t->astate ? " The game starts from your last in-game save (its automatic save state was set aside)." : ""); }
-        else { snprintf(head, sizeof head, "%s is in your PC box", what); snprintf(body, sizeof body, "%sStart the game and withdraw it from the PC.%s Backup kept in Saves/Trade backups.", t->full ? "Your party was full. " : "", t->astate ? " The game starts from your last in-game save (its automatic save state was set aside)." : ""); }
+        if (t->dest) { snprintf(head, sizeof head, "%s joined your party", what); snprintf(body, sizeof body, "Open the game: it is already in your party.%s Backup kept in Saves/Trade backups.", t->astate ? " The game starts from your last in-game save (its automatic save state was set aside). Do not load an older save state." : ""); }
+        else { snprintf(head, sizeof head, "%s is in your PC box", what); snprintf(body, sizeof body, "%sStart the game and withdraw it from the PC.%s Backup kept in Saves/Trade backups.", t->full ? "Your party was full. " : "", t->astate ? " The game starts from your last in-game save (its automatic save state was set aside). Do not load an older save state." : ""); }
         break;
     default: snprintf(head, sizeof head, "The trade did not finish"); hc = C_RED; snprintf(body, sizeof body, "%s", reason_text(t->reason)); break;
     }
@@ -664,6 +664,8 @@ void trade_event(const J *ev) {
     } else if (!strcmp(t, "trade_review")) {                                           /* the answering side's final confirm screen */
         Tr *x = tr_add(tid); x->state = TS_COUNTER_IN; x->later = 0; x->answering = 1; x->peer_ok = 0; snprintf(x->peer, sizeof x->peer, "%s", j_str(ev, "with", "")); snprintf(x->mine, sizeof x->mine, "%s", j_str(ev, "mine", "")); snprintf(x->theirs, sizeof x->theirs, "%s", j_str(ev, "theirs", ""));
         if (app_top() == &scr_tr_status && !strcmp(g_cur, tid)) { app_replace(&scr_tr_agree, NULL); } else trade_maybe();
+    } else if (!strcmp(t, "trade_reverted")) {                                          /* the game put the old save back; msgd wrote the traded one again */
+        msg_open("Trade restored", "The game put your old save back after the trade, so Miychat put the traded Pokemon back. Do not load an older save state.", 0);
     } else if (!strcmp(t, "trade_await")) {                                             /* our confirm is in; the other one still has to */
         Tr *x = tr_find(tid); if (!x) return; if (x->state == TS_COUNTER_IN || x->state == TS_SENT || x->state == TS_WAITOK) { x->state = TS_WAITOK; show_status(x); }
     } else if (!strcmp(t, "trade_confirmed")) {                                         /* the other one confirmed first */

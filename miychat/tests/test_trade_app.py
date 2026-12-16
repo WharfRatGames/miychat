@@ -141,6 +141,18 @@ shot trade_after
         self.assertEqual((a[0x2F2C], a[0x2F2D + 2]), (3, 0x31))                                                   # crumbo got bob's Graveler (as Golem) in the party: the default
         self.assertEqual((b[0x2F2C], b[0x2F2D + 1]), (2, 0x95))                                                   # bob (no choice sent) got crumbo's Kadabra (as Alakazam) in the party too
 
+    async def test_a_reverted_trade_that_was_put_back_tells_the_player(self):
+        script = LOGIN + """
+expect nf 1
+event {"t":"trade_reverted","auto_state":1}
+expect screen trade_msg
+shot trade_reverted
+key a
+expect screen friends
+"""
+        rc, out, err = await self.run_app(script, [], timeout=60)
+        self.assertEqual(rc, 0, err + out)
+
     async def test_ok_on_offer_sent_keeps_the_offer_open(self):
         async def bob_waits():
             await self.crumbo_online(); await self.bob.until("trade_offer", 30)

@@ -152,6 +152,60 @@ static int tr_state_move(const char *savepath, char *from, size_t fn, char *to, 
     if (rename(from, to) != 0) return 0;
     char x[1200], y[1200]; snprintf(x, sizeof x, "%s.png", from); snprintf(y, sizeof y, "%s.png", to); rename(x, y); return 1;
 }
+/* ---------- revert guard: if a game puts the old save back after a trade, put the traded one back ----------
+ * RetroArch can start from an old save state and write its memory over the save on exit. After each trade the save, the copy from before it and
+ * the copy from after it are remembered (file "trade_guard"). When RetroArch is not running and the save is byte-identical to the PRE-trade copy,
+ * nobody has played on it: it was reverted, so the post-trade copy is written back (and the game's automatic state set aside again).
+ * Once the save differs from both (it was played) or after 3 days the entry is forgotten; a restore or an undo forgets it at once. */
+#define TG_MAX 8
+typedef struct { char path[1100], pre[1100], post[1100]; int gen; long long t; } TGuard;
+static TGuard g_tg[TG_MAX]; static int g_tg_n;
+static void tg_save(void) {
+    char p[400], tmp[420]; cfg_path(p, sizeof p, "trade_guard"); snprintf(tmp, sizeof tmp, "%s.tmp", p); FILE *f = fopen(tmp, "w"); if (!f) return;
+    for (int i = 0; i < g_tg_n; i++) fprintf(f, "%d\t%lld\t%s\t%s\t%s\n", g_tg[i].gen, g_tg[i].t, g_tg[i].path, g_tg[i].pre, g_tg[i].post);
+    fclose(f); rename(tmp, p);
+}
+static void tg_load(void) {
+    char p[400]; cfg_path(p, sizeof p, "trade_guard"); FILE *f = fopen(p, "r"); g_tg_n = 0; if (!f) return;
+    char line[3400];
+    while (g_tg_n < TG_MAX && fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\n")] = 0; TGuard *g = &g_tg[g_tg_n]; char *a = strtok(line, "\t"), *b = strtok(NULL, "\t"), *c = strtok(NULL, "\t"), *d = strtok(NULL, "\t"), *e = strtok(NULL, "\t");
+        if (!a || !b || !c || !d || !e || strlen(c) >= sizeof g->path || strlen(d) >= sizeof g->pre || strlen(e) >= sizeof g->post) continue;
+        g->gen = atoi(a); g->t = atoll(b); snprintf(g->path, sizeof g->path, "%s", c); snprintf(g->pre, sizeof g->pre, "%s", d); snprintf(g->post, sizeof g->post, "%s", e); g_tg_n++;
+    }
+    fclose(f);
+}
+static void tg_drop(const char *path) {
+    tg_load(); int w = 0; for (int i = 0; i < g_tg_n; i++) if (strcmp(g_tg[i].path, path)) g_tg[w++] = g_tg[i];
+    if (w != g_tg_n) { g_tg_n = w; tg_save(); }
+}
+static void tg_add(const char *path, const char *pre, const char *post, int gen) {
+    if (strchr(path, '\t') || strchr(pre, '\t') || strchr(post, '\t') || strchr(path, '\n') || strchr(pre, '\n') || strchr(post, '\n')) return;
+    tg_load(); int w = 0; for (int i = 0; i < g_tg_n; i++) if (strcmp(g_tg[i].path, path)) g_tg[w++] = g_tg[i];
+    g_tg_n = w; if (g_tg_n >= TG_MAX) { memmove(g_tg, g_tg + 1, sizeof g_tg[0] * (TG_MAX - 1)); g_tg_n = TG_MAX - 1; }
+    TGuard *g = &g_tg[g_tg_n++]; snprintf(g->path, sizeof g->path, "%s", path); snprintf(g->pre, sizeof g->pre, "%s", pre); snprintf(g->post, sizeof g->post, "%s", post); g->gen = gen; g->t = (long long)time(NULL);
+    tg_save();
+}
+static void trade_tick(void) {
+    static long long next; long long now = mono_ms(); if (now < next) return;
+    const char *iv = getenv("MIYCHAT_GUARD_MS"); next = now + (iv ? atoi(iv) : 15000);
+    if (g_trp.active) return;
+    char gp[400]; struct stat gs; cfg_path(gp, sizeof gp, "trade_guard"); if (stat(gp, &gs) != 0) return;                      /* nothing is guarded */
+    tg_load(); if (!g_tg_n || retroarch_running(&g_plcfg)) return;
+    static uint8_t cur[G1_SIZE + 1], pre[G1_SIZE + 1], post[G1_SIZE + 1];
+    for (int i = 0; i < g_tg_n; i++) {
+        TGuard g = g_tg[i];
+        if ((long long)time(NULL) - g.t > 3 * 86400 || !tx_load(g.gen, g.path, cur) || !tx_load(g.gen, g.pre, pre) || !tx_load(g.gen, g.post, post)) { tg_drop(g.path); return; }
+        if (!memcmp(cur, post, G1_SIZE)) continue;                                                                         /* still the traded save: keep watching */
+        if (memcmp(cur, pre, G1_SIZE)) { tg_drop(g.path); return; }                                                        /* played, or changed on purpose: done */
+        if (!g1_store(g.path, post)) continue;                                                                             /* reverted: put the traded save back */
+        char sf[1100], st[1100]; int moved = tr_state_move(g.path, sf, sizeof sf, st, sizeof st);
+        logf_("trade guard: %s was reverted by the game, the traded save is back%s", g.path, moved ? " (automatic state set aside)" : "");
+        char l[300]; snprintf(l, sizeof l, "{\"t\":\"trade_reverted\",\"auto_state\":%d}", moved); apps_broadcast(l);
+        notify_as(&g_plcfg, "TRADE", "Miychat", "The game put the old save back. Your traded Pokemon is back.");
+        tg_drop(g.path); return;
+    }
+}
 static void tr_restore(App *a, const char *line) {
     char v[12] = "", f[300] = "", path[1100] = "", stem[300]; jstr(line, "v", v, sizeof v); jstr(line, "f", f, sizeof f);
     if (!tr_stem_for(v, path, sizeof path, stem, sizeof stem)) { tr_err(a, "no_save"); return; }
@@ -163,6 +217,7 @@ static void tr_restore(App *a, const char *line) {
     static uint8_t data[G1_SIZE + 1]; if (!tx_load(tx_gen_of(v), bp, data)) { tr_err(a, "bad_backup"); return; }           /* read first: the backup of the current save below may prune the oldest copy */
     if (!g1_backup(path, bd)) { tr_err(a, "backup_failed"); return; }
     if (!g1_store(path, data)) { tr_err(a, "write_failed"); return; }
+    tg_drop(path);                                                                                              /* a deliberate roll-back: the guard must not undo it */
     char sf[1100], st[1100]; int moved = tr_state_move(path, sf, sizeof sf, st, sizeof st);                    /* the game must not load an old state over the restored save */
     char l[400], ef[340]; jesc_buf(ef, sizeof ef, f); snprintf(l, sizeof l, "{\"t\":\"trade_restored\",\"v\":\"%s\",\"f\":\"%s\",\"auto_state\":%d}", v, ef, moved); app_send(a, l);
 }
@@ -280,7 +335,7 @@ static void tr_go(const char *tid) {
     if (why) { snprintf(l, sizeof l, "{\"t\":\"trade_fail\",\"tid\":\"%s\",\"reason\":\"%s\"}", tid, why); tr_to_server(l); g_trp.active = 0;
                snprintf(l, sizeof l, "{\"t\":\"trade_status\",\"tid\":\"%s\",\"state\":\"failed\",\"reason\":\"%s\"}", tid, why); apps_broadcast(l); return; }
     tr_state_aside();
-    { char bd[500]; tr_backupdir(bd, sizeof bd); g1_backup(g_trp.path, bd); }                       /* a copy of the NEW save too: if something puts the old one back, this one can be restored */
+    { char bd[500]; tr_backupdir(bd, sizeof bd); if (g1_backup(g_trp.path, bd)) tg_add(g_trp.path, g_trp.backup, g1_last_backup, g_trp.gen); }          /* a copy of the NEW save too: to restore, and for the revert guard */
     snprintf(l, sizeof l, "{\"t\":\"trade_done\",\"tid\":\"%s\"}", tid); tr_to_server(l);
     snprintf(l, sizeof l, "{\"t\":\"trade_status\",\"tid\":\"%s\",\"state\":\"written\",\"auto_state\":%d}", tid, g_trp.state_moved); apps_broadcast(l);
 }
@@ -290,7 +345,7 @@ static void tr_undo(const char *tid) {                                          
     if (g_trp.committed && !strcmp(g_trp.tid, tid) && tx_load(g_trp.gen, g_trp.path, cur) && !memcmp(cur, g_trp.work, G1_SIZE) && tx_load(g_trp.gen, g_trp.backup, bk) && g1_store(g_trp.path, bk))
         snprintf(l, sizeof l, "{\"t\":\"trade_status\",\"tid\":\"%s\",\"state\":\"undone\"}", tid);
     else snprintf(l, sizeof l, "{\"t\":\"trade_status\",\"tid\":\"%s\",\"state\":\"undo_failed\"}", tid);
-    if (strstr(l, "\"undone\"")) tr_state_back();
+    if (strstr(l, "\"undone\"")) { tr_state_back(); tg_drop(g_trp.path); }
     apps_broadcast(l); g_trp.active = 0; g_trp.committed = 0;
 }
 
