@@ -8,7 +8,7 @@ Designed for a 640x480 screen, with a retro pixel interface and D-pad controls.
 
 ## Features
 
-- **Friends-only chat.** Create an account, add friends by username, and exchange messages with delivery and read receipts.
+- **Friends-only chat.** Create an account, add friends by username, and exchange messages. A sent message shows a check mark once your friend has opened it in the app.
 
 - **Message pop-ups.** Notifications appear over RetroArch, OnionOS, emulators, and ports, with optional vibration and sound. The screen is restored when the notification disappears.
 
@@ -18,7 +18,7 @@ Designed for a 640x480 screen, with a retro pixel interface and D-pad controls.
 
 - **File sharing.** Send saves, save states, and ROMs directly to friends. Only supported file types are offered, with additional file-content checks to reject common picture, music, video, program, and document formats, even when renamed. ZIP archives must contain ROMs only. Recipients must accept transfers and choose where files are saved. Direct transfers have no size limit; if the network blocks direct connections, Miychat automatically falls back to server-assisted transfers (up to 750 MB). The server retains no files after delivery.
 
-- **Play together.** Invite online friends to RetroArch Netplay from a profile or chat. Choose Internet (direct connection with relay fallback) or LAN for devices on the same network. Friends need the same game, which the host can send if necessary (up to 64 MB). The host can also provide a compatible Netplay core if the recipient is missing it or has a different version. Transferred cores are temporary, used for that game, and removed afterward without modifying the recipient's RetroArch installation.
+- **Play together.** Invite online friends to RetroArch Netplay from a profile or chat. Choose Internet (direct connection with relay fallback) or LAN for devices on the same network. Friends need the same game, which the host can send if necessary (up to 64 MB). The host can also provide a compatible Netplay core if the recipient is missing it or has a different version. Transferred cores are temporary, used for that game, and removed afterward without modifying the recipient's RetroArch installation. Game Boy and Game Boy Color games with a multiplayer mode (Mario Tennis, for example) work too: for cores that emulate two linked machines (TGB Dual, SameDuck) Miychat turns the link cable on and gives each player their own machine, so there is nothing to set up. Game Boy Advance link play is not possible with the Netplay cores available on the Miyoo.
 
 - **Pokemon trading (Game Boy Gen 1).** Experimentally trade one Pokemon between Red, Blue, and Yellow saves. Choose *Trade* on a friend's profile, pick a game and a Pokemon, and your friend picks one to give back; both confirm before the saves are updated at the same moment, with a short link-beam scene while it happens. Nothing goes over a link cable or Netplay, so RetroAchievements hardcore mode is not affected. Trades work directly on `.srm` files, so any core works. The game must be closed, and both players must use the same game language. You choose whether a received Pokemon joins your party or goes into a PC box (a full party uses a box), with Kadabra, Machoke, Graveler, and Haunter evolving as they would in a real trade. Offers stay open for seven days, so players don't need to be online at the same time. Both players need a current Miychat; a friend on an older version is told to update first.
 
