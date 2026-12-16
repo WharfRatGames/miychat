@@ -53,6 +53,7 @@ shot trade_mons
             await self.crumbo_online()
             off = await self.bob.until("trade_offer", 30); self.assertEqual((off["from"], off["game"], off["mon"][:2]), ("crumbo", "red", "26"))      # Kadabra
             await self.bob.send({"t": "trade_pick", "tid": off["tid"], "v": "blue", "w": "p", "b": 0, "i": 1})
+            await self.bob.until("trade_review", 15); await self.bob.send({"t": "trade_confirm", "tid": off["tid"]})           # bob's own final confirm
           except BaseException as e:
             print("DRIVER FAILED", repr(e), file=sys.stderr); raise
         async def bob_done():
@@ -105,8 +106,7 @@ expect screen profile
             await self.bob.send({"t": "trade_offer", "to": "crumbo", "v": "blue", "w": "p", "b": 0, "i": 1})            # bob offers his Graveler
             self.tid = (await self.bob.until("trade_offered", 30))["tid"]
         async def bob_confirms():
-            await self.bob.until("trade_counter", 30); await self.bob.send({"t": "trade_confirm", "tid": self.tid})
-            await self.bob.until("trade_complete", 40)
+            await self.bob.until("trade_counter", 30); await self.bob.send({"t": "trade_confirm", "tid": self.tid})            # bob confirms first; crumbo's own confirm screen follows
         script = LOGIN + """
 expect nf 1
 sync offered
@@ -124,7 +124,13 @@ key a
 expect screen trade_review
 shot trade_give_back
 key a
+expect screen trade_status
+shot trade_waiting
 sync confirmed
+expect screen trade_agree
+wait 300
+shot trade_agree_answerer
+key a
 wait 1500
 expect screen trade_anim
 shot trade_after

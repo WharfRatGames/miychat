@@ -27,6 +27,13 @@ Applied by the RECEIVER's msgd in `trade_prepare` (it has `their_game` already) 
 - `trade_status.get` and `dest`: unchanged. Gen 2 arrivals always `dest:"box"` for now (party arrival needs a Gen 2 base-stat table).
 - New `trade_notready` / `trade_error` reasons: `gen_mismatch` (cannot convert), `held_item`, `egg`, `mail`, `unsupported_game`, `bad_layout`.
 
+## Both players confirm (protocol 3)
+After the answering player picks a Pokemon, BOTH sides get a final confirm screen; nothing is prepared or written until both have pressed Trade.
+- `trade_hello {v:3}` = this Miychat shows that screen. `trade_counter` -> the offerer (as before); `trade_review {tid,with,mine,theirs,game,their_game}` -> the answerer.
+- Each sends `trade_confirm {tid[,dest]}`, in any order. The first one gets `trade_await {tid,who}` (screen: "Waiting for X to confirm", Cancel still works), the other gets `trade_confirmed {tid,by}` (its confirm screen says "X has confirmed"). Both confirmed: `trade_prepare` to both, as before.
+- An answerer on an older Miychat (v < 3) has no such screen: the server counts it as confirmed when it picks, so the offerer's confirm is enough (old behaviour).
+- Reconnects: the offerer gets `trade_counter` (+ `trade_await` if it had confirmed); the answerer gets `trade_review` again when it says hello, `trade_await` if it had confirmed. Database: `trades.a_ok / b_ok` (added automatically to an existing database).
+
 ## The trade scene
 The existing link-beam scene (`scr_trade.c`, shown on `trade_status go`) is reused unchanged for Gen 2. It only needs a generation-aware species name and evolution lookup (`mon_species`, `mon_evo`, `g1n_name`), including the held-item evolutions. Animated mockup: https://claude.ai/artifact/4ra3ug4w4Jd4PvLCffShMV
 

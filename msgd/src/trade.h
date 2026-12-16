@@ -167,7 +167,7 @@ static void tr_mons(App *a, const char *line) {
     int o = snprintf(l, 200, "{\"t\":\"trade_mons\",\"v\":\"%s\",\"gen\":%d,\"from\":%lld,\"total\":%d,\"mons\":[", v, gen, from, n);
     for (int i = (int)from; i < n && i < from + TR_PAGE; i++) {
         char nk[40], it[48]; jesc_buf(nk, sizeof nk, en[i].nick); jesc_buf(it, sizeof it, en[i].item ? g2_item_name(en[i].item) : "");
-        o += snprintf(l + o, 220, "%s{\"w\":\"%c\",\"b\":%d,\"i\":%d,\"sp\":%d,\"name\":\"%s\",\"lv\":%d,\"nick\":\"%s\",\"it\":\"%s\",\"no\":\"%s\"}", l[o - 1] == '[' ? "" : ",", en[i].ref.party ? 'p' : 'b', en[i].ref.box, en[i].ref.idx, en[i].species, tx_name(gen, en[i].species), en[i].level, nk, it, NO_NAME[en[i].no]);
+        o += snprintf(l + o, 220, "%s{\"w\":\"%c\",\"b\":%d,\"i\":%d,\"sp\":%d,\"name\":\"%s\",\"lv\":%d,\"nick\":\"%s\",\"it\":\"%s\",\"iid\":%d,\"no\":\"%s\"}", l[o - 1] == '[' ? "" : ",", en[i].ref.party ? 'p' : 'b', en[i].ref.box, en[i].ref.idx, en[i].species, tx_name(gen, en[i].species), en[i].level, nk, it, en[i].item, NO_NAME[en[i].no]);
     }
     snprintf(l + o, 8, "]}"); app_send(a, l); free(l);
 }
@@ -194,7 +194,7 @@ static void tr_remember(const char *line) {
 }
 static void tr_forget(const char *tid) { for (int i = 0; i < TR_MAXOPEN; i++) if (!strcmp(g_tro[i].tid, tid)) g_tro[i].tid[0] = 0; }
 /* tell the server this Miychat can trade: an offer to a friend who is online without it is refused up front (their app would never show it) */
-#define TRADE_PROTO 2                                               /* 2 = knows Gen 2 games; hello says which generations have a ROM here */
+#define TRADE_PROTO 3                                               /* 2 = knows Gen 2 games, 3 = shows the final confirm to the answering side too; hello says which generations have a ROM here */
 static int tr_gens_mask(void) {
     static const char *sys[] = {"GB", "GBC"}; int mask = 0;
     for (int k = 0; k < 2; k++) {
@@ -204,9 +204,11 @@ static int tr_gens_mask(void) {
     }
     return mask;
 }
-static void trade_on_auth(void) {
-    int m = tr_gens_mask(); char l[96]; snprintf(l, sizeof l, "{\"t\":\"trade_hello\",\"v\":%d,\"gens\":[%s%s%s]}", TRADE_PROTO, m & 1 ? "1" : "", m == 3 ? "," : "", m & 2 ? "2" : ""); tr_to_server(l);
+static int g_hello_mask = -1;                                      /* the generations last announced to the server */
+static void tr_hello(void) {
+    int m = tr_gens_mask(); char l[96]; snprintf(l, sizeof l, "{\"t\":\"trade_hello\",\"v\":%d,\"gens\":[%s%s%s]}", TRADE_PROTO, m & 1 ? "1" : "", m == 3 ? "," : "", m & 2 ? "2" : ""); tr_to_server(l); g_hello_mask = m;
 }
+static void trade_on_auth(void) { tr_hello(); }
 static void trade_app_attached(App *a) { for (int i = 0; i < TR_MAXOPEN; i++) if (g_tro[i].tid[0]) app_send(a, g_tro[i].line); }
 
 static void tr_notready(const char *tid, const char *why) {
@@ -280,6 +282,7 @@ static void trade_server_msg(const char *t, const char *line) {
         if (tx_unhex(hx, &m) && tx_name(m.gen, m.raw[0])[0]) snprintf(what, sizeof what, "%s for a trade", tx_name(m.gen, m.raw[0]));
         Cfg c; cfg_load(&c); notify_as(&c, !strcmp(t, "trade_offer") ? "TRADE OFFER" : "TRADE REPLY", who, what);
     }
+    else if (!strcmp(t, "trade_review")) tr_remember(line);                              /* the answering side's confirm screen: kept for an app that attaches later */
     else if (!strcmp(t, "trade_prepare")) { tr_remember(line); tr_prepare(line); }
     else if (!strcmp(t, "trade_go")) tr_go(tid);
     else if (!strcmp(t, "trade_undo")) tr_undo(tid);
@@ -292,7 +295,7 @@ static void trade_server_msg(const char *t, const char *line) {
 static void trade_app(App *a, const char *line) {
     char t[24] = "", tid[32] = "", to[40] = "", v[12] = ""; jstr(line, "t", t, sizeof t); jstr(line, "tid", tid, sizeof tid); jstr(line, "to", to, sizeof to); jstr(line, "v", v, sizeof v);
     cfg_load(&g_plcfg);
-    if (!strcmp(t, "trade_games")) { tr_games(a); return; }
+    if (!strcmp(t, "trade_games")) { if (g_conn && g_authed && tr_gens_mask() != g_hello_mask) tr_hello(); tr_games(a); return; }          /* a ROM was added since the last hello: tell the server */
     if (!strcmp(t, "trade_mons")) { tr_mons(a, line); return; }
     if (!strcmp(t, "trade_backups")) { tr_backup_list(a, line); return; }
     if (!strcmp(t, "trade_restore")) { tr_restore(a, line); return; }

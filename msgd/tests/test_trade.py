@@ -34,7 +34,7 @@ class TradeBase(XBase):
         offer = await self.b.app.until("trade_offer", 15); tid = offer["tid"]
         await self.b.app.send({"t": "trade_pick", "tid": tid, "v": "blue", "w": "p", "b": 0, "i": 1, "dest": dest})
         await self.a.app.until("trade_counter", 15)
-        await self.a.app.send({"t": "trade_confirm", "tid": tid, "dest": dest})
+        await self.a.app.send({"t": "trade_confirm", "tid": tid, "dest": dest}); await self.b.app.send({"t": "trade_confirm", "tid": tid})
         return tid
 
     def srm_list(self, d): return sorted(glob.glob(d.root + "/Saves/Trade backups/*.srm"))
@@ -64,6 +64,21 @@ class TestTrade(TradeBase):
         self.assertTrue(len(self.srm_list(self.a)) >= 2 and len(self.srm_list(self.b)) >= 2)
         self.assertIn(before_a, [open_(p) for p in self.srm_list(self.a)]); self.assertIn(before_b, [open_(p) for p in self.srm_list(self.b)])   # the originals are in the backups
 
+    async def test_both_players_must_confirm_before_anything_is_prepared(self):
+        before_a, before_b = open_(self.save_a), open_(self.save_b)
+        await self.a.app.send({"t": "trade_offer", "to": "bob", "v": "red", "w": "p", "b": 0, "i": 1})
+        tid = (await self.b.app.until("trade_offer", 15))["tid"]
+        await self.b.app.send({"t": "trade_pick", "tid": tid, "v": "blue", "w": "p", "b": 0, "i": 1}); await self.a.app.until("trade_counter", 15)
+        r = await self.b.app.until("trade_review", 15); self.assertEqual((r["with"], r["mine"][:2], r["theirs"][:2]), ("alice", "27", "26"))      # bob's own confirm screen: Graveler for Kadabra
+        await self.a.app.send({"t": "trade_confirm", "tid": tid})
+        self.assertEqual((await self.a.app.until("trade_await", 15))["who"], "bob"); self.assertEqual((await self.b.app.until("trade_confirmed", 15))["by"], "alice")
+        await asyncio.sleep(1.5)
+        self.assertEqual((open_(self.save_a), open_(self.save_b)), (before_a, before_b)); self.assertEqual(len(self.srm_list(self.b)), 1)      # nothing prepared, nothing written (only the offer backups)
+        await self.b.app.send({"t": "trade_confirm", "tid": tid})
+        for d in (self.a, self.b): await d.app.until("trade_prepare", 15)
+        for d in (self.a, self.b): await d.app.until("trade_complete", 20)
+        self.assertNotEqual(open_(self.save_a), before_a)
+
     async def test_game_running_blocks_the_prepare_and_a_retry_finishes_the_trade(self):
         fake = self.fakeproc + "/100"
         await self.a.app.send({"t": "trade_offer", "to": "bob", "v": "red", "w": "p", "b": 0, "i": 1})
@@ -71,7 +86,7 @@ class TestTrade(TradeBase):
         await self.b.app.send({"t": "trade_pick", "tid": tid, "v": "blue", "w": "p", "b": 0, "i": 1}); await self.a.app.until("trade_counter", 15)
         before_a = open_(self.save_a)
         os.makedirs(fake); open(fake + "/comm", "w").write("retroarch\n")                                   # alice's game is running (her msgd looks at this fake /proc)
-        await self.a.app.send({"t": "trade_confirm", "tid": tid})
+        await self.a.app.send({"t": "trade_confirm", "tid": tid}); await self.b.app.send({"t": "trade_confirm", "tid": tid})
         st = await self.a.app.until("trade_status", 15); self.assertEqual((st["state"], st["reason"]), ("blocked", "game_running"))
         self.assertEqual((await self.b.app.until("trade_blocked", 15))["reason"], "game_running")
         self.assertEqual(open_(self.save_a), before_a)                                                         # nothing written while the game runs
@@ -88,7 +103,7 @@ class TestTrade(TradeBase):
         raw = bytearray(open_(self.save_b)); raw[0x2F34 + 44 + 33] = 40; raw[0x3523] = cs(raw, 0x2598, 0x3523)       # bob played on: his Graveler is level 40 now
         with open(self.save_b, "wb") as f: f.write(bytes(raw))
         before_b = open_(self.save_b); before_a = open_(self.save_a)
-        await self.a.app.send({"t": "trade_confirm", "tid": tid})
+        await self.a.app.send({"t": "trade_confirm", "tid": tid}); await self.b.app.send({"t": "trade_confirm", "tid": tid})
         st = await self.b.app.until("trade_status", 15); self.assertEqual((st["state"], st["reason"]), ("blocked", "changed"))
         await self.a.app.until("trade_blocked", 15)
         self.assertEqual((open_(self.save_a), open_(self.save_b)), (before_a, before_b))
@@ -103,7 +118,7 @@ class TestTrade(TradeBase):
         finally: os.chmod(bdir, 0o755)
 
     async def _confirm_and_wait(self, tid, before_a):
-        await self.a.app.send({"t": "trade_confirm", "tid": tid})
+        await self.a.app.send({"t": "trade_confirm", "tid": tid}); await self.b.app.send({"t": "trade_confirm", "tid": tid})
         st = await self.b.app.until("trade_status", 15); self.assertEqual(st["state"], "ready")
         go = await self.b.app.until("trade_status", 15); self.assertEqual(go["state"], "go")                 # the scene starts, then the failure ends it
         fail = await self.b.app.until("trade_status", 15); self.assertEqual((fail["state"], fail["reason"]), ("failed", "write_failed"))
@@ -172,14 +187,14 @@ class TestParty(TradeBase):
         self.save_a = self.put(self.a, RED, make_save(party, curbox=0, boxes={0: [(mon(KADABRA, 38, (93, 0, 0, 0)), "ALICE", "KADABRA")]}))      # alice's Kadabra waits in a box
         await self.a.app.send({"t": "trade_offer", "to": "bob", "v": "red", "w": "b", "b": 0, "i": 0}); tid = (await self.b.app.until("trade_offer", 15))["tid"]
         await self.b.app.send({"t": "trade_pick", "tid": tid, "v": "blue", "w": "p", "b": 0, "i": 1, "dest": "party"}); await self.a.app.until("trade_counter", 15)
-        await self.a.app.send({"t": "trade_confirm", "tid": tid, "dest": "party"}); st = await self.a.app.until("trade_status", 15)
+        await self.a.app.send({"t": "trade_confirm", "tid": tid, "dest": "party"}); await self.b.app.send({"t": "trade_confirm", "tid": tid}); st = await self.a.app.until("trade_status", 15)
         for d in (self.a, self.b): await d.app.until("trade_complete", 20)
         a = bytearray(open_(self.save_a)); self.assertEqual((st["dest"], st["full"]), ("box", 1)); self.assertEqual(a[0x2F2C], 6); self.assertEqual((a[0x30C0], a[0x30C1]), (1, 0x31))
 
     async def test_no_choice_means_the_party(self):
         await self.a.app.send({"t": "trade_offer", "to": "bob", "v": "red", "w": "p", "b": 0, "i": 1}); tid = (await self.b.app.until("trade_offer", 15))["tid"]
         await self.b.app.send({"t": "trade_pick", "tid": tid, "v": "blue", "w": "p", "b": 0, "i": 1}); await self.a.app.until("trade_counter", 15)
-        await self.a.app.send({"t": "trade_confirm", "tid": tid}); st = await self.a.app.until("trade_status", 15)
+        await self.a.app.send({"t": "trade_confirm", "tid": tid}); await self.b.app.send({"t": "trade_confirm", "tid": tid}); st = await self.a.app.until("trade_status", 15)
         self.assertEqual(st["dest"], "party")
 
 
