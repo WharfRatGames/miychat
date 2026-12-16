@@ -113,7 +113,7 @@ static void tr_prepare(const char *line) {
     static g1_ent en[300]; int n = g1_list(g_trp.work, en, 300), hit = -1;
     for (int i = 0; i < n && hit < 0; i++) {                                              /* our Pokemon must still be in the save, unchanged */
         static uint8_t sc[G1_SIZE]; memcpy(sc, g_trp.work, G1_SIZE); g1_mon x;
-        if (en[i].species == mm.raw[0] && g1_take(sc, &en[i].ref, &x) && !memcmp(&x, &mm, sizeof x)) hit = i;
+        if (en[i].species == mm.raw[0] && g1_take(sc, &en[i].ref, &x) && g1_mon_ok(&x) && !memcmp(&x, &mm, sizeof x)) hit = i;          /* g1_mon_ok cleans leftovers after the name end mark, as at offer time */
     }
     if (hit < 0) { tr_notready(tid, "changed"); return; }
     g1_mon gone; if (!g1_take(g_trp.work, &en[hit].ref, &gone)) { tr_notready(tid, "cannot_offer"); return; }
