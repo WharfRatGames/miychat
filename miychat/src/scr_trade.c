@@ -367,7 +367,8 @@ void trade_event(const J *ev) {
         else { x->state = TS_FAILED; snprintf(x->reason, sizeof x->reason, "%s", !strcmp(st, "failed") ? j_str(ev, "reason", "") : st); }
         show_status(x);
     } else if (!strcmp(t, "trade_blocked")) {
-        Tr *x = tr_find(tid); if (!x) return; x->state = TS_BLOCKED; x->other_blocked = 1; snprintf(x->reason, sizeof x->reason, "%s", j_str(ev, "reason", "")); show_status(x);
+        Tr *x = tr_find(tid); if (!x) return; if (x->state == TS_BLOCKED && !x->other_blocked) return;          /* our own problem comes first: it is the one we can fix */
+        x->state = TS_BLOCKED; x->other_blocked = 1; snprintf(x->reason, sizeof x->reason, "%s", j_str(ev, "reason", "")); show_status(x);
     } else if (!strcmp(t, "trade_complete")) {
         Tr *x = tr_find(tid); if (!x) return; x->state = TS_DONE; show_status(x);
     } else if (!strcmp(t, "trade_undo")) {

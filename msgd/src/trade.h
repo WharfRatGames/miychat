@@ -91,6 +91,7 @@ static void tr_forget(const char *tid) { for (int i = 0; i < TR_MAXOPEN; i++) if
 static void trade_app_attached(App *a) { for (int i = 0; i < TR_MAXOPEN; i++) if (g_tro[i].tid[0]) app_send(a, g_tro[i].line); }
 
 static void tr_notready(const char *tid, const char *why) {
+    logf_("trade %s: cannot go on (%s)", tid, why);
     char l[200]; snprintf(l, sizeof l, "{\"t\":\"trade_notready\",\"tid\":\"%s\",\"reason\":\"%s\"}", tid, why); tr_to_server(l);
     snprintf(l, sizeof l, "{\"t\":\"trade_status\",\"tid\":\"%s\",\"state\":\"blocked\",\"reason\":\"%s\"}", tid, why); apps_broadcast(l);
     g_trp.active = 0;
