@@ -40,7 +40,7 @@ static char g_peer[24], g_v[10], g_tid[32];                  /* who we trade wit
 static char g_sent_name[48];                                  /* the Pokemon we just offered / gave back, for the "waiting" text */
 
 enum { TS_SENT = 1, TS_OFFER_IN, TS_COUNTER_IN, TS_PREP, TS_READY, TS_BLOCKED, TS_WRITING, TS_DONE, TS_FAILED, TS_WAITOK };
-typedef struct { char tid[32], peer[24]; int state, later, other_blocked, answering, peer_ok; char mine[120], theirs[120], game[10], reason[28], mine_name[48]; int dest, full; } Tr;        /* answering: we picked a Pokemon for their offer; peer_ok: they already confirmed */
+typedef struct { char tid[32], peer[24]; int state, later, other_blocked, answering, peer_ok; char mine[120], theirs[120], game[10], reason[28], mine_name[48]; int dest, full, astate; } Tr;        /* answering: we picked a Pokemon for their offer; peer_ok: they already confirmed */
 #define MAXTR 6
 static Tr g_t[MAXTR]; static int g_nt; static char g_cur[32];
 static Tr *tr_find(const char *tid) { for (int i = 0; i < g_nt; i++) if (!strcmp(g_t[i].tid, tid)) return &g_t[i]; return NULL; }
@@ -409,8 +409,8 @@ static void st_draw(SDL_Surface *s) {
         snprintf(body, sizeof body, "%s", t->other_blocked ? "They have to fix something on their Miyoo (the game may still be open). Cancel, or wait and they will try again." : reason_text(t->reason)); break;
     case TS_WRITING: snprintf(head, sizeof head, "Writing your save..."); snprintf(body, sizeof body, "Almost done."); break;
     case TS_DONE: hc = 0x1f8a2c;
-        if (t->dest) { snprintf(head, sizeof head, "%s joined your party", what); snprintf(body, sizeof body, "Open the game: it is already in your party. Backup kept in Saves/Trade backups."); }
-        else { snprintf(head, sizeof head, "%s is in your PC box", what); snprintf(body, sizeof body, "%sStart the game and withdraw it from the PC. Backup kept in Saves/Trade backups.", t->full ? "Your party was full. " : ""); }
+        if (t->dest) { snprintf(head, sizeof head, "%s joined your party", what); snprintf(body, sizeof body, "Open the game: it is already in your party.%s Backup kept in Saves/Trade backups.", t->astate ? " The game starts from your last in-game save (its automatic save state was set aside)." : ""); }
+        else { snprintf(head, sizeof head, "%s is in your PC box", what); snprintf(body, sizeof body, "%sStart the game and withdraw it from the PC.%s Backup kept in Saves/Trade backups.", t->full ? "Your party was full. " : "", t->astate ? " The game starts from your last in-game save (its automatic save state was set aside)." : ""); }
         break;
     default: snprintf(head, sizeof head, "The trade did not finish"); hc = C_RED; snprintf(body, sizeof body, "%s", reason_text(t->reason)); break;
     }
@@ -676,7 +676,7 @@ void trade_event(const J *ev) {
         if (!strcmp(st, "ready")) { x->state = TS_READY; x->dest = !strcmp(j_str(ev, "dest", "box"), "party"); x->full = (int)j_int(ev, "full", 0); }
         else if (!strcmp(st, "blocked")) { x->state = TS_BLOCKED; x->other_blocked = 0; snprintf(x->reason, sizeof x->reason, "%s", j_str(ev, "reason", "")); }
         else if (!strcmp(st, "go")) { x->state = TS_WRITING; snprintf(g_cur, sizeof g_cur, "%s", tid); if (app_top() == &scr_tr_status || app_top() == &scr_tr_in || app_top() == &scr_tr_agree || app_top() == &scr_tr_msg) app_replace(&scr_tr_anim, NULL); else if (interruptible()) app_push(&scr_tr_anim, NULL); return; }
-        else if (!strcmp(st, "written")) x->state = TS_WRITING;
+        else if (!strcmp(st, "written")) { x->state = TS_WRITING; x->astate = (int)j_int(ev, "auto_state", 0); }
         else { x->state = TS_FAILED; snprintf(x->reason, sizeof x->reason, "%s", !strcmp(st, "failed") ? j_str(ev, "reason", "") : st); }
         show_status(x);
     } else if (!strcmp(t, "trade_blocked")) {

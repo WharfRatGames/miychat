@@ -83,7 +83,7 @@ static TrDest g_dest[8]; static int g_dest_n;
 static int tr_dest_of(const char *tid) { for (int i = 0; i < 8; i++) if (!strcmp(g_dest[i].tid, tid)) return g_dest[i].party; return 1; }          /* default: the party */
 static void tr_dest_set(const char *tid, int party) { int i; for (i = 0; i < 8; i++) if (!strcmp(g_dest[i].tid, tid)) break; if (i == 8) i = g_dest_n++ % 8; snprintf(g_dest[i].tid, sizeof g_dest[i].tid, "%s", tid); g_dest[i].party = party; }
 typedef struct {
-    char tid[32]; int active, committed, gen; int landed_party, party_full; char path[1100], backup[1100];
+    char tid[32]; int active, committed, gen; int landed_party, party_full; char path[1100], backup[1100]; int state_moved; char st_from[1100], st_to[1100];
     uint8_t orig[G1_SIZE], work[G1_SIZE];
 } TrPrep;
 static TrPrep g_trp;
@@ -251,6 +251,23 @@ static void tr_prepare(const char *line) {
     snprintf(l, sizeof l, "{\"t\":\"trade_status\",\"tid\":\"%s\",\"state\":\"ready\",\"get\":%d,\"gen\":%d,\"dest\":\"%s\",\"full\":%d}", tid, tm.raw[0], gen, g_trp.landed_party ? "party" : "box", g_trp.party_full); apps_broadcast(l);
 }
 
+/* RetroArch loads the game's automatic save state when it starts (Onion turns that on) and writes its memory back to the .srm on exit: that would
+ * put the old Pokemon back over the trade. So the .state.auto of that game is renamed next to itself; an undo renames it back. */
+static void tr_state_aside(void) {
+    g_trp.state_moved = 0; const char *sv = strstr(g_trp.path, "/saves/"), *last = NULL; while (sv) { last = sv; sv = strstr(sv + 1, "/saves/"); }
+    size_t n = strlen(g_trp.path); if (!last || n < 5 || strcmp(g_trp.path + n - 4, ".srm")) return;
+    snprintf(g_trp.st_from, sizeof g_trp.st_from, "%.*s/states/%.*s.state.auto", (int)(last - g_trp.path), g_trp.path, (int)(n - 4 - (last + 7 - g_trp.path)), last + 7);
+    snprintf(g_trp.st_to, sizeof g_trp.st_to, "%s.before-trade", g_trp.st_from);
+    if (rename(g_trp.st_from, g_trp.st_to) == 0) {
+        g_trp.state_moved = 1; char a[1200], b[1200]; snprintf(a, sizeof a, "%s.png", g_trp.st_from); snprintf(b, sizeof b, "%s.png", g_trp.st_to); rename(a, b);
+    }
+}
+static void tr_state_back(void) {
+    if (!g_trp.state_moved) return; char a[1200], b[1200]; struct stat st;
+    if (stat(g_trp.st_from, &st) != 0) rename(g_trp.st_to, g_trp.st_from);                  /* only when the game has not made a new one meanwhile */
+    snprintf(a, sizeof a, "%s.png", g_trp.st_from); snprintf(b, sizeof b, "%s.png", g_trp.st_to); if (stat(a, &st) != 0) rename(b, a);
+    g_trp.state_moved = 0;
+}
 static void tr_go(const char *tid) {
     char l[200];
     if (!g_trp.active || strcmp(g_trp.tid, tid)) { snprintf(l, sizeof l, "{\"t\":\"trade_fail\",\"tid\":\"%s\",\"reason\":\"not_prepared\"}", tid); tr_to_server(l); return; }
@@ -261,8 +278,9 @@ static void tr_go(const char *tid) {
     else { g_trp.committed = 1; if (!g1_store(g_trp.path, g_trp.work)) { g_trp.committed = 0; why = "write_failed"; } }
     if (why) { snprintf(l, sizeof l, "{\"t\":\"trade_fail\",\"tid\":\"%s\",\"reason\":\"%s\"}", tid, why); tr_to_server(l); g_trp.active = 0;
                snprintf(l, sizeof l, "{\"t\":\"trade_status\",\"tid\":\"%s\",\"state\":\"failed\",\"reason\":\"%s\"}", tid, why); apps_broadcast(l); return; }
+    tr_state_aside();
     snprintf(l, sizeof l, "{\"t\":\"trade_done\",\"tid\":\"%s\"}", tid); tr_to_server(l);
-    snprintf(l, sizeof l, "{\"t\":\"trade_status\",\"tid\":\"%s\",\"state\":\"written\"}", tid); apps_broadcast(l);
+    snprintf(l, sizeof l, "{\"t\":\"trade_status\",\"tid\":\"%s\",\"state\":\"written\",\"auto_state\":%d}", tid, g_trp.state_moved); apps_broadcast(l);
 }
 
 static void tr_undo(const char *tid) {                                                  /* the other side could not write: put our save back (only if it is still the one we wrote) */
@@ -270,6 +288,7 @@ static void tr_undo(const char *tid) {                                          
     if (g_trp.committed && !strcmp(g_trp.tid, tid) && tx_load(g_trp.gen, g_trp.path, cur) && !memcmp(cur, g_trp.work, G1_SIZE) && tx_load(g_trp.gen, g_trp.backup, bk) && g1_store(g_trp.path, bk))
         snprintf(l, sizeof l, "{\"t\":\"trade_status\",\"tid\":\"%s\",\"state\":\"undone\"}", tid);
     else snprintf(l, sizeof l, "{\"t\":\"trade_status\",\"tid\":\"%s\",\"state\":\"undo_failed\"}", tid);
+    if (strstr(l, "\"undone\"")) tr_state_back();
     apps_broadcast(l); g_trp.active = 0; g_trp.committed = 0;
 }
 

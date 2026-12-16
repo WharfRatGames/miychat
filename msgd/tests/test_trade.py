@@ -108,8 +108,28 @@ class TestTrade(TradeBase):
         await self.a.app.until("trade_blocked", 15)
         self.assertEqual((open_(self.save_a), open_(self.save_b)), (before_a, before_b))
 
+    def put_state(self, d, game):
+        for ext in (".state.auto", ".state.auto.png"): d.write("Saves/CurrentProfile/states/Gambatte/%s%s" % (game, ext), b"old state")
+        return d.root + "/Saves/CurrentProfile/states/Gambatte/%s.state.auto" % game
+
+    async def test_the_automatic_save_state_is_set_aside_so_the_trade_is_not_reverted(self):
+        sa, sb = self.put_state(self.a, RED), self.put_state(self.b, BLUE)
+        await self.a.app.send({"t": "trade_offer", "to": "bob", "v": "red", "w": "p", "b": 0, "i": 1}); tid = (await self.b.app.until("trade_offer", 15))["tid"]
+        await self.b.app.send({"t": "trade_pick", "tid": tid, "v": "blue", "w": "p", "b": 0, "i": 1}); await self.a.app.until("trade_counter", 15)
+        await self.a.app.send({"t": "trade_confirm", "tid": tid}); await self.b.app.send({"t": "trade_confirm", "tid": tid})
+        for d in (self.a, self.b):
+            w = None
+            while not w:
+                m = await d.app.until("trade_status", 20)
+                if m["state"] == "written": w = m
+            self.assertEqual(w["auto_state"], 1)
+            await d.app.until("trade_complete", 20)
+        for st in (sa, sb):
+            self.assertFalse(os.path.exists(st)); self.assertFalse(os.path.exists(st + ".png"))
+            self.assertEqual(open(st + ".before-trade", "rb").read(), b"old state"); self.assertTrue(os.path.exists(st + ".before-trade.png"))
+
     async def test_a_failed_write_on_one_side_is_undone_on_the_other(self):
-        before_a = open_(self.save_a)
+        before_a = open_(self.save_a); sa = self.put_state(self.a, RED)
         await self.a.app.send({"t": "trade_offer", "to": "bob", "v": "red", "w": "p", "b": 0, "i": 1})
         tid = (await self.b.app.until("trade_offer", 15))["tid"]
         await self.b.app.send({"t": "trade_pick", "tid": tid, "v": "blue", "w": "p", "b": 0, "i": 1}); await self.a.app.until("trade_counter", 15)
@@ -127,6 +147,8 @@ class TestTrade(TradeBase):
             m = await self.a.app.recv(15)
             if m["t"] == "trade_status" and m["state"] in ("undone", "undo_failed"): und = m; break
         self.assertEqual(und["state"], "undone"); self.assertEqual(open_(self.save_a), before_a)               # alice's save is back as it was
+        st = self.a.root + "/Saves/CurrentProfile/states/Gambatte/%s.state.auto" % RED
+        self.assertEqual(open(st, "rb").read(), b"old state"); self.assertFalse(os.path.exists(st + ".before-trade"))          # and so is her automatic save state
 
     async def test_boxes_full_is_reported_and_nothing_changes(self):
         full = [(mon(PIKA), "T", "P%d" % i) for i in range(20)]
