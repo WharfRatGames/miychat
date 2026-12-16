@@ -234,18 +234,34 @@ static int g1_put(uint8_t *b, const g1_mon *m) {
     return -1;
 }
 
-/* Backup: a copy of the save next to the others in dir ("<game> - YYYYMMDD-HHMMSS.srm"). Called before an offer is sent and before any
- * change is written; when it fails nothing else happens. Keeps the newest 30 per game. Returns 1 = backed up. */
+/* Backup: a copy of the save next to the others in dir ("<game> - YYYYMMDD-HHMMSS.srm"). Called before an offer is sent, before any
+ * change is written and before a restore; when it fails nothing else happens. Keeps the newest G1_KEEP per game. Returns 1 = backed up. */
+#define G1_KEEP 10
 static char g1_last_backup[1100];
+static void g1_stem(const char *path, char *stem, size_t n) {          /* "<game>" from ".../<game>.srm" */
+    const char *base = strrchr(path, '/'); base = base ? base + 1 : path;
+    snprintf(stem, n, "%s", base); char *dot = strrchr(stem, '.'); if (dot) *dot = 0;
+}
+/* the backups of one game, newest first (names sort by time); returns how many (at most max) */
+static int g1_backups(const char *dir, const char *stem, char names[][300], int max) {
+    DIR *d = opendir(dir); if (!d) return 0;
+    int cnt = 0, total = 0; struct dirent *e; size_t sl = strlen(stem); static char all[256][300];
+    while ((e = readdir(d)) && total < 256) {
+        size_t ln = strlen(e->d_name);
+        if (!strncmp(e->d_name, stem, sl) && !strncmp(e->d_name + sl, " - ", 3) && ln > 4 && !strcmp(e->d_name + ln - 4, ".srm")) snprintf(all[total++], 300, "%s", e->d_name);
+    }
+    closedir(d);
+    for (int a = 0; a < total; a++) for (int b = a + 1; b < total; b++) if (strcmp(all[b], all[a]) > 0) { char x[300]; memcpy(x, all[a], 300); memcpy(all[a], all[b], 300); memcpy(all[b], x, 300); }
+    for (cnt = 0; cnt < total && cnt < max; cnt++) memcpy(names[cnt], all[cnt], 300);
+    return cnt;
+}
 static int g1_backup(const char *path, const char *dir) {
     uint8_t *buf = malloc(G1_SIZE + 1); if (!buf) return 0;
     FILE *f = fopen(path, "rb"); if (!f) { free(buf); return 0; }
     long n = (long)fread(buf, 1, G1_SIZE + 1, f); fclose(f);
     if (n != G1_SIZE) { free(buf); return 0; }
     mkdir(dir, 0755);
-    const char *base = strrchr(path, '/'); base = base ? base + 1 : path;
-    char stem[300]; snprintf(stem, sizeof stem, "%s", base);
-    char *dot = strrchr(stem, '.'); if (dot) *dot = 0;
+    char stem[300]; g1_stem(path, stem, sizeof stem);
     time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm);
     char out[1100]; int k = 0;
     do { snprintf(out, sizeof out, "%.600s/%.300s - %04d%02d%02d-%02d%02d%02d%s%d.srm", dir, stem, tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec, k ? "-" : "", k); k++; }
@@ -254,15 +270,8 @@ static int g1_backup(const char *path, const char *dir) {
     int ok = g1_store(out, buf); free(buf);
     if (!ok) return 0;
     snprintf(g1_last_backup, sizeof g1_last_backup, "%s", out);
-    /* prune: keep the newest 30 of this game (names sort by time) */
-    DIR *d = opendir(dir);
-    if (d) {
-        char names[64][300]; int cnt = 0; struct dirent *e; size_t sl = strlen(stem);
-        while ((e = readdir(d)) && cnt < 64) if (!strncmp(e->d_name, stem, sl) && !strncmp(e->d_name + sl, " - ", 3)) snprintf(names[cnt++], 300, "%s", e->d_name);
-        closedir(d);
-        for (int i = 0; i < cnt; i++) for (int j = i + 1; j < cnt; j++) if (strcmp(names[j], names[i]) < 0) { char x[300]; memcpy(x, names[i], 300); memcpy(names[i], names[j], 300); memcpy(names[j], x, 300); }
-        for (int i = 0; i < cnt - 30; i++) { char r[1100]; snprintf(r, sizeof r, "%.700s/%.300s", dir, names[i]); unlink(r); }
-    }
+    static char names[256][300]; int cnt = g1_backups(dir, stem, names, 256);          /* prune: the oldest beyond G1_KEEP go */
+    for (int i = G1_KEEP; i < cnt; i++) { char r[1100]; snprintf(r, sizeof r, "%.700s/%.300s", dir, names[i]); unlink(r); }
     return 1;
 }
 

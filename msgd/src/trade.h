@@ -1,6 +1,6 @@
 /* trade.h - Pokemon trades by swapping save data (Gen 1). See server/trade.py for the frames and gen1.h for the save code.
  *
- * App -> msgd:  trade_games | trade_mons {v,from} | trade_offer {to,v,w,b,i} | trade_pick {tid,v,w,b,i} | trade_confirm {tid} | trade_cancel {tid} | trade_retry {tid}
+ * App -> msgd:  trade_games | trade_mons {v,from} | trade_backups {v} | trade_restore {v,f} | trade_offer {to,v,w,b,i} | trade_pick {tid,v,w,b,i} | trade_confirm {tid} | trade_cancel {tid} | trade_retry {tid}
  * msgd -> app:  trade_games, trade_mons, trade_error {reason}; the server's trade_* frames reach the app as they are.
  * Server -> msgd: trade_offer / trade_counter (kept for the app, banner), trade_prepare (check + back up + get the new save ready, write nothing),
  *                 trade_go (write it), trade_undo (put the backup back), trade_cancelled / trade_complete (forget).
@@ -52,6 +52,41 @@ static void tr_games(App *a) {
         n += snprintf(l + n, sizeof l - n, "%s{\"v\":\"%s\",\"game\":\"%s\",\"lang\":\"%s\",\"save\":%s}", l[n - 1] == '[' ? "" : ",", V[i], eg, lang, has ? "true" : "false");
     }
     snprintf(l + n, sizeof l - n, "]}"); app_send(a, l);
+}
+
+/* ---- backups: list the saved copies of a game's save and put one back ---- */
+static int tr_stem_for(const char *v, char *path, size_t pn, char *stem, size_t sn) {
+    char lang[4], game[300]; int rom; if (!tr_game_for(v, path, pn, lang, game, sizeof game, &rom)) return 0;
+    g1_stem(path, stem, sn); return 1;
+}
+static void tr_backup_list(App *a, const char *line) {
+    char v[12] = "", path[1100] = "", stem[300]; jstr(line, "v", v, sizeof v);
+    if (!tr_stem_for(v, path, sizeof path, stem, sizeof stem)) { tr_err(a, "no_save"); return; }
+    char bd[500]; tr_backupdir(bd, sizeof bd); static char names[G1_KEEP + 2][300]; int n = g1_backups(bd, stem, names, G1_KEEP);
+    char *l = malloc(n * 700 + 200); if (!l) return; int o = snprintf(l, 200, "{\"t\":\"trade_backups\",\"v\":\"%s\",\"items\":[", v);
+    static uint8_t sv[G1_SIZE + 1]; static g1_ent en[300];
+    for (int i = 0; i < n; i++) {
+        char p[1100]; snprintf(p, sizeof p, "%.500s/%.300s", bd, names[i]); int party = 0, boxes = 0, ok = g1_load(p, sv);
+        if (ok) { int c = g1_list(sv, en, 300); for (int k = 0; k < c; k++) { if (en[k].ref.party) party++; else boxes++; } }
+        const char *ts = names[i] + strlen(stem) + 3; char when[24] = "";                                        /* YYYYMMDD-HHMMSS -> "YYYY-MM-DD HH:MM" */
+        if (strlen(ts) >= 15 && ts[8] == '-') snprintf(when, sizeof when, "%.4s-%.2s-%.2s %.2s:%.2s", ts, ts + 4, ts + 6, ts + 9, ts + 11);
+        char ef[640]; jesc_buf(ef, sizeof ef, names[i]);
+        o += snprintf(l + o, 700, "%s{\"f\":\"%s\",\"when\":\"%s\",\"ok\":%s,\"party\":%d,\"boxes\":%d}", l[o - 1] == '[' ? "" : ",", ef, when, ok ? "true" : "false", party, boxes);
+    }
+    snprintf(l + o, 8, "]}"); app_send(a, l); free(l);
+}
+static void tr_restore(App *a, const char *line) {
+    char v[12] = "", f[300] = "", path[1100] = "", stem[300]; jstr(line, "v", v, sizeof v); jstr(line, "f", f, sizeof f);
+    if (!tr_stem_for(v, path, sizeof path, stem, sizeof stem)) { tr_err(a, "no_save"); return; }
+    size_t sl = strlen(stem), fl = strlen(f);                                                              /* only one of this game's own backups, never a path */
+    if (strchr(f, '/') || strncmp(f, stem, sl) || strncmp(f + sl, " - ", 3) || fl < 5 || strcmp(f + fl - 4, ".srm")) { tr_err(a, "bad_backup"); return; }
+    if (g_trp.active) { tr_err(a, "busy"); return; }                                                       /* a trade is half done */
+    if (retroarch_running(&g_plcfg)) { tr_err(a, "game_running"); return; }
+    char bd[500], bp[1100]; tr_backupdir(bd, sizeof bd); snprintf(bp, sizeof bp, "%.500s/%.300s", bd, f);
+    static uint8_t data[G1_SIZE + 1]; if (!g1_load(bp, data)) { tr_err(a, "bad_backup"); return; }           /* read first: the backup of the current save below may prune the oldest copy */
+    if (!g1_backup(path, bd)) { tr_err(a, "backup_failed"); return; }
+    if (!g1_store(path, data)) { tr_err(a, "write_failed"); return; }
+    char l[400], ef[340]; jesc_buf(ef, sizeof ef, f); snprintf(l, sizeof l, "{\"t\":\"trade_restored\",\"v\":\"%s\",\"f\":\"%s\"}", v, ef); app_send(a, l);
 }
 
 static void tr_mons(App *a, const char *line) {
@@ -128,6 +163,7 @@ static void tr_prepare(const char *line) {
 static void tr_go(const char *tid) {
     char l[200];
     if (!g_trp.active || strcmp(g_trp.tid, tid)) { snprintf(l, sizeof l, "{\"t\":\"trade_fail\",\"tid\":\"%s\",\"reason\":\"not_prepared\"}", tid); tr_to_server(l); return; }
+    snprintf(l, sizeof l, "{\"t\":\"trade_status\",\"tid\":\"%s\",\"state\":\"go\"}", tid); apps_broadcast(l);          /* the app starts its scene; the result follows at once */
     static uint8_t now[G1_SIZE + 1]; const char *why = NULL;
     if (retroarch_running(&g_plcfg)) why = "game_running";
     else if (!g1_load(g_trp.path, now) || memcmp(now, g_trp.orig, G1_SIZE)) why = "save_changed";                      /* the save is not what we prepared */
@@ -158,7 +194,10 @@ static void trade_server_msg(const char *t, const char *line) {
     else if (!strcmp(t, "trade_prepare")) { tr_remember(line); tr_prepare(line); }
     else if (!strcmp(t, "trade_go")) tr_go(tid);
     else if (!strcmp(t, "trade_undo")) tr_undo(tid);
-    else if (!strcmp(t, "trade_cancelled") || !strcmp(t, "trade_complete")) { tr_forget(tid); if (g_trp.active && !strcmp(g_trp.tid, tid) && !g_trp.committed) g_trp.active = 0; }
+    else if (!strcmp(t, "trade_cancelled") || !strcmp(t, "trade_complete")) {
+        tr_forget(tid);
+        if (g_trp.active && !strcmp(g_trp.tid, tid) && (!g_trp.committed || !strcmp(t, "trade_complete"))) { g_trp.active = 0; g_trp.committed = 0; }          /* done: nothing left to undo */
+    }
 }
 
 static void trade_app(App *a, const char *line) {
@@ -166,6 +205,8 @@ static void trade_app(App *a, const char *line) {
     cfg_load(&g_plcfg);
     if (!strcmp(t, "trade_games")) { tr_games(a); return; }
     if (!strcmp(t, "trade_mons")) { tr_mons(a, line); return; }
+    if (!strcmp(t, "trade_backups")) { tr_backup_list(a, line); return; }
+    if (!strcmp(t, "trade_restore")) { tr_restore(a, line); return; }
     if (!g_conn || !g_authed) { tr_err(a, "offline"); return; }
     char hex[120], lang[8] = "en", game[300], why[24] = "", l[500], et[60], ei[40];
     if (!strcmp(t, "trade_offer") || !strcmp(t, "trade_pick")) {

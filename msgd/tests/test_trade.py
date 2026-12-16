@@ -99,6 +99,7 @@ class TestTrade(TradeBase):
     async def _confirm_and_wait(self, tid, before_a):
         await self.a.app.send({"t": "trade_confirm", "tid": tid})
         st = await self.b.app.until("trade_status", 15); self.assertEqual(st["state"], "ready")
+        go = await self.b.app.until("trade_status", 15); self.assertEqual(go["state"], "go")                 # the scene starts, then the failure ends it
         fail = await self.b.app.until("trade_status", 15); self.assertEqual((fail["state"], fail["reason"]), ("failed", "write_failed"))
         und = None
         while True:
@@ -134,6 +135,39 @@ class TestRunningGame(TradeBase):
         await self.a.app.send({"t": "trade_offer", "to": "bob", "v": "red", "w": "p", "b": 0, "i": 1})
         self.assertEqual((await self.a.app.until("trade_error", 10))["reason"], "game_running")
         self.assertEqual(open_(self.save_a), before); self.assertEqual(self.srm_list(self.a), [])
+
+
+class TestRestore(TradeBase):
+    async def trade_done(self):
+        await self.start_trade()
+        for d in (self.a, self.b): await d.app.until("trade_complete", 20)
+
+    async def test_backups_are_listed_newest_first_and_a_restore_puts_the_old_save_back(self):
+        before = open_(self.save_a); await self.trade_done(); after = open_(self.save_a); self.assertNotEqual(before, after)
+        await self.a.app.send({"t": "trade_backups", "v": "red"}); r = await self.a.app.until("trade_backups", 10)
+        self.assertGreaterEqual(len(r["items"]), 2); first_old = [x for x in r["items"] if open_(self.a.root + "/Saves/Trade backups/" + x["f"]) == before][0]
+        self.assertEqual((first_old["party"], first_old["boxes"], first_old["ok"]), (3, 0, True)); self.assertRegex(first_old["when"], r"^\d{4}-\d\d-\d\d \d\d:\d\d$")
+        self.assertEqual(r["items"], sorted(r["items"], key=lambda x: x["f"], reverse=True))
+        await self.a.app.send({"t": "trade_restore", "v": "red", "f": first_old["f"]}); got = await self.a.app.until("trade_restored", 10); self.assertEqual(got["f"], first_old["f"])
+        self.assertEqual(open_(self.save_a), before)                                                       # Kadabra is back
+        self.assertIn(after, [open_(p) for p in self.srm_list(self.a)])                                    # and the save we replaced was backed up first
+
+    async def test_restore_refuses_odd_names_a_running_game_and_a_half_done_trade(self):
+        before = open_(self.save_a)
+        for f in ("../../x.srm", "Other game - 20261216-000000.srm", RED + " - 20261216-000000.txt", RED + " - 20261216-000000.srm"):          # last: well formed but missing
+            await self.a.app.send({"t": "trade_restore", "v": "red", "f": f}); self.assertEqual((await self.a.app.until("trade_error", 10))["reason"], "bad_backup")
+        await self.a.app.send({"t": "trade_backups", "v": "blue"}); self.assertEqual((await self.a.app.until("trade_error", 10))["reason"], "no_save")
+        self.assertEqual(open_(self.save_a), before)
+        await self.trade_done(); await self.a.app.send({"t": "trade_backups", "v": "red"}); f = (await self.a.app.until("trade_backups", 10))["items"][-1]["f"]
+        os.mkdir(self.fakeproc + "/123"); open(self.fakeproc + "/123/comm", "w").write("retroarch\n")
+        cur = open_(self.save_a); await self.a.app.send({"t": "trade_restore", "v": "red", "f": f}); self.assertEqual((await self.a.app.until("trade_error", 10))["reason"], "game_running")
+        self.assertEqual(open_(self.save_a), cur)
+
+    async def test_only_ten_backups_are_kept(self):
+        for _ in range(12):
+            await self.a.app.send({"t": "trade_offer", "to": "bob", "v": "red", "w": "p", "b": 0, "i": 1}); tid = (await self.a.app.until("trade_offered", 10))["tid"]
+            await self.a.app.send({"t": "trade_cancel", "tid": tid})                                      # (the server allows 5 open offers)
+        self.assertEqual(len(self.srm_list(self.a)), 10)
 
 
 if __name__ == "__main__":

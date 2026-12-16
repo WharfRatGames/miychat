@@ -70,7 +70,20 @@ shot trade_agree
 key a
 expect screen trade_status
 sync done
+expect screen trade_anim
 wait 500
+shot anim_charge
+wait 1900
+shot anim_beam
+wait 1500
+shot anim_cross
+wait 3000
+shot anim_reveal
+wait 2000
+shot anim_evolve
+wait 5500
+shot anim_box
+wait 3000
 expect screen trade_status
 shot trade_done
 key a
@@ -110,8 +123,8 @@ expect screen trade_review
 shot trade_give_back
 key a
 sync confirmed
-wait 800
-expect screen trade_status
+wait 1500
+expect screen trade_anim
 shot trade_after
 """
         rc, out, err = await self.run_app(script, [("offered", bob_offers), ("confirmed", bob_confirms)], timeout=90)
@@ -127,6 +140,40 @@ shot trade_after
         rc, out, err = await self.run_app(script, [("offered", bob_waits)], timeout=60)
         self.assertEqual(rc, 0, err + out)
         self.assertEqual(self.srv.db.execute("SELECT state FROM trades").fetchone()[0], "offered")          # pressing OK did not cancel it
+
+    async def test_restore_a_backup_from_the_games_screen(self):
+        old = make_save([(mon(PIKA, 30), "CRUMBO", "SPARKY")]); self.write(self.root + "/Saves/Trade backups/%s - 20261216-054000.srm" % RED, bytes(old))
+        self.write(self.root + "/Saves/Trade backups/%s - 20261216-054100.srm" % RED, b"\xff" * 100)                 # a damaged one is listed but cannot be picked
+        script = LOGIN + """
+expect nf 1
+key right
+expect screen profile
+key right
+key right
+key right
+key right
+key a
+expect screen trade_games
+wait 600
+key x
+expect screen trade_backups
+wait 800
+shot backups
+key a
+expect screen trade_backups
+key down
+key a
+expect screen trade_restore
+shot restore_confirm
+key a
+wait 1000
+expect screen trade_msg
+shot restore_done
+"""
+        rc, out, err = await self.run_app(script, timeout=60)
+        self.assertEqual(rc, 0, err + out)
+        self.assertEqual(open_(self.save_c), bytes(old))
+        self.assertTrue(any(open_(self.root + "/Saves/Trade backups/" + f) == bytes(make_save([(mon(PIKA, 30), "CRUMBO", "SPARKY"), (mon(KADABRA, 38, (93, 0, 0, 0)), "CRUMBO", "KADABRA"), (mon(EEVEE, 10), "CRUMBO", "Fluffy")])) for f in os.listdir(self.root + "/Saves/Trade backups")))   # the replaced save was kept
 
     async def test_a_decline_tells_the_friend(self):
         async def bob_offers():
