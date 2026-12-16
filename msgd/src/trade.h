@@ -280,6 +280,7 @@ static void tr_go(const char *tid) {
     if (why) { snprintf(l, sizeof l, "{\"t\":\"trade_fail\",\"tid\":\"%s\",\"reason\":\"%s\"}", tid, why); tr_to_server(l); g_trp.active = 0;
                snprintf(l, sizeof l, "{\"t\":\"trade_status\",\"tid\":\"%s\",\"state\":\"failed\",\"reason\":\"%s\"}", tid, why); apps_broadcast(l); return; }
     tr_state_aside();
+    { char bd[500]; tr_backupdir(bd, sizeof bd); g1_backup(g_trp.path, bd); }                       /* a copy of the NEW save too: if something puts the old one back, this one can be restored */
     snprintf(l, sizeof l, "{\"t\":\"trade_done\",\"tid\":\"%s\"}", tid); tr_to_server(l);
     snprintf(l, sizeof l, "{\"t\":\"trade_status\",\"tid\":\"%s\",\"state\":\"written\",\"auto_state\":%d}", tid, g_trp.state_moved); apps_broadcast(l);
 }

@@ -1514,6 +1514,12 @@ int main(int argc, char **argv) {
             for (int i = 0; i < n; i++) printf("%s{\"where\":\"%s\",\"box\":%d,\"idx\":%d,\"species\":%d,\"name\":\"%s\",\"level\":%d,\"item\":%d,\"nick\":\"%s\"}", i ? "," : "", en[i].ref.party ? "party" : "box", en[i].ref.box, en[i].ref.idx, en[i].species, g2_name(en[i].species), en[i].level, en[i].item, en[i].nick);
             printf("]\n"); return 0;
         }
+        if (!strcmp(cmd, "conv1") && argc >= 6) {                           /* g2 conv1 SRM party|boxN IDX: that Pokemon as Gen 1 data (hex for g1 put); nothing is changed */
+            int isp = !strcmp(argv[4], "party"); if (!isp && strncmp(argv[4], "box", 3)) return 2; g1_ref r = {isp, isp ? 0 : atoi(argv[4] + 3), atoi(argv[5])};
+            static uint8_t tmp[G1_SIZE + 1]; memcpy(tmp, sv, G1_SIZE); g2_mon m; g1_mon o; char hx[112];
+            if (!g2_take(tmp, &r, &m) || !g12_to_gen1(&m, &o)) { printf("{\"ok\":false,\"err\":\"cannot convert\"}\n"); return 4; }
+            g1_mon_hex(&o, hx); printf("{\"ok\":true,\"mon\":\"%s\"}\n", hx); return 0;
+        }
         if (!strcmp(cmd, "take") && argc >= 7) {
             int isp = !strcmp(argv[5], "party"); if (!isp && strncmp(argv[5], "box", 3)) return 2; g1_ref r = {isp, isp ? 0 : atoi(argv[5] + 3), atoi(argv[6])};
             g2_mon m;

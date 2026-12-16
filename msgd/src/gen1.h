@@ -417,7 +417,7 @@ static int g1_put_party(uint8_t *b, const g1_mon *m) {
 
 /* Backup: a copy of the save next to the others in dir ("<game> - YYYYMMDD-HHMMSS.srm"). Called before an offer is sent, before any
  * change is written and before a restore; when it fails nothing else happens. Keeps the newest G1_KEEP per game. Returns 1 = backed up. */
-#define G1_KEEP 10
+#define G1_KEEP 20
 static char g1_last_backup[1100];
 static void g1_stem(const char *path, char *stem, size_t n) {          /* "<game>" from ".../<game>.srm" */
     const char *base = strrchr(path, '/'); base = base ? base + 1 : path;

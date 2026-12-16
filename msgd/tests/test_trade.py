@@ -67,6 +67,7 @@ class TestTrade(TradeBase):
         self.assertEqual(b[0x30C0 + 902:0x30C0 + 913], enc("ALAKAZAM"))
         self.assertTrue(len(self.srm_list(self.a)) >= 2 and len(self.srm_list(self.b)) >= 2)
         self.assertIn(before_a, [open_(p) for p in self.srm_list(self.a)]); self.assertIn(before_b, [open_(p) for p in self.srm_list(self.b)])   # the originals are in the backups
+        self.assertIn(bytes(a), [bytes(open_(p)) for p in self.srm_list(self.a)]); self.assertIn(bytes(b), [bytes(open_(p)) for p in self.srm_list(self.b)])   # and so are the traded saves (to restore if something reverts them)
 
     async def test_both_players_must_confirm_before_anything_is_prepared(self):
         before_a, before_b = open_(self.save_a), open_(self.save_b)
@@ -248,11 +249,11 @@ class TestRestore(TradeBase):
         cur = open_(self.save_a); await self.a.app.send({"t": "trade_restore", "v": "red", "f": f}); self.assertEqual((await self.a.app.until("trade_error", 10))["reason"], "game_running")
         self.assertEqual(open_(self.save_a), cur)
 
-    async def test_only_ten_backups_are_kept(self):
+    async def test_backups_below_the_limit_are_all_kept(self):
         for _ in range(12):
             await self.a.app.send({"t": "trade_offer", "to": "bob", "v": "red", "w": "p", "b": 0, "i": 1}); tid = (await self.a.app.until("trade_offered", 10))["tid"]
             await self.a.app.send({"t": "trade_cancel", "tid": tid})                                      # (the server allows 5 open offers)
-        self.assertEqual(len(self.srm_list(self.a)), 10)
+        self.assertEqual(len(self.srm_list(self.a)), 12)                                                   # (the limit of 20 is checked in test_gen1)
 
 
 if __name__ == "__main__":

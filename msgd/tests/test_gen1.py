@@ -149,10 +149,10 @@ class Gen1(unittest.TestCase):
 
     def test_same_second_backups_do_not_overwrite_each_other_and_old_ones_are_pruned(self):
         self.write(self.basic())
-        for i in range(35):
+        for i in range(45):
             good = mon(EEVEE).hex() + enc("T").hex() + enc("EEVEE").hex(); self.assertEqual(run("put", self.srm, self.bk, good)[0] in (0, 4), True)
             if i == 3: self.assertGreaterEqual(len(glob.glob(self.bk + "/*.srm")), 4)
-        self.assertEqual(len(glob.glob(self.bk + "/*.srm")), 10)                                        # only the newest 10 are kept
+        self.assertEqual(len(glob.glob(self.bk + "/*.srm")), 20)                                        # only the newest 20 are kept
 
     def test_find_uses_the_valid_newest_save_from_any_core_folder(self):
         sv = os.path.join(self.d, "saves"); game = "Pokemon - Red Version (USA, Europe)"
