@@ -41,8 +41,8 @@ static void pump_ipc(void) {
 static void demo(void) {   /* the same fake data as the approved mockups, for screenshot tests */
     model_init(); M.msgd_up = 1; snprintf(M.state, sizeof M.state, "connected"); snprintf(M.user, sizeof M.user, "crumbo");
     static const struct { const char *u, *playing; int online, unread; long long seen; const char *prev; } fr[] = {
-        { "Finkleroy", "Mario Tennis", 1, 2, 0, "rematch after this level?" }, { "retro_rae", "Super Metroid", 1, 0, 0, "gg, rematch tmrw?" }, { "bigmike", "", 1, 1, 0, "you up?" },
-        { "sleepyjo", "", 0, 0, 1, "" }, { "pixelpat", "", 0, 0, 1, "" } };
+        { "Finkleroy", "Mario Tennis", 1, 2, 0, "rematch after this level?" }, { "retro_rae", "Super Metroid", 1, 0, 0, "gg, rematch tmrw?" }, { "turbo_tess", "", 1, 1, 0, "you up?" },
+        { "nightowl", "", 0, 0, 1, "" }, { "pixelpat", "", 0, 0, 1, "" } };
     time_t now = time(NULL);
     for (int i = 0; i < 5; i++) { Friend *f = &M.f[M.nf++]; snprintf(f->user, 20, "%s", fr[i].u); snprintf(f->display, 24, "%s", fr[i].u); snprintf(f->playing, 64, "%s", fr[i].playing);
         f->online = fr[i].online; f->unread = fr[i].unread; snprintf(f->preview, 64, "%s", fr[i].prev); f->last_seen = i == 3 ? now - 7200 : i == 4 ? now - 100000 : 0;
