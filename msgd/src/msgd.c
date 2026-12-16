@@ -1525,10 +1525,12 @@ int main(int argc, char **argv) {
         if (!strcmp(cmd, "put") && argc >= 6) {
             g2_mon m; if (!g2_mon_unhex(argv[5], &m) || !g2_mon_ok(&m)) { printf("{\"ok\":false,\"err\":\"bad pokemon\"}\n"); return 4; }
             if (!g1_backup(path, argv[4])) { printf("{\"ok\":false,\"err\":\"backup failed\"}\n"); return 3; }
-            int ev = argc >= 7 && !strcmp(argv[6], "noevo") ? 0 : g2_evolve(&m); int bx = g2_put(sv, &m);        /* noevo: set a save up without a trade evolution (tests) */
-            if (bx < 0) { printf("{\"ok\":false,\"err\":\"boxes full\"}\n"); return 4; }
+            int ev = 0; int toparty = 0; for (int k = 6; k < argc; k++) { if (!strcmp(argv[k], "party")) toparty = 1; }
+            int noevo = 0; for (int k = 6; k < argc; k++) if (!strcmp(argv[k], "noevo")) noevo = 1;
+            ev = noevo ? 0 : g2_evolve(&m); int bx = toparty && g2_put_party(sv, &m) ? -2 : g2_put(sv, &m);        /* party: into the party when there is room, else a box; noevo: set a save up without a trade evolution (tests) */        /* noevo: set a save up without a trade evolution (tests) */
+            if (bx < 0 && bx != -2) { printf("{\"ok\":false,\"err\":\"boxes full\"}\n"); return 4; }
             if (!g1_store(path, sv)) { printf("{\"ok\":false,\"err\":\"write failed\"}\n"); return 5; }
-            printf("{\"ok\":true,\"box\":%d,\"species\":%d,\"evolved\":%d}\n", bx, m.raw[0], ev ? 1 : 0); return 0;
+            printf("{\"ok\":true,\"box\":%d,\"party\":%d,\"species\":%d,\"evolved\":%d}\n", bx == -2 ? -1 : bx, bx == -2, m.raw[0], ev ? 1 : 0); return 0;
         }
         return 2;
     }

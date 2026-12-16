@@ -86,7 +86,8 @@ shot gen2_anim_end
         if rc: print("MSGD LOG", open(self.dir + "/msgd.log").read()[-1500:] if os.path.exists(self.dir + "/msgd.log") else "none", file=sys.stderr)
         self.assertEqual(rc, 0, err + out)
         a = open_(self.save_c); sums_ok(self, a)
-        self.assertEqual([(e["name"], e["level"], e["item"]) for e in g2list(self.save_c) if e["where"] == "box"], [("SLOWPOKE", 20, KINGS_ROCK), ("PIKACHU", 31, 0)])
+        self.assertEqual([(e["name"], e["level"], e["item"]) for e in g2list(self.save_c) if e["where"] == "box"], [("SLOWPOKE", 20, KINGS_ROCK)])
+        self.assertEqual([(e["name"], e["level"]) for e in g2list(self.save_c) if e["where"] == "party"], [("TOTODILE", 5), ("PIKACHU", 31)])          # the default: the party
         b = bytearray(open_(self.save_b)); check_sums(self, b); self.assertEqual((b[0x30C0], b[0x30C1]), (1, 0x94))              # Abra arrived in bob's box as a Gen 1 Pokemon (Abra = 0x94)
 
     async def test_gen2_names_in_the_app_match_msgd(self):

@@ -43,7 +43,7 @@ static int tx_take(int gen, uint8_t *b, const g1_ref *r, TMon *m) {
     g1_mon x; if (!g1_take(b, r, &x)) return 0; tx_from_g1(&x, m); return 1;
 }
 static int tx_put(int gen, uint8_t *b, const TMon *m) { if (gen == 2) { g2_mon x; tx_to_g2(m, &x); return g2_put(b, &x); } g1_mon x; tx_to_g1(m, &x); return g1_put(b, &x); }
-static int tx_put_party(int gen, uint8_t *b, const TMon *m) { if (gen == 2) return 0; g1_mon x; tx_to_g1(m, &x); return g1_put_party(b, &x); }      /* Gen 2 arrivals go to a box for now */
+static int tx_put_party(int gen, uint8_t *b, const TMon *m) { if (gen == 2) { g2_mon y; tx_to_g2(m, &y); return g2_put_party(b, &y); } g1_mon x; tx_to_g1(m, &x); return g1_put_party(b, &x); }      /* Gen 2 arrivals go to a box for now */
 /* why a Pokemon cannot be offered to a game of generation to_gen (NO_OK = it can) */
 static int tx_no_reason(const TMon *m, int to_gen) {
     if (m->gen == 1) return NO_OK;
@@ -243,7 +243,7 @@ static void tr_prepare(const char *line) {
     TMon gone; if (!tx_take(gen, g_trp.work, &en[hit].ref, &gone)) { tr_notready(tid, "cannot_offer"); return; }
     tx_evolve(&tm);
     int want = tr_dest_of(tid); g_trp.landed_party = 0; g_trp.party_full = 0;
-    if (want && gen == 1) { if (tx_put_party(gen, g_trp.work, &tm)) g_trp.landed_party = 1; else g_trp.party_full = 1; }          /* party full: it goes to a box instead */
+    if (want) { if (tx_put_party(gen, g_trp.work, &tm)) g_trp.landed_party = 1; else g_trp.party_full = 1; }          /* party full: it goes to a box instead */
     if (!g_trp.landed_party && tx_put(gen, g_trp.work, &tm) < 0) { tr_notready(tid, "boxes_full"); return; }
     char bd[500]; tr_backupdir(bd, sizeof bd); if (!g1_backup(path, bd)) { tr_notready(tid, "backup_failed"); return; }
     snprintf(g_trp.path, sizeof g_trp.path, "%s", path); snprintf(g_trp.backup, sizeof g_trp.backup, "%s", g1_last_backup); g_trp.gen = gen; g_trp.active = 1;

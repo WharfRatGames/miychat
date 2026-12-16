@@ -120,6 +120,39 @@ class Silver(Gold):
         rc, l = self.run_("list"); self.assertEqual([(e["where"], e["name"]) for e in l], [("party", "CYNDAQUIL"), ("box", "ABRA")])
 
 
+class PartyArrival(unittest.TestCase):
+    """Gen 2 Pokemon can land in the party: stats worked out (checked against what the real games stored), full HP, dex marked, party full -> box."""
+    LAY = {"crystal_new.srm": (0x2865, 0x2D0D, 0x2B83, 0x2A27), "gold_new.srm": (0x288A, 0x2D69, 0x2D69, 0x2A4C), "silver_new.srm": (0x288A, 0x2D69, 0x2D69, 0x2A4C)}
+    def run_(self, srm, *a):
+        p = subprocess.run([MSGD, "g2", a[0], srm, *a[1:]], capture_output=True, text=True); return p.returncode, json.loads(p.stdout)
+    def real_mon(self, fixture):                                                     # the starter the real game made: hex of 32 bytes + OT + nick, and its stored stats
+        b = open(os.path.join(HERE, "fixtures", fixture), "rb").read(); pa = self.LAY[fixture][0]
+        hx = (b[pa + 8:pa + 40] + b[pa + 8 + 288:pa + 8 + 288 + 11] + b[pa + 8 + 288 + 66:pa + 8 + 288 + 66 + 11]).hex()
+        return hx, b[pa + 8 + 32:pa + 8 + 48]
+    def test_stats_match_the_real_games_in_all_three(self):
+        for fx in self.LAY:
+            hx, real = self.real_mon(fx)
+            for tgt in self.LAY:                                                     # into every game's save, not just its own
+                d = tempfile.mkdtemp(); srm = os.path.join(d, "x.srm"); bk = os.path.join(d, "bk"); os.makedirs(bk); shutil.copy(os.path.join(HERE, "fixtures", tgt), srm)
+                rc, o = self.run_(srm, "put", bk, hx, "party", "noevo"); self.assertEqual((rc, o["party"], o["box"]), (0, 1, -1), (fx, tgt))
+                pa, ck, z, dex = self.LAY[tgt]; b = open(srm, "rb").read(); self.assertEqual(b[pa], 2)
+                m = b[pa + 8 + 48:pa + 8 + 96]
+                self.assertEqual(m[34:36], m[36:38]); self.assertEqual((m[32], m[33]), (0, 0))      # full HP, no status
+                self.assertEqual(bytes(m[36:48]), bytes(real[4:16]), (fx, tgt))             # MaxHP, Atk, Def, Spd, SpA, SpD as the real game stored them
+                self.assertEqual(b[ck] | b[ck + 1] << 8, sum(b[0x2009:z]) & 0xFFFF)
+                rc, l = self.run_(srm, "list"); self.assertEqual([e["where"] for e in l], ["party", "party"])
+                shutil.rmtree(d)
+    def test_party_full_goes_to_a_box_and_stats_grow_with_level(self):
+        d = tempfile.mkdtemp(); srm = os.path.join(d, "x.srm"); bk = os.path.join(d, "bk"); os.makedirs(bk); shutil.copy(os.path.join(HERE, "fixtures", "crystal_new.srm"), srm)
+        for i in range(5):
+            rc, o = self.run_(srm, "put", bk, mon(ABRA, 10 + i * 20), "party", "noevo"); self.assertEqual((rc, o["party"]), (0, 1))
+        b = open(srm, "rb").read(); self.assertEqual(b[0x2865], 6)
+        hp = [b[0x2865 + 8 + i * 48 + 36] << 8 | b[0x2865 + 8 + i * 48 + 37] for i in range(1, 6)]; self.assertEqual(hp, sorted(hp)); self.assertTrue(hp[0] < hp[-1])
+        rc, o = self.run_(srm, "put", bk, mon(ABRA, 30), "party", "noevo"); self.assertEqual((rc, o["party"], o["box"]), (0, 0, 0))
+        self.assertEqual(open(srm, "rb").read()[0x2865], 6)
+        shutil.rmtree(d)
+
+
 class BoxInUse(unittest.TestCase):
     """The box in use is wCurBox (Crystal 0x2700, Gold 0x2724): Pokemon go there first, listing and taking use it."""
     def run_(self, srm, bk, *a):

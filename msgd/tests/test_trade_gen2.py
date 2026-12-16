@@ -62,12 +62,25 @@ class TestCrystalPair(Gen2Base):
         await self.a.app.send({"t": "trade_mons", "v": "crystal", "fg": 1}); m = await self.a.app.until("trade_mons", 10)        # the friend only has Gen 1 games
         self.assertEqual([(x["name"], x["no"]) for x in m["mons"]], [("TOTODILE", "gen2_only"), ("SLOWPOKE", "item"), ("ABRA", "")])
 
+    async def test_party_is_the_default_and_the_stats_are_worked_out(self):
+        await self.a.app.send({"t": "trade_offer", "to": "bob", "v": "crystal", "w": "b", "b": 0, "i": 0})                  # Slowpoke holding King's Rock -> Slowking for bob
+        tid = (await self.b.app.until("trade_offer", 15))["tid"]
+        await self.b.app.send({"t": "trade_pick", "tid": tid, "v": "crystal", "w": "b", "b": 0, "i": 0}); await self.a.app.until("trade_counter", 15)      # Mareep for alice
+        await self.a.app.send({"t": "trade_confirm", "tid": tid}); await self.b.app.send({"t": "trade_confirm", "tid": tid})      # no dest sent: the party
+        sts = [await d.app.until("trade_status", 15) for d in (self.a, self.b)]; self.assertEqual([(x["state"], x["dest"]) for x in sts], [("ready", "party")] * 2)
+        await self.wait_done()
+        for path, name, lv in ((self.save_a, "MAREEP", 12), (self.save_b, "SLOWKING", 20)):
+            b = open_(path); sums_ok(self, b); self.assertEqual(b[0x2865], 2)
+            m = b[0x2865 + 8 + 48:0x2865 + 8 + 96]; self.assertEqual(m[31], lv)
+            mx = [m[36 + i * 2] << 8 | m[37 + i * 2] for i in range(6)]; self.assertEqual(m[34] << 8 | m[35], mx[0]); self.assertTrue(all(v > 4 for v in mx), mx)
+            self.assertEqual([e["where"] for e in g2list(path) if e["name"] == name], ["party"])
+
     async def test_trade_with_item_evolution_and_both_saves_stay_valid(self):
         before_a = open_(self.save_a)
         await self.a.app.send({"t": "trade_offer", "to": "bob", "v": "crystal", "w": "b", "b": 0, "i": 0})                  # Slowpoke holding King's Rock
         offer = await self.b.app.until("trade_offer", 15); tid = offer["tid"]; self.assertEqual((offer["game"], len(offer["mon"])), ("crystal", 108))
         await self.b.app.send({"t": "trade_pick", "tid": tid, "v": "crystal", "w": "b", "b": 0, "i": 0}); await self.a.app.until("trade_counter", 15)
-        await self.a.app.send({"t": "trade_confirm", "tid": tid}); await self.b.app.send({"t": "trade_confirm", "tid": tid})
+        await self.a.app.send({"t": "trade_confirm", "tid": tid, "dest": "box"}); await self.b.app.send({"t": "trade_confirm", "tid": tid, "dest": "box"})
         for d in (self.a, self.b): self.assertEqual((await d.app.until("trade_status", 15))["state"], "ready")
         await self.wait_done()
         a, b = open_(self.save_a), open_(self.save_b); sums_ok(self, a); sums_ok(self, b)
@@ -87,7 +100,7 @@ class TestCrystalAndRed(Gen2Base):
         await self.a.app.send({"t": "trade_offer", "to": "bob", "v": "crystal", "w": "b", "b": 0, "i": 1})                  # Abra L12, no item
         offer = await self.b.app.until("trade_offer", 15); tid = offer["tid"]
         await self.b.app.send({"t": "trade_pick", "tid": tid, "v": "red", "w": "p", "b": 0, "i": 0, "dest": "box"}); await self.a.app.until("trade_counter", 15)      # Pikachu
-        await self.a.app.send({"t": "trade_confirm", "tid": tid}); await self.b.app.send({"t": "trade_confirm", "tid": tid})
+        await self.a.app.send({"t": "trade_confirm", "tid": tid, "dest": "box"}); await self.b.app.send({"t": "trade_confirm", "tid": tid, "dest": "box"})
         await self.wait_done()
         a, b = open_(self.save_a), bytearray(open_(self.save_b)); sums_ok(self, a)
         got = [(e["name"], e["level"], e["item"], e["nick"]) for e in g2list(self.save_a) if e["where"] == "box"]
@@ -128,7 +141,7 @@ class TestCrystalAndRed(Gen2Base):
         await self.b.app.send({"t": "trade_offer", "to": "alice", "v": "red", "w": "p", "b": 0, "i": 1})                    # Kadabra
         offer = await self.a.app.until("trade_offer", 15); tid = offer["tid"]; self.assertEqual(len(offer["mon"]), 110)
         await self.a.app.send({"t": "trade_pick", "tid": tid, "v": "crystal", "w": "b", "b": 0, "i": 1}); await self.b.app.until("trade_counter", 15)      # Abra back
-        await self.b.app.send({"t": "trade_confirm", "tid": tid}); await self.a.app.send({"t": "trade_confirm", "tid": tid})
+        await self.b.app.send({"t": "trade_confirm", "tid": tid, "dest": "box"}); await self.a.app.send({"t": "trade_confirm", "tid": tid, "dest": "box"})
         await self.wait_done()
         got = [(e["name"], e["level"], e["item"], e["nick"]) for e in g2list(self.save_a) if e["where"] == "box"]
         self.assertEqual(got, [("SLOWPOKE", 20, KINGS_ROCK, "SLOWPOKE"), ("ALAKAZAM", 38, 0, "ALAKAZAM")])                      # Kadabra traded up on arrival

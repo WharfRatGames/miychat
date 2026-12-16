@@ -265,7 +265,7 @@ const Screen scr_tr_mons = { "trade_mons", mo_enter, mo_draw, mo_key, mo_event }
 /* where the Pokemon we receive goes: party (default) or a PC box; remembered for the next trade */
 static int g_dest = 1;
 static void dest_draw_gen(SDL_Surface *s, int y, int gen) {
-    if (gen == 2) { text_draw(s, F.s16, 16, y + 8, "It arrives in your PC box (Gen 2 trades have no party option yet).", C_SUB); return; }
+    (void)gen;
     text_draw(s, F.s16, 16, y + 8, "Put it in:", C_SUB);
     const int x0 = 200, w = (SCR_W - 12 - x0) / 2; static const char *const lab[2] = { "Party", "PC box" };
     for (int i = 0; i < 2; i++) { int on = (i == 0) == (g_dest == 1); gfx_box(s, x0 + i * w, y, w, 34, 3, C_INK, on ? C_SELBAR : C_PANEL, 0); text_draw(s, F.s16b, x0 + i * w + (w - text_width(F.s16b, lab[i])) / 2, y + (34 - font_height(F.s16b)) / 2, lab[i], on ? C_WHITE : C_INK); }
@@ -280,7 +280,7 @@ static void trade_pop_to_start(void) { chat_quiet = 1; while (app_top() == &scr_
 static void rv_send(void) {
     if (g_msel < 0 || g_msel >= g_nm) return; const TMon *m = &g_m[g_msel]; char l[300], ep[60], et[48];
     j_escape(ep, sizeof ep, g_peer); j_escape(et, sizeof et, g_tid);
-    if (g_tid[0]) snprintf(l, sizeof l, "{\"t\":\"trade_pick\",\"tid\":\"%s\",\"v\":\"%s\",\"w\":\"%c\",\"b\":%d,\"i\":%d,\"dest\":\"%s\"}", et, g_v, m->w, m->b, m->i, g_dest && variant_gen(g_v) == 1 ? "party" : "box");
+    if (g_tid[0]) snprintf(l, sizeof l, "{\"t\":\"trade_pick\",\"tid\":\"%s\",\"v\":\"%s\",\"w\":\"%c\",\"b\":%d,\"i\":%d,\"dest\":\"%s\"}", et, g_v, m->w, m->b, m->i, g_dest ? "party" : "box");
     else snprintf(l, sizeof l, "{\"t\":\"trade_offer\",\"to\":\"%s\",\"v\":\"%s\",\"w\":\"%c\",\"b\":%d,\"i\":%d}", ep, g_v, m->w, m->b, m->i);
     snprintf(g_sent_name, sizeof g_sent_name, "%s  L%d", m->name, m->lv);
     if (g_tid[0]) {
@@ -355,7 +355,7 @@ static void ag_key(int b) {
     if (b == B_A) b = g_asel == 0 ? B_A : B_B;
     if (!t) { if (b == B_A || b == B_B) app_pop(); return; }
     char e[48], l[100]; j_escape(e, sizeof e, t->tid);
-    if (b == B_A) { snprintf(l, sizeof l, "{\"t\":\"trade_confirm\",\"tid\":\"%s\",\"dest\":\"%s\"}", e, g_dest && mon_gen(t->mine) == 1 ? "party" : "box"); ipc_send(l); t->state = TS_WAITOK; app_replace(&scr_tr_status, NULL); }
+    if (b == B_A) { snprintf(l, sizeof l, "{\"t\":\"trade_confirm\",\"tid\":\"%s\",\"dest\":\"%s\"}", e, g_dest ? "party" : "box"); ipc_send(l); t->state = TS_WAITOK; app_replace(&scr_tr_status, NULL); }
     else if (b == B_B) { snprintf(l, sizeof l, "{\"t\":\"trade_cancel\",\"tid\":\"%s\"}", e); ipc_send(l); tr_drop(g_cur); app_pop(); }
 }
 static void ag_draw(SDL_Surface *s) {
