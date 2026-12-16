@@ -1,39 +1,48 @@
 # Miychat
 
-**An internet messenger for the Miyoo Mini (OnionOS).** Chat with your friends from the handheld, get message pop-ups over your games, reply without losing your place, and send saves, save states and ROMs straight from one Miyoo to another.
+**An internet messenger for the Miyoo Mini (OnionOS).** Chat with friends, receive message pop-ups over games, reply without losing your place, and send saves, save states, and ROMs directly between Miyoo devices.
 
-Retro pixel look, made for a 640x480 screen and a D-pad.
+Designed for a 640x480 screen, with a retro pixel interface and D-pad controls.
 
 > **Disclaimer: Pokemon trading through saves is experimental.** It edits your game's save file (`.srm`) directly and is untested with many games, cores and situations. **A backup of your save is always made before anything is changed** (`Saves/Trade backups`, the newest 10 per game kept), and nothing is changed if the backup fails. A backup can be put back from the Backups screen. Keep your own copy of saves you care about, and use it at your own risk.
 
 ## Features
 
-- **Friends-only chat.** Sign up with a username and password, add friends by name, and talk in simple text conversations with delivery and read ticks.
-- **Message pop-ups on any screen.** A small "NEW MESSAGE" card (blue header strip, light panel, dark pixel border, in the same style as the app's own screens) is drawn at the top of the screen over RetroArch, the OnionOS menu, other emulators and ports, with a buzz if vibration is on. The sound starts first, before the card is drawn. The card puts the picture back when it goes away.
-- **Reply from a game.** Press **L + R** twice after a pop-up: the game is saved and closed, Miychat opens in that chat, and the game starts again from where you left it when you leave the app.
-  > **Not advised with RetroAchievements hardcore mode.** Hardcore mode blocks loading save states, so the game cannot be put back where you left it: it starts again from power on and all progress since your last in-game save is lost. Miychat warns you first (press L + R twice again to confirm), but it is best to turn off *Reply from games* (Settings) for hardcore play.
-- **File sharing.** Send saves, save states and ROMs to a friend (nothing else - only save, state and ROM file names are offered, and common picture, music, video, program and document formats are refused even when renamed - a safeguard that checks the file's first bytes, not a guarantee that no other kind of file can pass; a .zip must hold only ROMs). They get an offer in the chat and must accept before anything moves. Files go straight from Miyoo to Miyoo when they can (no size limit). If a Wi-Fi network blocks that, the app carries on by itself (files up to 750 MB; the server keeps nothing once the receiver has the file). The screens only say Sending or Receiving. The receiver picks the folder and what to do if the name already exists.
-- **Play together.** Invite an online friend to a game (friend's profile or a chat: *Play together*). Pick the game, then choose **Internet** (direct connection first, a relay if your router refuses) or **LAN (on same network)** for the fastest link when you are on the same Wi-Fi. The game starts in RetroArch Netplay on your Miyoo; your friend gets an invitation and needs the same game file. If they do not have it they can press *Get the game and join* and the host sends its copy (up to 64 MB) into their Roms folder. The host can also choose which installed core to use (only ones that can do Netplay are listed). If their RetroArch core is missing or a different version they can press *Get the core and join*: the host sends its core for that one game only, it is kept in a temporary folder and deleted afterwards, and nothing is installed into RetroArch.
-- **D-pad friendly.** Friends and chats have a bar of buttons at the bottom (Add friend, Settings / Write, Quick reply, Send file) alongside the X / Y shortcuts. Quick replies are editable.
-- **Remove a friend.** On a friend's profile press **X**; a confirmation asks first ("No, keep" is selected). Removing ends the friendship on both sides at once; you can add each other again later.
-- **Clear selection.** Buttons you can move between (File offer, Cancel on transfers, Remove friend) show a blue bar across the selected button.
-- **Wide fonts.** Text in every font, including the wide Press Start 2P, is checked for cut-off and overlap: long file names wrap, button hints shorten when they do not fit, and the screens show full game names.
-- **Helper not running.** If the background helper (`msgd`) cannot be reached the app says why (helper file missing, boot starter missing, or the last line of `msgd.log`).
-- **Trade Pokemon (Game Boy Gen 1).** **Experimental: it edits the save file directly. A backup of the save is always made before any change (newest 10 kept in `Saves/Trade backups`), and nothing is changed if the backup fails. Keep your own copy of important saves; use at your own risk.** *Trade* on a friend's profile swaps one Pokemon between your saves, for Red, Blue and Yellow. Nothing goes over a link cable or Netplay, so RetroAchievements hardcore is not affected, and your friend can answer later (an offer stays open for 7 days). You pick a game and a Pokemon, your friend picks one to give back, you confirm, and both Miyoos write their save at the same moment. It works on the `.srm` file itself, so any core is fine; the game has to be closed. Your save is backed up first (Saves/Trade backups, the newest 10 per game are kept; X on the games screen lists them and puts one back, after backing up the current save first), the trade is checked before anything is written and undone on both sides if one side fails. While the save is written a short link-beam scene plays. The Pokemon you receive goes into a PC box; Kadabra, Machoke, Graveler and Haunter evolve as they do on a real trade. Only Pokemon games in the same language can trade.
-- **Profiles.** Each friend has a profile (offline friends too): a custom status (40 characters), an About text (160), what they are playing now, their recent games and apps, and a button to open their RetroAchievements. Each recent game or app appears once, with when it was last played (counted from when it was closed, or "playing now"), the total time played and the time in the last two weeks (counted from when the server started recording, 2026-12-10; games played before that show "Play time: not counted yet"). You edit your own status and About from your own profile (Friends > My profile): pick Status or About to see the current text, then Edit.
-- **Status lights.** Round lights show who is online (green), idle (yellow: screen off or no button for 10 minutes) or offline (red), next to the status text on chats and profiles.
-- **Friend activity.** The friends list shows who is online and what they are playing (read from RetroArch), sorted online-first / playing-first / unread-first / A-Z, with a profile showing their recent games. You choose who sees your games: everything, game only, online only or invisible.
-- **Unread envelope on the menu.** A small envelope with a count sits next to the battery on the OnionOS menu while you have unread messages (Settings: *Unread icon on menu*). One low-priority helper repaints it; the menu stays fast.
-- **Battery and WiFi in the title bar.** The friends screen shows WiFi signal bars (1-4, red when weakest, dark when not connected) and the battery level with a percentage (red at 20% or less) to the left of the "N online" text. The battery comes from the file OnionOS keeps (`/tmp/percBat`), the signal from `/proc/net/wireless`; either is hidden if the device reports nothing.
-- **Recovery email needs a code.** Setting or changing the recovery email (Settings) mails a 6-digit code to the new address; it is only saved after you enter the code on the Verify email screen (number pad, six boxes; 15 minutes, 5 tries, resend with X). Until then the old address stays. Removing the email needs no code.
-- **Friend online alerts.** Optional card ("Name is online" / "Name is playing Game") when a friend connects or wakes from sleep (Settings, off by default).
-- **Message sound.** A short pop with each message pop-up, and a higher-pitched pop for friend-online alerts (Settings: *Message sound*), played through the OnionOS audio server. Sustained tones (a bell, a vibraphone, a plain beep) come out choppy on the Miyoo, so only short percussive sounds are used.
-- **Leaving asks first.** B or Menu on the friends screen shows "Leave Miychat? Close the app?" with Stay (default) and Exit.
-- **Says why it cannot connect.** A failed sign-in or sign-up shows the reason (no internet, server not found, wrong Miyoo clock, certificate problem); the same reason, with the Miyoo's date, goes to `.miychat/msgd.log` on a "why:" line. Certificate dates are ignored when the Miyoo's clock is behind the build date.
-- **Local time.** Times show in your time zone even if the Miyoo's own clock is wrong.
-- **11 fonts** to choose from in Settings (Share Tech Mono by default).
-- **Over-the-air updates.** When the app starts it checks for a new version; if there is one, an *Update available* screen comes up first (even before you log in, or if you have no account): **A** installs, **B** (Not now) carries on. Settings > Check for updates does the same on demand. Releases are signed; only the author's signed releases install.
-- **Do not disturb**, quiet hours, vibration, and optional start at boot.
+- **Friends-only chat.** Create an account, add friends by username, and exchange messages with delivery and read receipts.
+
+- **Message pop-ups.** Notifications appear over RetroArch, OnionOS, emulators, and ports, with optional vibration and sound. The screen is restored when the notification disappears.
+
+- **Reply from games.** Press L + R twice after receiving a notification to save and close your game, open the conversation, and resume where you left off.
+
+  **RetroAchievements warning:** Hardcore mode prevents save-state loading, so games cannot resume where they left off. Miychat warns before proceeding, but disabling Reply from games in Settings is recommended when playing in Hardcore mode.
+
+- **File sharing.** Send saves, save states, and ROMs directly to friends. Only supported file types are offered, with additional file-content checks to reject common picture, music, video, program, and document formats, even when renamed. ZIP archives must contain ROMs only. Recipients must accept transfers and choose where files are saved. Direct transfers have no size limit; if the network blocks direct connections, Miychat automatically falls back to server-assisted transfers (up to 750 MB). The server retains no files after delivery.
+
+- **Play together.** Invite online friends to RetroArch Netplay from a profile or chat. Choose Internet (direct connection with relay fallback) or LAN for devices on the same network. Friends need the same game, which the host can send if necessary (up to 64 MB). The host can also provide a compatible Netplay core if the recipient is missing it or has a different version. Transferred cores are temporary, used for that game, and removed afterward without modifying the recipient's RetroArch installation.
+
+- **Pokemon trading (Game Boy Gen 1).** Experimentally trade one Pokemon between Red, Blue, and Yellow saves. Choose *Trade* on a friend's profile, pick a game and a Pokemon, and your friend picks one to give back; both confirm before the saves are updated at the same moment, with a short link-beam scene while it happens. Nothing goes over a link cable or Netplay, so RetroAchievements hardcore mode is not affected. Trades work directly on `.srm` files, so any core works. The game must be closed, and both players must use the same game language. Received Pokemon go into a PC box, with Kadabra, Machoke, Graveler, and Haunter evolving as they would in a real trade. Offers stay open for seven days, so players don't need to be online at the same time. Both players need a current Miychat; a friend on an older version is told to update first.
+
+  Trading modifies save files directly and is experimental. Both saves are backed up to `Saves/Trade backups` before any change (the newest 10 backups per game are kept). If a backup fails, nothing is changed. Trades are validated before writing and rolled back on both sides if either save update fails. Backups can be restored from the Backups screen (X on the games screen), which also backs up the current save first. Keep separate copies of important saves and use trading at your own risk.
+
+- **Friend profiles.** View custom statuses (40 characters), About text (160), current activity, recent games and apps, and RetroAchievements profiles. Recent activity includes last-played times and playtime totals, including the last two weeks. Playtime tracking began December 10, 2026; earlier activity is not counted. Edit your own status and About text through Friends > My profile.
+
+- **Friend activity and privacy.** See who is online, idle, or offline, what friends are playing, and their recent activity. Choose what others can see: everything, game only, online only, or invisible. Sort friends by online status, current game, unread messages, or name. The friends screen title bar shows WiFi signal bars and the battery level.
+
+- **Friend notifications.** Optional alerts when friends come online or start playing a game. Unread message counts appear in an envelope icon beside the battery on the OnionOS menu.
+
+- **D-pad friendly.** Friends and chats have a bar of buttons at the bottom, with X/Y shortcuts that still work. Buttons you can move between show a blue selection bar. Remove a friend from their profile with X (a confirmation asks first); both sides lose the friendship but can add each other again later.
+
+- **Customizable interface.** Choose from 11 fonts, including Share Tech Mono (default). Long filenames wrap, game titles remain visible, and button hints adjust to fit the screen. Quick replies are editable.
+
+- **Connection diagnostics.** Sign-in and registration errors explain common problems, including missing internet, server errors, incorrect device clocks, and certificate issues. If the background helper (`msgd`) cannot be reached, Miychat says whether the helper, startup script, or connection is missing. Additional details and the Miyoo's date are recorded in `.miychat/msgd.log`.
+
+- **Recovery email verification.** Adding or changing a recovery email requires a six-digit verification code sent to the new address. Codes expire after 15 minutes and allow five attempts. The previous address remains active until verification succeeds.
+
+- **Local time.** Displayed times use your local time zone, even if the Miyoo's clock is incorrect.
+
+- **Over-the-air updates.** Miychat checks for signed releases at startup, before login. Install an update or skip it and continue. Updates can also be checked manually through Settings. Only releases signed by the author are accepted.
+
+- **Additional settings.** Do Not Disturb, quiet hours, vibration, message sounds, and optional startup at boot.
 
 ## Screenshots
 
@@ -70,7 +79,7 @@ In the app:
 | `miychat/` | The app: C + SDL 1.2, screens, bitmap-font renderer, OTA updater. Shows up under Apps. |
 | `msgd/` | The background helper (C): keeps the connection to the server, shows pop-ups and banners, vibrates, watches the L+R chord, and runs file transfers while the app is closed. The app talks to it over a local socket. |
 
-The chat server is a separate piece and is not part of this repository. The app and helper find it through a small text file, `App/Miychat/server`, that is added when a release is built (it is not in the source): `host=` and `path=` for the chat connection and `ota=` for the update address.  The release script that writes it is not part of this repository.
+The chat server is a separate piece and is not part of this repository. Features that need it (Play together and Pokemon trading, for example) only work with a server that supports them. The app and helper find it through a small text file, `App/Miychat/server`, that is added when a release is built (it is not in the source): `host=` and `path=` for the chat connection and `ota=` for the update address. The release script that writes it is not part of this repository.
 
 ## Install on a Miyoo Mini
 
@@ -90,9 +99,9 @@ cd msgd && ./deps/build-mbedtls.sh && ./build.sh        # -> msgd/dist/msgd
 # app
 cd miychat && ./build-miyoo.sh                          # -> miychat/dist/App/Miychat
 
-# native build for tests on a PC
+# native build for tests on a PC (the app tests need the native helper too)
 cd msgd && ./deps/build-native.sh && ./build-native.sh
-cd ../miychat && make
+cd ../miychat && make build/miychat-native build/fonts.dat
 python3 -m unittest discover -s tests
 ```
 
