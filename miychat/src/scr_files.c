@@ -46,7 +46,7 @@ static void why(const char *reason, char *o, int cap) {
     static const struct { const char *r, *m; } t[] = {
         { "bad_path", "That file can't be sent" }, { "bad_dest", "Can't save into that folder" }, { "exists", "A file with that name is already there" },
         { "no_space", "Not enough space on the SD card" }, { "empty", "The file is empty" }, { "offline", "You are offline" }, { "not_friends", "You are not friends" },
-        { "bad_checksum", "The file got damaged - discarded" }, { "timeout", "The connection timed out" }, { "cancelled", "Cancelled" }, { "too_big", "Too big for the server (max 750 MB)" },
+        { "bad_checksum", "The file got damaged - discarded" }, { "timeout", "The connection timed out" }, { "cancelled", "Cancelled" }, { "too_big", "Couldn't send it (files over 750 MB need a better connection)" },
         { "busy", "Too many transfers at once" }, { "write_error", "Could not write the file" }, { "read_error", "Could not read the file" },
         { "bad_name", "That file name isn't allowed" }, { "bad_type", "Only saves, save states and ROMs can be sent" }, { "not_a_rom", "That file isn't really a save or ROM" }, { "no_such_transfer", "That transfer has expired" } };
     for (unsigned i = 0; i < sizeof t / sizeof *t; i++) if (!strcmp(reason, t[i].r)) { snprintf(o, cap, "%s", t[i].m); return; }
