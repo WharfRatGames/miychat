@@ -144,6 +144,14 @@ static void tr_backup_list(App *a, const char *line) {
     }
     snprintf(l + o, 8, "]}"); app_send(a, l); free(l);
 }
+static int tr_state_move(const char *savepath, char *from, size_t fn, char *to, size_t tn) {          /* 1 = the game had an automatic state and it is now set aside */
+    const char *sv = strstr(savepath, "/saves/"), *last = NULL; while (sv) { last = sv; sv = strstr(sv + 1, "/saves/"); }
+    size_t n = strlen(savepath); if (!last || n < 5 || strcmp(savepath + n - 4, ".srm")) return 0;
+    snprintf(from, fn, "%.*s/states/%.*s.state.auto", (int)(last - savepath), savepath, (int)(n - 4 - (last + 7 - savepath)), last + 7);
+    snprintf(to, tn, "%s.before-trade", from);
+    if (rename(from, to) != 0) return 0;
+    char x[1200], y[1200]; snprintf(x, sizeof x, "%s.png", from); snprintf(y, sizeof y, "%s.png", to); rename(x, y); return 1;
+}
 static void tr_restore(App *a, const char *line) {
     char v[12] = "", f[300] = "", path[1100] = "", stem[300]; jstr(line, "v", v, sizeof v); jstr(line, "f", f, sizeof f);
     if (!tr_stem_for(v, path, sizeof path, stem, sizeof stem)) { tr_err(a, "no_save"); return; }
@@ -155,7 +163,8 @@ static void tr_restore(App *a, const char *line) {
     static uint8_t data[G1_SIZE + 1]; if (!tx_load(tx_gen_of(v), bp, data)) { tr_err(a, "bad_backup"); return; }           /* read first: the backup of the current save below may prune the oldest copy */
     if (!g1_backup(path, bd)) { tr_err(a, "backup_failed"); return; }
     if (!g1_store(path, data)) { tr_err(a, "write_failed"); return; }
-    char l[400], ef[340]; jesc_buf(ef, sizeof ef, f); snprintf(l, sizeof l, "{\"t\":\"trade_restored\",\"v\":\"%s\",\"f\":\"%s\"}", v, ef); app_send(a, l);
+    char sf[1100], st[1100]; int moved = tr_state_move(path, sf, sizeof sf, st, sizeof st);                    /* the game must not load an old state over the restored save */
+    char l[400], ef[340]; jesc_buf(ef, sizeof ef, f); snprintf(l, sizeof l, "{\"t\":\"trade_restored\",\"v\":\"%s\",\"f\":\"%s\",\"auto_state\":%d}", v, ef, moved); app_send(a, l);
 }
 
 static void tr_mons(App *a, const char *line) {
@@ -253,15 +262,7 @@ static void tr_prepare(const char *line) {
 
 /* RetroArch loads the game's automatic save state when it starts (Onion turns that on) and writes its memory back to the .srm on exit: that would
  * put the old Pokemon back over the trade. So the .state.auto of that game is renamed next to itself; an undo renames it back. */
-static void tr_state_aside(void) {
-    g_trp.state_moved = 0; const char *sv = strstr(g_trp.path, "/saves/"), *last = NULL; while (sv) { last = sv; sv = strstr(sv + 1, "/saves/"); }
-    size_t n = strlen(g_trp.path); if (!last || n < 5 || strcmp(g_trp.path + n - 4, ".srm")) return;
-    snprintf(g_trp.st_from, sizeof g_trp.st_from, "%.*s/states/%.*s.state.auto", (int)(last - g_trp.path), g_trp.path, (int)(n - 4 - (last + 7 - g_trp.path)), last + 7);
-    snprintf(g_trp.st_to, sizeof g_trp.st_to, "%s.before-trade", g_trp.st_from);
-    if (rename(g_trp.st_from, g_trp.st_to) == 0) {
-        g_trp.state_moved = 1; char a[1200], b[1200]; snprintf(a, sizeof a, "%s.png", g_trp.st_from); snprintf(b, sizeof b, "%s.png", g_trp.st_to); rename(a, b);
-    }
-}
+static void tr_state_aside(void) { g_trp.state_moved = tr_state_move(g_trp.path, g_trp.st_from, sizeof g_trp.st_from, g_trp.st_to, sizeof g_trp.st_to); }
 static void tr_state_back(void) {
     if (!g_trp.state_moved) return; char a[1200], b[1200]; struct stat st;
     if (stat(g_trp.st_from, &st) != 0) rename(g_trp.st_to, g_trp.st_from);                  /* only when the game has not made a new one meanwhile */

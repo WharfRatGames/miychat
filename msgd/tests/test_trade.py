@@ -37,6 +37,10 @@ class TradeBase(XBase):
         await self.a.app.send({"t": "trade_confirm", "tid": tid, "dest": dest}); await self.b.app.send({"t": "trade_confirm", "tid": tid})
         return tid
 
+    def put_state(self, d, game):
+        for ext in (".state.auto", ".state.auto.png"): d.write("Saves/CurrentProfile/states/Gambatte/%s%s" % (game, ext), b"old state")
+        return d.root + "/Saves/CurrentProfile/states/Gambatte/%s.state.auto" % game
+
     def srm_list(self, d): return sorted(glob.glob(d.root + "/Saves/Trade backups/*.srm"))
 
 
@@ -107,10 +111,6 @@ class TestTrade(TradeBase):
         st = await self.b.app.until("trade_status", 15); self.assertEqual((st["state"], st["reason"]), ("blocked", "changed"))
         await self.a.app.until("trade_blocked", 15)
         self.assertEqual((open_(self.save_a), open_(self.save_b)), (before_a, before_b))
-
-    def put_state(self, d, game):
-        for ext in (".state.auto", ".state.auto.png"): d.write("Saves/CurrentProfile/states/Gambatte/%s%s" % (game, ext), b"old state")
-        return d.root + "/Saves/CurrentProfile/states/Gambatte/%s.state.auto" % game
 
     async def test_the_automatic_save_state_is_set_aside_so_the_trade_is_not_reverted(self):
         sa, sb = self.put_state(self.a, RED), self.put_state(self.b, BLUE)
@@ -231,7 +231,9 @@ class TestRestore(TradeBase):
         self.assertGreaterEqual(len(r["items"]), 2); first_old = [x for x in r["items"] if open_(self.a.root + "/Saves/Trade backups/" + x["f"]) == before][0]
         self.assertEqual((first_old["party"], first_old["boxes"], first_old["ok"]), (3, 0, True)); self.assertRegex(first_old["when"], r"^\d{4}-\d\d-\d\d \d\d:\d\d$")
         self.assertEqual(r["items"], sorted(r["items"], key=lambda x: x["f"], reverse=True))
+        st = self.put_state(self.a, RED)                                                                    # an automatic state appeared since: a restore must not be reverted by it
         await self.a.app.send({"t": "trade_restore", "v": "red", "f": first_old["f"]}); got = await self.a.app.until("trade_restored", 10); self.assertEqual(got["f"], first_old["f"])
+        self.assertEqual(got["auto_state"], 1); self.assertFalse(os.path.exists(st)); self.assertTrue(os.path.exists(st + ".before-trade"))
         self.assertEqual(open_(self.save_a), before)                                                       # Kadabra is back
         self.assertIn(after, [open_(p) for p in self.srm_list(self.a)])                                    # and the save we replaced was backed up first
 
