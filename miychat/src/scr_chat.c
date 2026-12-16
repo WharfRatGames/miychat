@@ -100,7 +100,7 @@ static void draw(SDL_Surface *s) {
                 int tx = bx + 15 + text_width(F.s16, clk) + 8;
                 if (m->state == 0) text_draw(s, F.s16, tx, ty, "...", sub);
                 else if (m->state < 0) text_draw(s, F.s16b, tx, ty, "failed", 0xffd0cc);
-                else ui_tick(s, tx, ty + 3, m->state >= 2, m->state == 3 ? 0xb4f06a : 0xd8f0ff);
+                else if (m->state == 3) ui_tick(s, tx, ty + 3, 0, 0xb4f06a);                          /* a check only once the friend has opened the message in the app */
             }
         }
         bottom = y - 12;
