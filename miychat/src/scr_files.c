@@ -46,7 +46,7 @@ static void why(const char *reason, char *o, int cap) {
     static const struct { const char *r, *m; } t[] = {
         { "bad_path", "That file can't be sent" }, { "bad_dest", "Can't save into that folder" }, { "exists", "A file with that name is already there" },
         { "no_space", "Not enough space on the SD card" }, { "empty", "The file is empty" }, { "offline", "You are offline" }, { "not_friends", "You are not friends" },
-        { "bad_checksum", "The file got damaged - discarded" }, { "timeout", "The connection timed out" }, { "cancelled", "Cancelled" }, { "too_big", "Couldn't send it (files over 750 MB need a better connection)" },
+        { "bad_checksum", "The file got damaged - discarded" }, { "timeout", "It took too long" }, { "cancelled", "Cancelled" }, { "too_big", "That file is too big to send" },
         { "busy", "Too many transfers at once" }, { "write_error", "Could not write the file" }, { "read_error", "Could not read the file" },
         { "bad_name", "That file name isn't allowed" }, { "bad_type", "Only saves, save states and ROMs can be sent" }, { "not_a_rom", "That file isn't really a save or ROM" }, { "no_such_transfer", "That transfer has expired" } };
     for (unsigned i = 0; i < sizeof t / sizeof *t; i++) if (!strcmp(reason, t[i].r)) { snprintf(o, cap, "%s", t[i].m); return; }
@@ -494,9 +494,9 @@ static void p_draw(SDL_Surface *s) {
     if (x->st == XS_P2PFAIL && x->out) {
         snprintf(t, sizeof t, "Send failed to %s", x->peer); ui_title(s, t, "");
         centered(s, F.s24b, TITLE_H + 40, "Couldn't send it yet", C_RED);
-        if (x->relay_ok) wrapped(s, F.s20, 40, TITLE_H + 90, SCR_W - 80, "The usual way is blocked by one of your Wi-Fi networks. Try another way? (Files up to 750 MB.)", C_INK, 1);
-        else wrapped(s, F.s20, 40, TITLE_H + 90, SCR_W - 80, "The usual way is blocked by one of your Wi-Fi networks, and this file is too big to try another way (max 750 MB).", C_INK, 1);
-        int by = TITLE_H + 210; if (x->relay_ok) button(s, 140, by, SCR_W - 280, 44, "Try another way", g_rsel == 0, C_INK);
+        if (x->relay_ok) wrapped(s, F.s20, 40, TITLE_H + 90, SCR_W - 80, "Please try again in a moment.", C_INK, 1);
+        else wrapped(s, F.s20, 40, TITLE_H + 90, SCR_W - 80, "That file is too big to send.", C_INK, 1);
+        int by = TITLE_H + 210; if (x->relay_ok) button(s, 140, by, SCR_W - 280, 44, "Try again", g_rsel == 0, C_INK);
         button(s, 140, by + 56, SCR_W - 280, 44, "Cancel", g_rsel == 1 || !x->relay_ok, C_INK);
         ui_hints(s, x->relay_ok ? "A|Select;B|Cancel" : "A|OK;B|Cancel"); return;
     }
@@ -517,7 +517,7 @@ static void p_draw(SDL_Surface *s) {
     }
     if (x->st == XS_HASH) snprintf(status, sizeof status, "Getting the file ready...");
     else if (x->st == XS_WAIT) snprintf(status, sizeof status, "Waiting for %s to accept...", x->peer);
-    else { const char *how = !x->mode[0] ? "Connecting..." : x->out ? "Sending" : "Receiving";
+    else { const char *how = x->out ? "Sending" : "Receiving";
         if (x->mode[0] && x->rate > 0) { char r[24]; fmt_size((long long)x->rate, r, sizeof r); snprintf(status, sizeof status, "%s - %s/s", how, r); } else snprintf(status, sizeof status, "%s", how); }
     int py = file_panel(s, LIST_Y, x->name, z2, status, x->st == XS_ACTIVE ? C_SUB : 0x1f8a2c);
     if (x->st == XS_ACTIVE) {
