@@ -120,6 +120,14 @@ shot trade_after
         self.assertEqual((a[0x30C0], a[0x30C1]), (1, 0x31))                                                       # crumbo got bob's Graveler (as Golem)
         self.assertEqual((b[0x30C0], b[0x30C1]), (1, 0x95))                                                       # bob got crumbo's Kadabra (as Alakazam)
 
+    async def test_ok_on_offer_sent_keeps_the_offer_open(self):
+        async def bob_waits():
+            await self.crumbo_online(); await self.bob.until("trade_offer", 30)
+        script = self.OPEN_TRADE + "key a\nexpect screen trade_review\nkey a\nexpect screen trade_status\nsync offered\nkey a\nexpect screen profile\nwait 1500\n"
+        rc, out, err = await self.run_app(script, [("offered", bob_waits)], timeout=60)
+        self.assertEqual(rc, 0, err + out)
+        self.assertEqual(self.srv.db.execute("SELECT state FROM trades").fetchone()[0], "offered")          # pressing OK did not cancel it
+
     async def test_a_decline_tells_the_friend(self):
         async def bob_offers():
             await self.crumbo_online()

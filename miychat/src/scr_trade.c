@@ -273,6 +273,7 @@ static void st_key(int b) {
     if (!t) { if (b == B_A || b == B_B) app_pop(); return; }
     int n = st_buttons(t); if (b == B_UP && g_ssel > 0) { g_ssel--; return; } if (b == B_DOWN && g_ssel < n - 1) { g_ssel++; return; }
     char e[48], l[100]; j_escape(e, sizeof e, t->tid);
+    if (t->state == TS_SENT) { if (b == B_A || b == B_B) app_pop(); return; }                              /* "OK" only closes the screen: the offer stays open */
     if (t->state == TS_DONE || t->state == TS_FAILED || t->state == TS_WRITING) { if (b == B_A || b == B_B) { if (t->state != TS_WRITING) tr_drop(g_cur); app_pop(); } return; }
     if (b == B_A && t->state == TS_BLOCKED && g_ssel == 0 && !t->other_blocked) { snprintf(l, sizeof l, "{\"t\":\"trade_retry\",\"tid\":\"%s\"}", e); ipc_send(l); t->state = TS_PREP; return; }
     if ((b == B_A && (t->state == TS_BLOCKED ? g_ssel == 1 || t->other_blocked : 1)) || b == B_B) { snprintf(l, sizeof l, "{\"t\":\"trade_cancel\",\"tid\":\"%s\"}", e); ipc_send(l); tr_drop(g_cur); app_pop(); }
