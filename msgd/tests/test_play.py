@@ -122,7 +122,11 @@ class Lan(PlayBase):
         o = open(opt).read(); self.assertIn('tgbdual_gblink_enable = "enabled"', o); self.assertIn('tgbdual_single_screen_mp = "player 1 only"', o); self.assertIn('tgbdual_audio_output = "Game Boy #1"', o)
         await a.send({"t": "play_stop"}); await asyncio.sleep(0.5)
         await a.send({"t": "play_join", "rom": self.rom, "core": "tgbdual_libretro.so", "mode": "lan", "addr": "10.1.2.9", "port": 55435}); await self.wait_args(2)
-        o = open(opt).read(); self.assertIn('tgbdual_single_screen_mp = "player 2 only"', o); self.assertEqual(o.count("tgbdual_gblink_enable"), 1)
+        o = open(opt).read(); self.assertIn('tgbdual_single_screen_mp = "player 2 only"', o); self.assertIn('tgbdual_audio_output = "Game Boy #2"', o); self.assertEqual(o.count("tgbdual_gblink_enable"), 1)
+        await a.send({"t": "play_stop"}); await asyncio.sleep(0.5)                                                        # another core with a link cable: SameDuck (Mega Duck)
+        os.makedirs(self.root + "/Saves/CurrentProfile/config/SameDuck"); open(self.root + "/RetroArch/.retroarch/cores/sameduck_libretro.so", "wb").write(b"core")
+        await a.send({"t": "play_join", "rom": self.rom, "core": "sameduck_libretro.so", "mode": "lan", "addr": "10.1.2.9", "port": 55435}); await self.wait_args(3)
+        o = open(self.root + "/Saves/CurrentProfile/config/SameDuck/SameDuck.opt").read(); self.assertIn('sameduck_link = "enabled"', o); self.assertIn('sameduck_audio_output = "Mega Duck #2"', o)
 
     async def test_lan_join_same_network_connects_directly_and_other_network_is_refused(self):
         a, _ = await self.logged_in_app()
