@@ -2,7 +2,7 @@ MIYCHAT @VERSION@
 Internet messenger for the Miyoo Mini (OnionOS). Chat with friends; messages pop up over RetroArch games.
 
 INSTALL
-  1. Unzip this file into the SD card folder, the one where the card is mounted (the folder that holds Roms, App and Saves: /mnt/SDCARD on the Miyoo, or the card's drive or folder on a PC) and merge/overwrite folders.
+  1. Extract the release ZIP to the SD card root (/mnt/SDCARD on the Miyoo), merging folders.
      It adds three things:
        App/Miychat                    the chat app (shows in Apps)
        .miychat/msgd                  background helper that receives messages
