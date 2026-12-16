@@ -113,6 +113,17 @@ class Lan(PlayBase):
         cfg = open(self.dir + "/play.cfg").read()
         for k in ("netplay_use_mitm_server", "netplay_public_announce", "netplay_nat_traversal"): self.assertIn('%s = "false"' % k, cfg)
 
+    async def test_tgb_dual_gets_the_link_cable_and_each_player_sees_their_own_game_boy(self):
+        optdir = self.root + "/Saves/CurrentProfile/config/TGB Dual"; os.makedirs(optdir)
+        opt = optdir + "/TGB Dual.opt"; open(opt, "w").write('tgbdual_audio_output = "Game Boy #1"\ntgbdual_gblink_enable = "disabled"\ntgbdual_single_screen_mp = "both players"\n')
+        open(self.root + "/RetroArch/.retroarch/cores/tgbdual_libretro.so", "wb").write(b"core")
+        a, _ = await self.logged_in_app()
+        await a.send({"t": "play_host", "rom": self.rom, "core": "tgbdual_libretro.so", "lan": 1}); await a.until("play_ready", 10); await self.wait_args(1)
+        o = open(opt).read(); self.assertIn('tgbdual_gblink_enable = "enabled"', o); self.assertIn('tgbdual_single_screen_mp = "player 1 only"', o); self.assertIn('tgbdual_audio_output = "Game Boy #1"', o)
+        await a.send({"t": "play_stop"}); await asyncio.sleep(0.5)
+        await a.send({"t": "play_join", "rom": self.rom, "core": "tgbdual_libretro.so", "mode": "lan", "addr": "10.1.2.9", "port": 55435}); await self.wait_args(2)
+        o = open(opt).read(); self.assertIn('tgbdual_single_screen_mp = "player 2 only"', o); self.assertEqual(o.count("tgbdual_gblink_enable"), 1)
+
     async def test_lan_join_same_network_connects_directly_and_other_network_is_refused(self):
         a, _ = await self.logged_in_app()
         await a.send({"t": "play_join", "rom": self.rom, "core": "snes9x2005_libretro.so", "mode": "lan", "addr": "10.1.2.9", "port": 55435})

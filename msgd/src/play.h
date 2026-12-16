@@ -340,6 +340,22 @@ static void pl_go_relay(const Cfg *cfg) {                                  /* re
     logf_("play: direct host not reachable, restarted through the relay"); pl_send_status("trying_relay");
 }
 
+/* TGB Dual (Game Boy / Color Netplay) runs two Game Boys joined by a link cable: the host plays Game Boy 1, the guest Game Boy 2. Each player must SEE their own
+ * Game Boy (otherwise the guest steers a screen they cannot see and cannot pick the link / 2 player entry in the game's menu), and the cable must be on. */
+static void pl_tgb_options(const char *core, int player) {
+    if (strcmp(core, "tgbdual_libretro.so")) return;
+    char path[420], tmp[430]; snprintf(path, sizeof path, "%s/Saves/CurrentProfile/config/TGB Dual/TGB Dual.opt", xroot()); snprintf(tmp, sizeof tmp, "%s.new", path);
+    char buf[4096] = ""; FILE *f = fopen(path, "r"); size_t n = 0; if (f) { n = fread(buf, 1, sizeof buf - 1, f); fclose(f); } buf[n] = 0;
+    FILE *o = fopen(tmp, "w"); if (!o) return;
+    const char *key[2] = { "tgbdual_gblink_enable", "tgbdual_single_screen_mp" }, *val[2] = { "enabled", player == 2 ? "player 2 only" : "player 1 only" }; int done[2] = { 0, 0 };
+    for (char *line = strtok(buf, "\n"); line; line = strtok(NULL, "\n")) {
+        int hit = 0; for (int i = 0; i < 2; i++) if (!strncmp(line, key[i], strlen(key[i])) && line[strlen(key[i])] == ' ') { fprintf(o, "%s = \"%s\"\n", key[i], val[i]); done[i] = 1; hit = 1; }
+        if (!hit) fprintf(o, "%s\n", line);
+    }
+    for (int i = 0; i < 2; i++) if (!done[i]) fprintf(o, "%s = \"%s\"\n", key[i], val[i]);
+    if (fclose(o) == 0) rename(tmp, path); else unlink(tmp);
+}
+
 static void play_host(const Cfg *cfg, const char *rom, const char *core, int relay, int lan, const char *to, const char *game, const char *system) {
     if (g_pl.st != PL_IDLE && g_pl.st != PL_READY) { pl_fail("already busy"); return; }
     if (!pl_rom_ok(rom)) { pl_fail("game not found"); return; }
@@ -349,7 +365,7 @@ static void play_host(const Cfg *cfg, const char *rom, const char *core, int rel
     snprintf(g_pl.rom, sizeof g_pl.rom, "%s", rom); snprintf(g_pl.core, sizeof g_pl.core, "%s", core);
     snprintf(g_pl.nick, sizeof g_pl.nick, "mc%02x%02x%02x", r[0], r[1], r[2]); g_pl.relay_forced = relay;
     snprintf(g_pl.to, sizeof g_pl.to, "%s", to); snprintf(g_pl.peer, sizeof g_pl.peer, "%s", to); snprintf(g_pl.game, sizeof g_pl.game, "%s", game); snprintf(g_pl.system, sizeof g_pl.system, "%s", system);
-    g_pl.lan = lan;
+    g_pl.lan = lan; pl_tgb_options(core, 1);
     if (lan) {                                                              /* same Wi-Fi: no router test, no relay, no lobby: invite at once */
         struct in_addr ip, mask; if (!pl_lan_ip(&ip, &mask)) { pl_fail("no Wi-Fi address"); return; }
         if (pl_write_run("-H", 0) || pl_start(cfg)) { pl_fail("cannot start the game"); return; }
@@ -374,7 +390,7 @@ static void play_join_ex(const Cfg *cfg, const char *rom, const char *core, cons
     char host_name[40] = ""; for (int i = 0; i < PL_MAXINV; i++) if (iid[0] && g_inv[i].iid[0] && !strcmp(g_inv[i].iid, iid)) jstr(g_inv[i].line, "from", host_name, sizeof host_name);
     memset(&g_pl, 0, sizeof g_pl); snprintf(g_pl.peer, sizeof g_pl.peer, "%s", host_name); g_pl.lan = !strcmp(mode, "lan"); snprintf(g_corepath, sizeof g_corepath, "%s", corepath ? corepath : "");
     snprintf(g_pl.rom, sizeof g_pl.rom, "%s", rom); snprintf(g_pl.core, sizeof g_pl.core, "%s", core); snprintf(g_pl.nick, sizeof g_pl.nick, "mcj%05d", (int)(mono_ms() % 100000));
-    char args[260];
+    char args[260]; pl_tgb_options(core, 2);
     if (relay) snprintf(args, sizeof args, "-C %s --port=%lld --mitm-session=%s", addr, port, session);
     else snprintf(args, sizeof args, "-C %s --port=%lld", addr, port);
     if (pl_write_run(args, 0) || pl_start(cfg)) { pl_fail("cannot start the game"); return; }
