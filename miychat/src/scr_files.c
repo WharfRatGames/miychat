@@ -154,7 +154,7 @@ static void next_free(const char *dir, const char *name, char *out, int cap) {  
 
 /* ---------- drawing bits ---------- */
 #define LIST_Y (TITLE_H + 12)
-static void row_bg(SDL_Surface *s, int x, int y, int w, int h, int sel, int line) {
+void row_bg(SDL_Surface *s, int x, int y, int w, int h, int sel, int line) {
     if (sel) { gfx_rect(s, x, y, w, h, C_GREEN); gfx_rect(s, x, y, w, 3, C_INK); gfx_rect(s, x, y + h - 3, w, 3, C_INK); }
     else if (line) gfx_rect(s, x, y + h - 3, w, 3, C_ROWLINE);
 }
@@ -167,10 +167,10 @@ void bar(SDL_Surface *s, int x, int y, int w, int h, long long done, long long t
 static void button(SDL_Surface *s, int x, int y, int w, int h, const char *label, int sel, uint32_t fg) {
     gfx_box(s, x, y, w, h, 3, C_INK, sel ? C_GREEN : C_WHITE, 3); text_draw(s, F.s20b, x + (w - text_width(F.s20b, label)) / 2, y + (h - font_height(F.s20b)) / 2, label, fg);
 }
-static void centered(SDL_Surface *s, const Font *f, int y, const char *t, uint32_t c) { text_draw(s, f, (SCR_W - text_width(f, t)) / 2, y, t, c); }
+void centered(SDL_Surface *s, const Font *f, int y, const char *t, uint32_t c) { text_draw(s, f, (SCR_W - text_width(f, t)) / 2, y, t, c); }
 
 /* the file panel shared by the offer, save-to and transfer screens: icon, name (wraps to 2 lines), size, and an optional wrapped status line; returns the y below it */
-static int file_panel(SDL_Surface *s, int y, const char *name, const char *size_txt, const char *status, uint32_t scol) {
+int file_panel(SDL_Surface *s, int y, const char *name, const char *size_txt, const char *status, uint32_t scol) {
     const int tx = 76, tw = SCR_W - 24 - (tx - 12) - 14; char ln[2][256], st[2][256]; int n = text_wrap(F.s20b, name, tw, ln, 2), ns = 0;
     if (n == 2) { const char *rest = strstr(name, ln[1]); if (rest && rest[strlen(ln[1])]) { char tmp[256]; ui_fit(F.s20b, rest, tw, tmp, sizeof tmp); snprintf(ln[1], 256, "%s", tmp); } }
     if (status && status[0]) ns = text_wrap(F.s16b, status, tw, st, 2);
@@ -182,7 +182,7 @@ static int file_panel(SDL_Surface *s, int y, const char *name, const char *size_
     for (int i = 0; i < ns; i++, ty += f16b + 2) text_draw(s, F.s16b, tx, ty + 4, st[i], scol);
     return y + h;
 }
-static void wrapped(SDL_Surface *s, const Font *f, int x, int y, int w, const char *t, uint32_t c, int center) {
+void wrapped(SDL_Surface *s, const Font *f, int x, int y, int w, const char *t, uint32_t c, int center) {
     char ln[6][256]; int n = text_wrap(f, t, w, ln, 6);
     for (int i = 0; i < n; i++) text_draw(s, f, center ? x + (w - text_width(f, ln[i])) / 2 : x, y + i * (font_height(f) + 2), ln[i], c);
 }

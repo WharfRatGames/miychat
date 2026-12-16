@@ -418,11 +418,11 @@ static int ws_recv(Conn *c, int ms, int *op, char **payload, size_t *plen) {
 /* ---------- notifications ---------- */
 static int retroarch_running(const Cfg *cfg) {
     if (cfg->force_ra) return 1;
-    DIR *d = opendir("/proc"); if (!d) return 0;
+    const char *pr = getenv("MIYCHAT_PROC"); DIR *d = opendir(pr && *pr ? pr : "/proc"); if (!d) return 0;          /* MIYCHAT_PROC: tests give each device its own fake /proc */
     struct dirent *e; int found = 0;
     while (!found && (e = readdir(d))) {
         if (!isdigit((unsigned char)e->d_name[0])) continue;
-        char p[64], comm[32] = ""; snprintf(p, sizeof p, "/proc/%s/comm", e->d_name);
+        char p[64], comm[32] = ""; snprintf(p, sizeof p, "%s/%s/comm", pr && *pr ? pr : "/proc", e->d_name);
         FILE *f = fopen(p, "r"); if (!f) continue;
         if (fgets(comm, sizeof comm, f)) { if (strstr(comm, "retroarch") || !strncmp(comm, "ra32", 4)) found = 1; }
         fclose(f);
@@ -895,7 +895,9 @@ static void set_state(const char *s) {
 }
 
 #include "xfer.h"
+#include "gen1.h"
 #include "play.h"
+#include "trade.h"
 
 static int ipc_open(void) {
     const char *e = getenv("MIYCHAT_SOCK"); if (e) snprintf(g_sock, sizeof g_sock, "%s", e);
@@ -922,7 +924,7 @@ static void ipc_accept(void) {
         g_apps[i].fd = fd; g_apps[i].len = 0;
         char l[300]; status_line(l, sizeof l); app_send(&g_apps[i], l);
         xfer_app_attached(&g_apps[i]);
-        play_app_attached(&g_apps[i]);
+        play_app_attached(&g_apps[i]); trade_app_attached(&g_apps[i]);
         inbox_mark_seen(); icon_stop();
         request_roster();                                           /* fresh friends/presence for the new app */
         return;
@@ -982,6 +984,7 @@ static void handle_app_line(App *a, char *line) {
     char t[24] = ""; jstr(line, "t", t, sizeof t);
     if (!strncmp(t, "file_", 5)) { on_app(a, line); return; }
     if (!strncmp(t, "play_", 5)) { play_app(a, line); return; }
+    if (!strncmp(t, "trade_", 6)) { trade_app(a, line); return; }
     if (!strcmp(t, "quit")) { logf_("quit requested by the app"); g_stop = 1; return; }
     if (!strcmp(t, "status")) { char l[300]; status_line(l, sizeof l); app_send(a, l); request_roster(); return; }
     if (!strcmp(t, "reset_request") || !strcmp(t, "reset_confirm")) { anon_exchange(a, line); return; }
@@ -1365,6 +1368,7 @@ static SessEnd session(const Cfg *cfg, long long *last_id) {
                 if (strcmp(t, "pong") && strcmp(t, "auth_ok") && strncmp(t, "file_", 5)) apps_broadcast(pl);   /* the app sees everything else */
                 if (!strncmp(t, "file_", 5) || !strcmp(t, "error")) on_server(t, pl);
                 if (!strncmp(t, "play_", 5)) play_server_msg(t, pl);
+                if (!strncmp(t, "trade_", 6)) trade_server_msg(t, pl);
                 if (!strcmp(t, "hello") || !strcmp(t, "friends")) { long long sn = 0; jint(pl, "now", &sn); if (sn > 1700000000) g_clock_off = sn - (long long)time(NULL); char tzs[64] = ""; jstr(pl, "tz", tzs, sizeof tzs); tz_remember(tzs); presence_roster(pl); } else if (!strcmp(t, "presence")) presence_update(pl, 1);
                 if (!strcmp(t, "auth_ok")) { g_authed = 1; xfer_on_auth(); set_state("connected"); logf_("authenticated as %s", cfg->user); pres_at = 0; presence_tick(&c, 1); pres_at = mono_ms() + 10000; }
                 else if (!strcmp(t, "error")) {
@@ -1448,6 +1452,50 @@ int main(int argc, char **argv) {
         static unsigned int img[BN_W * BN_H]; static unsigned char mk[BN_W * BN_H]; bn_compose(img, mk, argv[3], argc > 4 ? argv[4] : "", argc > 5 ? argv[5] : "");
         FILE *f = fopen(argv[2], "wb"); if (!f) return 1; fprintf(f, "P6\n%d %d\n255\n", BN_W, BN_H);
         for (int i = 0; i < BN_W * BN_H; i++) { unsigned c = img[i]; fputc((c >> 16) & 255, f); fputc((c >> 8) & 255, f); fputc(c & 255, f); } fclose(f); return 0; }
+    if (argc >= 4 && !strcmp(argv[1], "g1") && (!strcmp(argv[2], "find") || !strcmp(argv[2], "games"))) {   /* g1 find SAVESROOT GAME | g1 games SAVESROOT ROMSROOT */
+        char out[1100];
+        if (!strcmp(argv[2], "find") && argc >= 5) { if (g1_find(argv[3], argv[4], out, sizeof out)) printf("{\"ok\":true,\"path\":\"%s\"}\n", out); else printf("{\"ok\":false}\n"); return 0; }
+        if (!strcmp(argv[2], "games") && argc >= 5) {
+            printf("["); int first = 1; static const char *sys[] = {"GB", "GBC"};
+            for (int k = 0; k < 2; k++) {
+                char dir[600]; snprintf(dir, sizeof dir, "%s/%s", argv[4], sys[k]); DIR *dd = opendir(dir); struct dirent *e; if (!dd) continue;
+                while ((e = readdir(dd))) {
+                    if (!g1_is_trade_rom(e->d_name)) continue;
+                    char game[300]; g1_game_of(e->d_name, game, sizeof game); int has = g1_find(argv[3], game, out, sizeof out);
+                    printf("%s{\"rom\":\"%s\",\"system\":\"%s\",\"game\":\"%s\",\"save\":%s%s%s%s}", first ? "" : ",", e->d_name, sys[k], game, has ? "\"" : "null", has ? out : "", has ? "\"" : "", "");
+                    first = 0;
+                }
+                closedir(dd);
+            }
+            printf("]\n"); return 0;
+        }
+    }
+    if (argc >= 4 && !strcmp(argv[1], "g1")) {                        /* g1 list SRM | g1 take SRM BACKUPDIR party|boxN IDX | g1 put SRM BACKUPDIR HEX: Gen 1 save tools (tests, support) */
+        static uint8_t sv[G1_SIZE + 1]; const char *cmd = argv[2], *path = argv[3];
+        if (!g1_load(path, sv)) { printf("{\"ok\":false,\"err\":\"not a Gen 1 save\"}\n"); return 2; }
+        if (!strcmp(cmd, "list")) {
+            static g1_ent en[300]; int n = g1_list(sv, en, 300); printf("[");
+            for (int i = 0; i < n; i++) printf("%s{\"where\":\"%s\",\"box\":%d,\"idx\":%d,\"species\":%d,\"name\":\"%s\",\"level\":%d,\"nick\":\"%s\"}", i ? "," : "", en[i].ref.party ? "party" : "box", en[i].ref.box, en[i].ref.idx, en[i].species, g1_names[en[i].species], en[i].level, en[i].nick);
+            printf("]\n"); return 0;
+        }
+        if (!strcmp(cmd, "take") && argc >= 7) {
+            int isp = !strcmp(argv[5], "party"); if (!isp && strncmp(argv[5], "box", 3)) return 2; g1_ref r = {isp, isp ? 0 : atoi(argv[5] + 3), atoi(argv[6])};
+            g1_mon m; uint8_t keep[G1_SIZE]; memcpy(keep, sv, G1_SIZE);
+            if (!g1_backup(path, argv[4])) { printf("{\"ok\":false,\"err\":\"backup failed\"}\n"); return 3; }
+            if (!g1_take(sv, &r, &m)) { printf("{\"ok\":false,\"err\":\"cannot take\"}\n"); return 4; }
+            if (!g1_store(path, sv)) { printf("{\"ok\":false,\"err\":\"write failed\"}\n"); return 5; }
+            char hx[111]; g1_mon_hex(&m, hx); printf("{\"ok\":true,\"mon\":\"%s\"}\n", hx); return 0;
+        }
+        if (!strcmp(cmd, "put") && argc >= 6) {
+            g1_mon m; if (!g1_mon_unhex(argv[5], &m) || !g1_mon_ok(&m)) { printf("{\"ok\":false,\"err\":\"bad pokemon\"}\n"); return 4; }
+            if (!g1_backup(path, argv[4])) { printf("{\"ok\":false,\"err\":\"backup failed\"}\n"); return 3; }
+            int ev = g1_evolve(&m); int bx = g1_put(sv, &m);
+            if (bx < 0) { printf("{\"ok\":false,\"err\":\"boxes full\"}\n"); return 4; }
+            if (!g1_store(path, sv)) { printf("{\"ok\":false,\"err\":\"write failed\"}\n"); return 5; }
+            printf("{\"ok\":true,\"box\":%d,\"species\":%d,\"evolved\":%d}\n", bx, m.raw[0], ev ? 1 : 0); return 0;
+        }
+        return 2;
+    }
     if (argc >= 3 && !strcmp(argv[1], "bannertest")) { Cfg c; cfg_load(&c); banner_child(argv[2], argc > 3 ? argv[3] : "", argc > 5 ? argv[5] : "", argc > 4 ? atoi(argv[4]) : 4000); return 0; }
     if (argc >= 3 && !strcmp(argv[1], "popuptest")) { Cfg c; cfg_load(&c); c.force_ra = 1; char t[160]; ra_text(t, sizeof t, "test", argv[2]); popup_retroarch(&c, t); return 0; }
     mkdir(g_dir, 0700);

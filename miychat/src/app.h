@@ -49,7 +49,13 @@ void bar(SDL_Surface *s, int x, int y, int w, int h, long long done, long long t
 
 void signup_reset(void);
 void reset_open(const char *user);                  /* open the password-recovery flow */
+void row_bg(SDL_Surface *s, int x, int y, int w, int h, int sel, int line);          /* shared drawing bits (scr_files.c) */
+void centered(SDL_Surface *s, const Font *f, int y, const char *t, uint32_t c);
+void wrapped(SDL_Surface *s, const Font *f, int x, int y, int w, const char *t, uint32_t c, int center);
 extern const Screen scr_offer, scr_invite, scr_note;
+void trade_open(const char *peer);                  /* Trade Pokemon with peer: pick a game, a Pokemon, send the offer */
+void trade_event(const J *ev);                       /* trade_* frames from msgd */
+void trade_maybe(void);                              /* put the screen up for a trade that waits for an answer */
 void play_event(const J *ev);                        /* play_* frames from msgd: invitations, launch, errors */
 void invite_maybe(void);                             /* put the invitation screen up if one is waiting */
 void play_browse(const char *peer);                  /* pick a game to play together with peer */

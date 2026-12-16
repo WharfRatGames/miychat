@@ -1,0 +1,140 @@
+"""Pokemon save-swap trade end to end: two msgd + the real server, synthetic Gen 1 saves.
+Run: cd msgd && ./build-native.sh && python3 -m unittest tests.test_trade -v"""
+import asyncio, glob, os, sys, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+from test_xfer import XBase  # noqa: E402
+from test_gen1 import make_save, mon, enc, cs, check_sums, open_, KADABRA, PIKA, EEVEE, MACHOKE  # noqa: E402
+
+RED, BLUE = "Pokemon - Red Version (USA, Europe)", "Pokemon - Blue Version (USA, Europe)"
+GRAVELER = 0x27
+
+
+class TradeBase(XBase):
+    async def asyncSetUp(self):
+        import shutil, tempfile
+        self.fakeproc = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, self.fakeproc, True)             # alice's msgd looks for RetroArch here instead of in the real /proc
+        self.dev_a = ("", dict(getattr(type(self), "env_a", {}), MIYCHAT_PROC=self.fakeproc))
+        await super().asyncSetUp()
+        self.save_a = self.put(self.a, RED, make_save([(mon(PIKA, 30), "ALICE", "SPARKY"), (mon(KADABRA, 38, (93, 0, 0, 0)), "ALICE", "KADABRA"), (mon(EEVEE, 10), "ALICE", "Fluffy")], curbox=0))
+        self.save_b = self.put(self.b, BLUE, make_save([(mon(PIKA, 31), "BOB", "PIKA"), (mon(GRAVELER, 33), "BOB", "Rocky")], curbox=2))
+
+    def put(self, d, game, data):
+        d.write("Roms/GB/%s.zip" % game, b"rom"); return d.write("Saves/CurrentProfile/saves/Gambatte/%s.srm" % game, bytes(data))
+
+    async def start_trade(self):
+        """alice offers her Kadabra (party slot 1), bob answers with his Graveler (party slot 1), alice confirms; returns the trade id"""
+        await self.a.app.send({"t": "trade_offer", "to": "bob", "v": "red", "w": "p", "b": 0, "i": 1})
+        offer = await self.b.app.until("trade_offer", 15); tid = offer["tid"]
+        await self.b.app.send({"t": "trade_pick", "tid": tid, "v": "blue", "w": "p", "b": 0, "i": 1})
+        await self.a.app.until("trade_counter", 15)
+        await self.a.app.send({"t": "trade_confirm", "tid": tid})
+        return tid
+
+    def srm_list(self, d): return sorted(glob.glob(d.root + "/Saves/Trade backups/*.srm"))
+
+
+class TestTrade(TradeBase):
+    async def test_games_and_mons_listing(self):
+        await self.a.app.send({"t": "trade_games"}); g = await self.a.app.until("trade_games", 10)
+        self.assertEqual([(x["v"], x["save"], x["lang"]) for x in g["games"]], [("red", True, "en")])
+        await self.a.app.send({"t": "trade_mons", "v": "red"}); m = await self.a.app.until("trade_mons", 10)
+        self.assertEqual([(x["name"], x["lv"], x["w"]) for x in m["mons"]], [("PIKACHU", 30, "p"), ("KADABRA", 38, "p"), ("EEVEE", 10, "p")])
+
+    async def test_full_trade_swaps_both_saves_with_backups_and_evolution(self):
+        before_a, before_b = open_(self.save_a), open_(self.save_b)
+        tid = await self.start_trade()
+        self.assertEqual(len(self.srm_list(self.a)), 1); self.assertEqual(len(self.srm_list(self.b)), 1)     # backed up when the offers were made
+        for d in (self.a, self.b): await d.app.until("trade_prepare", 15)
+        for d in (self.a, self.b): self.assertEqual((await d.app.until("trade_status", 15))["state"], "ready")
+        for d in (self.a, self.b): await d.app.until("trade_go", 15)
+        for d in (self.a, self.b): await d.app.until("trade_complete", 15)
+        a, b = bytearray(open_(self.save_a)), bytearray(open_(self.save_b)); check_sums(self, a); check_sums(self, b)
+        self.assertEqual(a[0x2F2C], 2); self.assertEqual(a[0x2F2D:0x2F30], bytes([PIKA, EEVEE, 0xFF]))                       # Kadabra left alice's party
+        self.assertEqual((a[0x30C0], a[0x30C1]), (1, 0x31))                                                              # Graveler arrived, evolved into Golem, in her box
+        self.assertEqual(a[0x30C0 + 682:0x30C0 + 693], enc("BOB")); self.assertEqual(a[0x30C0 + 902:0x30C0 + 913], enc("Rocky"))   # kept trainer and its own nickname
+        self.assertEqual(b[0x2F2C], 1); self.assertEqual((b[0x30C0], b[0x30C1]), (1, 0x95))                                 # Alakazam in bob's box (default name follows)
+        self.assertEqual(b[0x30C0 + 902:0x30C0 + 913], enc("ALAKAZAM"))
+        self.assertTrue(len(self.srm_list(self.a)) >= 2 and len(self.srm_list(self.b)) >= 2)
+        self.assertIn(before_a, [open_(p) for p in self.srm_list(self.a)]); self.assertIn(before_b, [open_(p) for p in self.srm_list(self.b)])   # the originals are in the backups
+
+    async def test_game_running_blocks_the_prepare_and_a_retry_finishes_the_trade(self):
+        fake = self.fakeproc + "/100"
+        await self.a.app.send({"t": "trade_offer", "to": "bob", "v": "red", "w": "p", "b": 0, "i": 1})
+        tid = (await self.b.app.until("trade_offer", 15))["tid"]
+        await self.b.app.send({"t": "trade_pick", "tid": tid, "v": "blue", "w": "p", "b": 0, "i": 1}); await self.a.app.until("trade_counter", 15)
+        before_a = open_(self.save_a)
+        os.makedirs(fake); open(fake + "/comm", "w").write("retroarch\n")                                   # alice's game is running (her msgd looks at this fake /proc)
+        await self.a.app.send({"t": "trade_confirm", "tid": tid})
+        st = await self.a.app.until("trade_status", 15); self.assertEqual((st["state"], st["reason"]), ("blocked", "game_running"))
+        self.assertEqual((await self.b.app.until("trade_blocked", 15))["reason"], "game_running")
+        self.assertEqual(open_(self.save_a), before_a)                                                         # nothing written while the game runs
+        os.remove(fake + "/comm"); os.rmdir(fake)
+        await self.a.app.send({"t": "trade_retry", "tid": tid})                                                # the player closed the game and pressed Retry
+        for d in (self.a, self.b): await d.app.until("trade_complete", 15)
+        self.assertNotEqual(open_(self.save_a), before_a)
+
+    async def test_a_pokemon_that_changed_before_the_prepare_blocks_it(self):
+        before_b = None
+        await self.a.app.send({"t": "trade_offer", "to": "bob", "v": "red", "w": "p", "b": 0, "i": 1})
+        tid = (await self.b.app.until("trade_offer", 15))["tid"]
+        await self.b.app.send({"t": "trade_pick", "tid": tid, "v": "blue", "w": "p", "b": 0, "i": 1}); await self.a.app.until("trade_counter", 15)
+        raw = bytearray(open_(self.save_b)); raw[0x2F34 + 44 + 33] = 40; raw[0x3523] = cs(raw, 0x2598, 0x3523)       # bob played on: his Graveler is level 40 now
+        with open(self.save_b, "wb") as f: f.write(bytes(raw))
+        before_b = open_(self.save_b); before_a = open_(self.save_a)
+        await self.a.app.send({"t": "trade_confirm", "tid": tid})
+        st = await self.b.app.until("trade_status", 15); self.assertEqual((st["state"], st["reason"]), ("blocked", "changed"))
+        await self.a.app.until("trade_blocked", 15)
+        self.assertEqual((open_(self.save_a), open_(self.save_b)), (before_a, before_b))
+
+    async def test_a_failed_write_on_one_side_is_undone_on_the_other(self):
+        before_a = open_(self.save_a)
+        await self.a.app.send({"t": "trade_offer", "to": "bob", "v": "red", "w": "p", "b": 0, "i": 1})
+        tid = (await self.b.app.until("trade_offer", 15))["tid"]
+        await self.b.app.send({"t": "trade_pick", "tid": tid, "v": "blue", "w": "p", "b": 0, "i": 1}); await self.a.app.until("trade_counter", 15)
+        bdir = os.path.dirname(self.save_b); os.chmod(bdir, 0o555)                                          # bob's save cannot be replaced
+        try: await self._confirm_and_wait(tid, before_a)
+        finally: os.chmod(bdir, 0o755)
+
+    async def _confirm_and_wait(self, tid, before_a):
+        await self.a.app.send({"t": "trade_confirm", "tid": tid})
+        st = await self.b.app.until("trade_status", 15); self.assertEqual(st["state"], "ready")
+        fail = await self.b.app.until("trade_status", 15); self.assertEqual((fail["state"], fail["reason"]), ("failed", "write_failed"))
+        und = None
+        while True:
+            m = await self.a.app.recv(15)
+            if m["t"] == "trade_status" and m["state"] in ("undone", "undo_failed"): und = m; break
+        self.assertEqual(und["state"], "undone"); self.assertEqual(open_(self.save_a), before_a)               # alice's save is back as it was
+
+    async def test_boxes_full_is_reported_and_nothing_changes(self):
+        full = [(mon(PIKA), "T", "P%d" % i) for i in range(20)]
+        self.put(self.a, RED, make_save([(mon(PIKA, 30), "ALICE", "SPARKY"), (mon(KADABRA, 38, (93, 0, 0, 0)), "ALICE", "KADABRA"), (mon(EEVEE, 10), "ALICE", "Fluffy")], curbox=0, boxes={n: full for n in range(12)}))
+        orig = open_(self.save_a); tid = await self.start_trade()
+        # alice's Kadabra leaves her party, but her boxes cannot take bob's Pokemon: prepare says boxes_full
+        for d in (self.a, self.b): await d.app.until("trade_prepare", 15)
+        st = await self.a.app.until("trade_status", 15); self.assertEqual((st["state"], st["reason"]), ("blocked", "boxes_full"))
+        self.assertEqual(open_(self.save_a), orig)
+
+    async def test_no_save_no_offer(self):
+        os.remove(self.save_a)
+        await self.a.app.send({"t": "trade_offer", "to": "bob", "v": "red", "w": "p", "b": 0, "i": 1})
+        self.assertEqual((await self.a.app.until("trade_error", 10))["reason"], "no_save")
+
+    async def test_cancel_before_go_changes_nothing(self):
+        before_a = open_(self.save_a); tid = await self.start_trade()
+        await self.b.app.send({"t": "trade_cancel", "tid": tid}); await self.a.app.until("trade_cancelled", 15)
+        self.assertEqual(open_(self.save_a), before_a)
+
+
+class TestRunningGame(TradeBase):
+    env_a = {"MIYCHAT_FORCE_RA": "1"}                                                                          # alice's msgd believes RetroArch is running
+
+    async def test_offer_is_refused_while_a_game_is_running_and_the_save_is_not_touched(self):
+        before = open_(self.save_a)
+        await self.a.app.send({"t": "trade_offer", "to": "bob", "v": "red", "w": "p", "b": 0, "i": 1})
+        self.assertEqual((await self.a.app.until("trade_error", 10))["reason"], "game_running")
+        self.assertEqual(open_(self.save_a), before); self.assertEqual(self.srm_list(self.a), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
