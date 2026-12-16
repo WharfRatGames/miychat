@@ -83,7 +83,7 @@ The chat server is a separate piece and is not part of this repository. Features
 
 ## Install on a Miyoo Mini
 
-1. Get a release zip (the release script, not included here, makes one) and unzip it into the **root of the SD card**, merging folders. It adds `App/Miychat`, `.miychat/msgd` and `.tmp_update/startup/msgd.sh`.
+1. Get a release zip (the release script, not included here, makes one) and unzip it into the **SD card folder, the one where the card is mounted** (the folder that holds `Roms`, `App` and `Saves`; `/mnt/SDCARD` on the Miyoo, or the card's drive or folder when it is in a PC), merging folders. It adds `App/Miychat`, `.miychat/msgd` and `.tmp_update/startup/msgd.sh`.
 2. Reboot with WiFi on, open **Apps > Miychat**, and log in or sign up.
 
 Controls: D-pad move, **A** select, **B** back, **L / R** switch friend in a chat, **Menu** exit. Full instructions are in `miychat/dist-files/README.txt`.
