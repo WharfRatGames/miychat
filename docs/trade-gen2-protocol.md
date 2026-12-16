@@ -27,5 +27,8 @@ Applied by the RECEIVER's msgd in `trade_prepare` (it has `their_game` already) 
 - `trade_status.get` and `dest`: unchanged. Gen 2 arrivals always `dest:"box"` for now (party arrival needs a Gen 2 base-stat table).
 - New `trade_notready` / `trade_error` reasons: `gen_mismatch` (cannot convert), `held_item`, `egg`, `mail`, `unsupported_game`, `bad_layout`.
 
+## The trade scene
+The existing link-beam scene (`scr_trade.c`, shown on `trade_status go`) is reused unchanged for Gen 2. It only needs a generation-aware species name and evolution lookup (`mon_species`, `mon_evo`, `g1n_name`), including the held-item evolutions. Animated mockup: https://claude.ai/artifact/4ra3ug4w4Jd4PvLCffShMV
+
 ## Not in this step
 Gold/Silver, party arrival for Gen 2, Gen 3. Server and app work starts after the mockup (artifact L7y3kuaUabPWZKp9RduTKT) is approved.
