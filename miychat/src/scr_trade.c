@@ -38,7 +38,7 @@ static char g_peer[24], g_v[10], g_tid[32];                  /* who we trade wit
 static char g_sent_name[48];                                  /* the Pokemon we just offered / gave back, for the "waiting" text */
 
 enum { TS_SENT = 1, TS_OFFER_IN, TS_COUNTER_IN, TS_PREP, TS_READY, TS_BLOCKED, TS_WRITING, TS_DONE, TS_FAILED };
-typedef struct { char tid[32], peer[24]; int state, later, other_blocked; char mine[120], theirs[120], game[10], reason[28], mine_name[48]; } Tr;
+typedef struct { char tid[32], peer[24]; int state, later, other_blocked; char mine[120], theirs[120], game[10], reason[28], mine_name[48]; int dest, full; } Tr;
 #define MAXTR 6
 static Tr g_t[MAXTR]; static int g_nt; static char g_cur[32];
 static Tr *tr_find(const char *tid) { for (int i = 0; i < g_nt; i++) if (!strcmp(g_t[i].tid, tid)) return &g_t[i]; return NULL; }
@@ -224,6 +224,16 @@ static void mo_draw(SDL_Surface *s) {
 static void mo_event(const J *ev) { (void)ev; }
 const Screen scr_tr_mons = { "trade_mons", mo_enter, mo_draw, mo_key, mo_event };
 
+
+/* where the Pokemon we receive goes: party (default) or a PC box; remembered for the next trade */
+static int g_dest = 1;
+static void dest_draw(SDL_Surface *s, int y) {
+    text_draw(s, F.s16, 16, y + 8, "Put it in:", C_SUB);
+    const int x0 = 200, w = (SCR_W - 12 - x0) / 2; static const char *const lab[2] = { "Party", "PC box" };
+    for (int i = 0; i < 2; i++) { int on = (i == 0) == (g_dest == 1); gfx_box(s, x0 + i * w, y, w, 34, 3, C_INK, on ? C_SELBAR : C_PANEL, 0); text_draw(s, F.s16b, x0 + i * w + (w - text_width(F.s16b, lab[i])) / 2, y + (34 - font_height(F.s16b)) / 2, lab[i], on ? C_WHITE : C_INK); }
+}
+static void dest_key(int b) { if (b == B_LEFT) g_dest = 1; else if (b == B_RIGHT) g_dest = 0; }
+
 /* ---------- 3. review, then send ---------- */
 static int g_rsel;
 static void rv_enter(void *arg) { (void)arg; g_rsel = 0; }
@@ -231,7 +241,7 @@ static void trade_pop_to_start(void) { chat_quiet = 1; while (app_top() == &scr_
 static void rv_send(void) {
     if (g_msel < 0 || g_msel >= g_nm) return; const TMon *m = &g_m[g_msel]; char l[300], ep[60], et[48];
     j_escape(ep, sizeof ep, g_peer); j_escape(et, sizeof et, g_tid);
-    if (g_tid[0]) snprintf(l, sizeof l, "{\"t\":\"trade_pick\",\"tid\":\"%s\",\"v\":\"%s\",\"w\":\"%c\",\"b\":%d,\"i\":%d}", et, g_v, m->w, m->b, m->i);
+    if (g_tid[0]) snprintf(l, sizeof l, "{\"t\":\"trade_pick\",\"tid\":\"%s\",\"v\":\"%s\",\"w\":\"%c\",\"b\":%d,\"i\":%d,\"dest\":\"%s\"}", et, g_v, m->w, m->b, m->i, g_dest ? "party" : "box");
     else snprintf(l, sizeof l, "{\"t\":\"trade_offer\",\"to\":\"%s\",\"v\":\"%s\",\"w\":\"%c\",\"b\":%d,\"i\":%d}", ep, g_v, m->w, m->b, m->i);
     snprintf(g_sent_name, sizeof g_sent_name, "%s  L%d", m->name, m->lv);
     if (g_tid[0]) {
@@ -243,6 +253,7 @@ static void rv_send(void) {
     char t[200]; snprintf(t, sizeof t, "Sending your %s to %s...", g_sent_name, g_peer); msg_open("Trade Pokemon", t, 1);
 }
 static void rv_key(int b) {
+    if (g_tid[0] && (b == B_LEFT || b == B_RIGHT)) { dest_key(b); return; }
     switch (b) {
     case B_UP: g_rsel = 0; break;
     case B_DOWN: g_rsel = 1; break;
@@ -261,8 +272,9 @@ static void rv_draw(SDL_Surface *s) {
     if (evo) { snprintf(line, sizeof line, "trades up into %s", g1n_name(evo)); text_draw(s, F.s16b, 88, LIST_Y + 8 + font_height(F.s24b) + 2, line, 0x1f8a2c); }
     snprintf(line, sizeof line, "%s", m->w == 'p' ? "from your party" : "from a PC box"); text_draw(s, F.s16, 88, LIST_Y + 80, line, C_SUB); (void)hex;
     wrapped(s, F.s16, 16, LIST_Y + 120, SCR_W - 32, g_tid[0] ? "Nothing changes in your save until both of you confirm. Your save is backed up first." : "Nothing changes in your save yet. Your friend picks one to give back, then you both confirm. The offer stays open for 7 days.", C_SUB, 0);
-    tr_button(s, LIST_Y + 212, g_tid[0] ? "Give this one back" : "Send offer", C_GREEN, g_rsel == 0, 1); tr_button(s, LIST_Y + 262, "Cancel", C_RED, g_rsel == 1, 1);
-    ui_hints(s, "A|Choose;Up/Down|Move;B|Back");
+    int by = LIST_Y + 212; if (g_tid[0]) { dest_draw(s, LIST_Y + 176); by += 20; }
+    tr_button(s, by, g_tid[0] ? "Give this one back" : "Send offer", C_GREEN, g_rsel == 0, 1); tr_button(s, by + 50, "Cancel", C_RED, g_rsel == 1, 1);
+    ui_hints(s, g_tid[0] ? "A|Choose;Left/Right|Party or box;B|Back" : "A|Choose;Up/Down|Move;B|Back");
 }
 const Screen scr_tr_review = { "trade_review", rv_enter, rv_draw, rv_key, NULL };
 
@@ -295,11 +307,11 @@ const Screen scr_tr_in = { "trade_in", in_enter, in_draw, in_key, NULL };
 static int g_asel;
 static void ag_enter(void *arg) { (void)arg; g_asel = 0; }
 static void ag_key(int b) {
-    Tr *t = cur(); if (b == B_UP) { g_asel = 0; return; } if (b == B_DOWN) { g_asel = 1; return; } if (b == B_MENU) { app_quit(); return; }
+    Tr *t = cur(); if (b == B_UP) { g_asel = 0; return; } if (b == B_DOWN) { g_asel = 1; return; } if (b == B_LEFT || b == B_RIGHT) { dest_key(b); return; } if (b == B_MENU) { app_quit(); return; }
     if (b == B_A) b = g_asel == 0 ? B_A : B_B;
     if (!t) { if (b == B_A || b == B_B) app_pop(); return; }
     char e[48], l[100]; j_escape(e, sizeof e, t->tid);
-    if (b == B_A) { snprintf(l, sizeof l, "{\"t\":\"trade_confirm\",\"tid\":\"%s\"}", e); ipc_send(l); t->state = TS_PREP; app_replace(&scr_tr_status, NULL); }
+    if (b == B_A) { snprintf(l, sizeof l, "{\"t\":\"trade_confirm\",\"tid\":\"%s\",\"dest\":\"%s\"}", e, g_dest ? "party" : "box"); ipc_send(l); t->state = TS_PREP; app_replace(&scr_tr_status, NULL); }
     else if (b == B_B) { snprintf(l, sizeof l, "{\"t\":\"trade_cancel\",\"tid\":\"%s\"}", e); ipc_send(l); tr_drop(g_cur); app_pop(); }
 }
 static void ag_draw(SDL_Surface *s) {
@@ -312,9 +324,10 @@ static void ag_draw(SDL_Surface *s) {
     gfx_box(s, 24 + pw, LIST_Y, pw, 104, 3, C_INK, C_PANEL, 3); text_draw(s, F.s16, 36 + pw, LIST_Y + 6, "You get", C_SUB); icon_ball(s, 36 + pw, LIST_Y + 42, 2);
     mon_desc(t->theirs, d, sizeof d); text_draw(s, F.s20b, 74 + pw, LIST_Y + 34, d, C_INK);
     int evo = mon_evo(t->theirs); if (evo) { snprintf(line, sizeof line, "-> %s", g1n_name(evo)); text_draw(s, F.s16b, 74 + pw, LIST_Y + 34 + font_height(F.s20b) + 4, line, 0x1f8a2c); }
-    wrapped(s, F.s16, 16, LIST_Y + 118, SCR_W - 32, "Your save is backed up first. Both of you must be online with the game closed; if either side fails, both undo.", C_SUB, 0);
-    tr_button(s, LIST_Y + 214, "Trade", C_GREEN, g_asel == 0, 1); tr_button(s, LIST_Y + 264, "Cancel", C_RED, g_asel == 1, 1);
-    ui_hints(s, "A|Choose;Up/Down|Move;B|Cancel");
+    wrapped(s, F.s16, 16, LIST_Y + 116, SCR_W - 32, "Your save is backed up first. If either side fails, both undo.", C_SUB, 0);
+    dest_draw(s, LIST_Y + 166);
+    tr_button(s, LIST_Y + 220, "Trade", C_GREEN, g_asel == 0, 1); tr_button(s, LIST_Y + 270, "Cancel", C_RED, g_asel == 1, 1);
+    ui_hints(s, "A|Choose;Left/Right|Party or box;B|Cancel");
 }
 const Screen scr_tr_agree = { "trade_agree", ag_enter, ag_draw, ag_key, NULL };
 
@@ -345,7 +358,10 @@ static void st_draw(SDL_Surface *s) {
     case TS_BLOCKED: snprintf(head, sizeof head, t->other_blocked ? "%s cannot go on yet" : "Cannot go on yet", t->peer); hc = C_RED;
         snprintf(body, sizeof body, "%s", t->other_blocked ? "They have to fix something on their Miyoo (the game may still be open). Cancel, or wait and they will try again." : reason_text(t->reason)); break;
     case TS_WRITING: snprintf(head, sizeof head, "Writing your save..."); snprintf(body, sizeof body, "Almost done."); break;
-    case TS_DONE: snprintf(head, sizeof head, "%s is in your PC box", what); hc = 0x1f8a2c; snprintf(body, sizeof body, "Start the game and withdraw it from the PC. Backup kept in Saves/Trade backups."); break;
+    case TS_DONE: hc = 0x1f8a2c;
+        if (t->dest) { snprintf(head, sizeof head, "%s joined your party", what); snprintf(body, sizeof body, "Open the game: it is already in your party. Backup kept in Saves/Trade backups."); }
+        else { snprintf(head, sizeof head, "%s is in your PC box", what); snprintf(body, sizeof body, "%sStart the game and withdraw it from the PC. Backup kept in Saves/Trade backups.", t->full ? "Your party was full. " : ""); }
+        break;
     default: snprintf(head, sizeof head, "The trade did not finish"); hc = C_RED; snprintf(body, sizeof body, "%s", reason_text(t->reason)); break;
     }
     gfx_box(s, 12, LIST_Y, SCR_W - 24, 190, 3, C_INK, C_WHITE, 3); icon_ball(s, 28, LIST_Y + 16, 2);
@@ -494,6 +510,7 @@ static void an_draw(SDL_Surface *s) {
                         for (int q = r0; q < r1; q += 6) gfx_rect_alpha(s, cx + (int)(c * q) - 3, 250 + (int)(sn * q) - 3, 6, 6, 0xfff7a8, (int)(255 * (1 - u))); } }
             } else {
                 if (evoSide) shape = AN_BIG;
+                if (side == 0 && t->dest) { an_creature(s, cx, AN_PY - 8, shape, col, 0, 1, 0); for (int k = 0; k < 6; k++) an_sparkle(s, cx + (int)((an_rnd(k + 60) - .5f) * 100), AN_PY - 60 - (int)(((int)(lt * 40) + k * 17) % 50), 3, 0xfff7a8); continue; }          /* joins the party: it just stays and shines */
                 F32 u = an_cl(lt / .8f);
                 if (u < 1) { if (u < .01f) an_creature(s, cx, AN_PY - 8, shape, col, 0, 1, 0); else { F32 bb = an_ease(u); an_ball(s, cx, (int)an_lerp(AN_PY - 40, AN_BY, bb), (int)(AN_BR * bb), ballTop, 0, 1 - bb * .5f); an_creature(s, cx, AN_PY - 8, shape, col, 0, 1 - bb, 0); } }
                 if (lt >= .6f) {
@@ -513,6 +530,7 @@ static void an_draw(SDL_Surface *s) {
     else if (ph == 1) snprintf(msg, sizeof msg, "You got %s from %s!", g1n_name(mon_species(t->theirs)), t->peer);
     else if (ph == 2) { if (lt < 3.f) snprintf(msg, sizeof msg, "What? %s is evolving!", g1n_name(mon_species(t->theirs))); else snprintf(msg, sizeof msg, "%s trades up into %s!", g1n_name(mon_species(t->theirs)), g1n_name(g_an_evoL ? g_an_evoL : mon_species(t->theirs))); }
     else if (now >= total && t->state != TS_DONE && t->state != TS_FAILED) snprintf(msg, sizeof msg, "Finishing up...");
+    else if (t->dest) snprintf(msg, sizeof msg, "%s joined your party!", mine);
     else snprintf(msg, sizeof msg, "%s is in your PC box. Withdraw it from the PC in the game.", mine);
     gfx_box(s, 12, 340, SCR_W - 24, 64, 3, C_INK, C_WHITE, 3); wrapped(s, F.s16, 28, 350, SCR_W - 56, msg, C_INK, 0);
     ui_hints(s, ph == 3 && (t->state == TS_DONE || t->state == TS_FAILED) ? "A|OK" : "");
@@ -588,7 +606,7 @@ void trade_event(const J *ev) {
         show_status(x);
     } else if (!strcmp(t, "trade_status")) {
         Tr *x = tr_find(tid); if (!x) return; const char *st = j_str(ev, "state", "");
-        if (!strcmp(st, "ready")) x->state = TS_READY;
+        if (!strcmp(st, "ready")) { x->state = TS_READY; x->dest = !strcmp(j_str(ev, "dest", "box"), "party"); x->full = (int)j_int(ev, "full", 0); }
         else if (!strcmp(st, "blocked")) { x->state = TS_BLOCKED; x->other_blocked = 0; snprintf(x->reason, sizeof x->reason, "%s", j_str(ev, "reason", "")); }
         else if (!strcmp(st, "go")) { x->state = TS_WRITING; snprintf(g_cur, sizeof g_cur, "%s", tid); if (app_top() == &scr_tr_status || app_top() == &scr_tr_in || app_top() == &scr_tr_agree || app_top() == &scr_tr_msg) app_replace(&scr_tr_anim, NULL); else if (interruptible()) app_push(&scr_tr_anim, NULL); return; }
         else if (!strcmp(st, "written")) x->state = TS_WRITING;

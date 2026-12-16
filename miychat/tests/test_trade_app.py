@@ -67,6 +67,8 @@ sync answered
 expect screen trade_agree
 wait 300
 shot trade_agree
+key right
+shot trade_agree_box
 key a
 expect screen trade_status
 sync done
@@ -94,7 +96,7 @@ expect screen profile
         self.assertEqual(rc, 0, err + out)
         a, b = bytearray(open_(self.save_c)), bytearray(open_(self.save_b)); check_sums(self, a); check_sums(self, b)
         self.assertEqual(a[0x2F2C], 2); self.assertEqual((a[0x30C0], a[0x30C1]), (1, 0x31))                    # crumbo: Graveler arrived, now a Golem, in a box; Kadabra gone
-        self.assertEqual(b[0x2F2C], 1); self.assertEqual((b[0x30C0], b[0x30C1]), (1, 0x95))                    # bob: Alakazam in a box
+        self.assertEqual((b[0x2F2C], b[0x2F2D + 1]), (2, 0x95))                                        # bob (no choice sent): Alakazam in the party
         bk = os.listdir(self.root + "/Saves/Trade backups"); self.assertTrue(any(open_(self.root + "/Saves/Trade backups/" + f) == before_c for f in bk))
 
     async def test_an_offer_from_a_friend_is_answered_from_the_incoming_screen(self):
@@ -130,8 +132,8 @@ shot trade_after
         rc, out, err = await self.run_app(script, [("offered", bob_offers), ("confirmed", bob_confirms)], timeout=90)
         self.assertEqual(rc, 0, err + out)
         a, b = bytearray(open_(self.save_c)), bytearray(open_(self.save_b)); check_sums(self, a); check_sums(self, b)
-        self.assertEqual((a[0x30C0], a[0x30C1]), (1, 0x31))                                                       # crumbo got bob's Graveler (as Golem)
-        self.assertEqual((b[0x30C0], b[0x30C1]), (1, 0x95))                                                       # bob got crumbo's Kadabra (as Alakazam)
+        self.assertEqual((a[0x2F2C], a[0x2F2D + 2]), (3, 0x31))                                                   # crumbo got bob's Graveler (as Golem) in the party: the default
+        self.assertEqual((b[0x2F2C], b[0x2F2D + 1]), (2, 0x95))                                                   # bob (no choice sent) got crumbo's Kadabra (as Alakazam) in the party too
 
     async def test_ok_on_offer_sent_keeps_the_offer_open(self):
         async def bob_waits():

@@ -1486,13 +1486,22 @@ int main(int argc, char **argv) {
             if (!g1_store(path, sv)) { printf("{\"ok\":false,\"err\":\"write failed\"}\n"); return 5; }
             char hx[111]; g1_mon_hex(&m, hx); printf("{\"ok\":true,\"mon\":\"%s\"}\n", hx); return 0;
         }
+        if (!strcmp(cmd, "stats")) {                                       /* g1 stats SRM: each party Pokemon's stored stats next to the ones worked out from base stats (checks the table) */
+            int c = sv[G1_PARTY], bad = 0; printf("["); for (int i = 0; i < c && i < 6; i++) {
+                const uint8_t *p = sv + G1_PARTY + 8 + i * 44; int st[5], sp = sv[G1_PARTY + 1 + i]; g1_calc_stats(p, p[33], sp, st);
+                int got[5]; for (int k = 0; k < 5; k++) got[k] = (p[34 + k * 2] << 8) | p[35 + k * 2];
+                int ok = !memcmp(st, got, sizeof st); if (!ok) bad++;
+                printf("%s{\"species\":\"%s\",\"level\":%d,\"ok\":%s,\"stored\":[%d,%d,%d,%d,%d],\"worked\":[%d,%d,%d,%d,%d]}", i ? "," : "", g1_names[sp], p[33], ok ? "true" : "false", got[0], got[1], got[2], got[3], got[4], st[0], st[1], st[2], st[3], st[4]);
+            } printf("]\n"); return bad ? 4 : 0;
+        }
         if (!strcmp(cmd, "put") && argc >= 6) {
             g1_mon m; if (!g1_mon_unhex(argv[5], &m) || !g1_mon_ok(&m)) { printf("{\"ok\":false,\"err\":\"bad pokemon\"}\n"); return 4; }
             if (!g1_backup(path, argv[4])) { printf("{\"ok\":false,\"err\":\"backup failed\"}\n"); return 3; }
-            int ev = g1_evolve(&m); int bx = g1_put(sv, &m);
-            if (bx < 0) { printf("{\"ok\":false,\"err\":\"boxes full\"}\n"); return 4; }
+            int ev = g1_evolve(&m); int bx = -1, inparty = argc >= 7 && !strcmp(argv[6], "party") && g1_put_party(sv, &m);
+            if (!inparty) bx = g1_put(sv, &m);
+            if (!inparty && bx < 0) { printf("{\"ok\":false,\"err\":\"boxes full\"}\n"); return 4; }
             if (!g1_store(path, sv)) { printf("{\"ok\":false,\"err\":\"write failed\"}\n"); return 5; }
-            printf("{\"ok\":true,\"box\":%d,\"species\":%d,\"evolved\":%d}\n", bx, m.raw[0], ev ? 1 : 0); return 0;
+            printf("{\"ok\":true,\"where\":\"%s\",\"box\":%d,\"species\":%d,\"evolved\":%d}\n", inparty ? "party" : "box", bx, m.raw[0], ev ? 1 : 0); return 0;
         }
         return 2;
     }

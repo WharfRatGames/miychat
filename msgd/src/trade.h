@@ -1,6 +1,6 @@
 /* trade.h - Pokemon trades by swapping save data (Gen 1). See server/trade.py for the frames and gen1.h for the save code.
  *
- * App -> msgd:  trade_games | trade_mons {v,from} | trade_backups {v} | trade_restore {v,f} | trade_offer {to,v,w,b,i} | trade_pick {tid,v,w,b,i} | trade_confirm {tid} | trade_cancel {tid} | trade_retry {tid}
+ * App -> msgd:  trade_games | trade_mons {v,from} | trade_backups {v} | trade_restore {v,f} | trade_offer {to,v,w,b,i} | trade_pick {tid,v,w,b,i,dest} | trade_confirm {tid,dest} | trade_cancel {tid} | trade_retry {tid}
  * msgd -> app:  trade_games, trade_mons, trade_error {reason}; the server's trade_* frames reach the app as they are.
  * Server -> msgd: trade_offer / trade_counter (kept for the app, banner), trade_prepare (check + back up + get the new save ready, write nothing),
  *                 trade_go (write it), trade_undo (put the backup back), trade_cancelled / trade_complete (forget).
@@ -14,8 +14,12 @@
 #define TR_PAGE 24
 typedef struct { char tid[32]; char line[900]; time_t at; } TrOpen;
 static TrOpen g_tro[TR_MAXOPEN];
+typedef struct { char tid[32]; int party; } TrDest;          /* where the player wants the Pokemon they receive: party (1) or a PC box (0); set with trade_pick / trade_confirm */
+static TrDest g_dest[8]; static int g_dest_n;
+static int tr_dest_of(const char *tid) { for (int i = 0; i < 8; i++) if (!strcmp(g_dest[i].tid, tid)) return g_dest[i].party; return 1; }          /* default: the party */
+static void tr_dest_set(const char *tid, int party) { int i; for (i = 0; i < 8; i++) if (!strcmp(g_dest[i].tid, tid)) break; if (i == 8) i = g_dest_n++ % 8; snprintf(g_dest[i].tid, sizeof g_dest[i].tid, "%s", tid); g_dest[i].party = party; }
 typedef struct {
-    char tid[32]; int active, committed; char path[1100], backup[1100];
+    char tid[32]; int active, committed; int landed_party, party_full; char path[1100], backup[1100];
     uint8_t orig[G1_SIZE], work[G1_SIZE];
 } TrPrep;
 static TrPrep g_trp;
@@ -156,11 +160,13 @@ static void tr_prepare(const char *line) {
     if (hit < 0) { tr_notready(tid, "changed"); return; }
     g1_mon gone; if (!g1_take(g_trp.work, &en[hit].ref, &gone)) { tr_notready(tid, "cannot_offer"); return; }
     g1_evolve(&tm);
-    if (g1_put(g_trp.work, &tm) < 0) { tr_notready(tid, "boxes_full"); return; }
+    int want = tr_dest_of(tid); g_trp.landed_party = 0; g_trp.party_full = 0;
+    if (want) { if (g1_put_party(g_trp.work, &tm)) g_trp.landed_party = 1; else g_trp.party_full = 1; }          /* party full: it goes to a box instead */
+    if (!g_trp.landed_party && g1_put(g_trp.work, &tm) < 0) { tr_notready(tid, "boxes_full"); return; }
     char bd[500]; tr_backupdir(bd, sizeof bd); if (!g1_backup(path, bd)) { tr_notready(tid, "backup_failed"); return; }
     snprintf(g_trp.path, sizeof g_trp.path, "%s", path); snprintf(g_trp.backup, sizeof g_trp.backup, "%s", g1_last_backup); g_trp.active = 1;
     char l[200]; snprintf(l, sizeof l, "{\"t\":\"trade_ready\",\"tid\":\"%s\"}", tid); tr_to_server(l);
-    snprintf(l, sizeof l, "{\"t\":\"trade_status\",\"tid\":\"%s\",\"state\":\"ready\",\"get\":%d}", tid, tm.raw[0]); apps_broadcast(l);
+    snprintf(l, sizeof l, "{\"t\":\"trade_status\",\"tid\":\"%s\",\"state\":\"ready\",\"get\":%d,\"dest\":\"%s\",\"full\":%d}", tid, tm.raw[0], g_trp.landed_party ? "party" : "box", g_trp.party_full); apps_broadcast(l);
 }
 
 static void tr_go(const char *tid) {
@@ -212,6 +218,7 @@ static void trade_app(App *a, const char *line) {
     if (!strcmp(t, "trade_restore")) { tr_restore(a, line); return; }
     if (!g_conn || !g_authed) { tr_err(a, "offline"); return; }
     char hex[120], lang[8] = "en", game[300], why[24] = "", l[500], et[60], ei[40];
+    if (!strcmp(t, "trade_pick") || !strcmp(t, "trade_confirm")) { char d[12] = ""; jstr(line, "dest", d, sizeof d); if (d[0] && tid[0]) tr_dest_set(tid, !strcmp(d, "party")); }
     if (!strcmp(t, "trade_offer") || !strcmp(t, "trade_pick")) {
         if (!tr_read_mon(line, v, hex, lang, game, sizeof game, why)) { tr_err(a, why); return; }
         jesc_buf(et, sizeof et, to); jesc_buf(ei, sizeof ei, tid);

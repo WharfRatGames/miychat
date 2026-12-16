@@ -10,6 +10,12 @@ RED, BLUE = "Pokemon - Red Version (USA, Europe)", "Pokemon - Blue Version (USA,
 GRAVELER = 0x27
 
 
+def run_stats(path):
+    import json, subprocess
+    r = subprocess.run([os.path.join(os.path.dirname(HERE), "msgd-native"), "g1", "stats", path], capture_output=True, text=True)
+    return r.returncode, json.loads(r.stdout)
+
+
 class TradeBase(XBase):
     async def asyncSetUp(self):
         import shutil, tempfile
@@ -22,13 +28,13 @@ class TradeBase(XBase):
     def put(self, d, game, data):
         d.write("Roms/GB/%s.zip" % game, b"rom"); return d.write("Saves/CurrentProfile/saves/Gambatte/%s.srm" % game, bytes(data))
 
-    async def start_trade(self):
+    async def start_trade(self, dest="box"):
         """alice offers her Kadabra (party slot 1), bob answers with his Graveler (party slot 1), alice confirms; returns the trade id"""
         await self.a.app.send({"t": "trade_offer", "to": "bob", "v": "red", "w": "p", "b": 0, "i": 1})
         offer = await self.b.app.until("trade_offer", 15); tid = offer["tid"]
-        await self.b.app.send({"t": "trade_pick", "tid": tid, "v": "blue", "w": "p", "b": 0, "i": 1})
+        await self.b.app.send({"t": "trade_pick", "tid": tid, "v": "blue", "w": "p", "b": 0, "i": 1, "dest": dest})
         await self.a.app.until("trade_counter", 15)
-        await self.a.app.send({"t": "trade_confirm", "tid": tid})
+        await self.a.app.send({"t": "trade_confirm", "tid": tid, "dest": dest})
         return tid
 
     def srm_list(self, d): return sorted(glob.glob(d.root + "/Saves/Trade backups/*.srm"))
@@ -135,6 +141,46 @@ class TestRunningGame(TradeBase):
         await self.a.app.send({"t": "trade_offer", "to": "bob", "v": "red", "w": "p", "b": 0, "i": 1})
         self.assertEqual((await self.a.app.until("trade_error", 10))["reason"], "game_running")
         self.assertEqual(open_(self.save_a), before); self.assertEqual(self.srm_list(self.a), [])
+
+
+class TestParty(TradeBase):
+    """the received Pokemon can go straight into the party (stats worked out) or into a PC box; a full party falls back to a box"""
+    async def run_trade(self, dest):
+        await self.start_trade(dest)
+        for d in (self.a, self.b): await d.app.until("trade_prepare", 15)
+        st = [await d.app.until("trade_status", 15) for d in (self.a, self.b)]
+        for d in (self.a, self.b): await d.app.until("trade_complete", 20)
+        return st
+
+    async def test_the_party_option_puts_it_in_the_party_with_stats_and_full_hp(self):
+        st = await self.run_trade("party"); self.assertEqual([(s["state"], s["dest"], s["full"]) for s in st], [("ready", "party", 0)] * 2)
+        a = bytearray(open_(self.save_a)); check_sums(self, a)
+        self.assertEqual(a[0x2F2C], 3); self.assertEqual(a[0x2F2D:0x2F31], bytes([PIKA, EEVEE, 0x31, 0xFF]))
+        self.assertEqual(a[0x2F2C + 1 + 2], 0x31)                                                          # slot 3: Golem (Graveler evolved)
+        p = a[0x2F2C + 8 + 2 * 44: 0x2F2C + 8 + 3 * 44]; self.assertEqual((p[33], p[0]), (33, 0x31))
+        self.assertEqual(a[0x30C0], 0)                                                                    # nothing went to the box
+        mx = (p[34] << 8) | p[35]; self.assertEqual((p[1] << 8) | p[2], mx); self.assertGreater(mx, 50)  # full HP
+        rc, j = run_stats(self.save_a); self.assertTrue(all(m["ok"] for m in j if m["species"] == "GOLEM"), j)   # the stats are what the formula gives
+        self.assertEqual(a[0x303C + 2 * 11:0x303C + 3 * 11], enc("BOB"))                                   # trainer kept
+
+    async def test_the_box_option_still_puts_it_in_a_box(self):
+        st = await self.run_trade("box"); self.assertEqual([(s["dest"], s["full"]) for s in st], [("box", 0)] * 2)
+        a = bytearray(open_(self.save_a)); self.assertEqual(a[0x2F2C], 2); self.assertEqual((a[0x30C0], a[0x30C1]), (1, 0x31))
+
+    async def test_a_full_party_falls_back_to_a_box_and_says_so(self):
+        party = [(mon(PIKA, 30), "A", "P%d" % i) for i in range(6)]
+        self.save_a = self.put(self.a, RED, make_save(party, curbox=0, boxes={0: [(mon(KADABRA, 38, (93, 0, 0, 0)), "ALICE", "KADABRA")]}))      # alice's Kadabra waits in a box
+        await self.a.app.send({"t": "trade_offer", "to": "bob", "v": "red", "w": "b", "b": 0, "i": 0}); tid = (await self.b.app.until("trade_offer", 15))["tid"]
+        await self.b.app.send({"t": "trade_pick", "tid": tid, "v": "blue", "w": "p", "b": 0, "i": 1, "dest": "party"}); await self.a.app.until("trade_counter", 15)
+        await self.a.app.send({"t": "trade_confirm", "tid": tid, "dest": "party"}); st = await self.a.app.until("trade_status", 15)
+        for d in (self.a, self.b): await d.app.until("trade_complete", 20)
+        a = bytearray(open_(self.save_a)); self.assertEqual((st["dest"], st["full"]), ("box", 1)); self.assertEqual(a[0x2F2C], 6); self.assertEqual((a[0x30C0], a[0x30C1]), (1, 0x31))
+
+    async def test_no_choice_means_the_party(self):
+        await self.a.app.send({"t": "trade_offer", "to": "bob", "v": "red", "w": "p", "b": 0, "i": 1}); tid = (await self.b.app.until("trade_offer", 15))["tid"]
+        await self.b.app.send({"t": "trade_pick", "tid": tid, "v": "blue", "w": "p", "b": 0, "i": 1}); await self.a.app.until("trade_counter", 15)
+        await self.a.app.send({"t": "trade_confirm", "tid": tid}); st = await self.a.app.until("trade_status", 15)
+        self.assertEqual(st["dest"], "party")
 
 
 class TestRestore(TradeBase):
