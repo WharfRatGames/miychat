@@ -178,7 +178,8 @@ const Screen scr_friends = { "friends", enter, draw, key, event };
 static int g_xsel = 0;                                                                            /* 0 Stay, 1 Exit */
 static void x_enter(void *arg) { (void)arg; g_xsel = 0; }
 static void x_draw(SDL_Surface *s) {
-    draw(s); gfx_rect_alpha(s, 0, 0, SCR_W, 480, 0x001428, 140);
+    draw(s); gfx_selband(0, 0);                                                                   /* the list left its selected-row band set: it would turn the dialog's dark button text white */
+    gfx_rect_alpha(s, 0, 0, SCR_W, 480, 0x001428, 140);
     const int x = 70, y = 120, w = 500, h = 230;
     gfx_box(s, x, y, w, h, 4, C_INK, C_PANEL, 3); gfx_rect(s, x + 4, y + 4, w - 8, 36, C_TITLE);
     const char *t = "Leave Miychat?", *q = "Close the app?";
@@ -412,6 +413,7 @@ static void fm_key(int b) {
 static void p_draw(SDL_Surface *s);
 static void fm_draw(SDL_Surface *s) {
     if (g_mfrom) p_draw(s); else draw(s);
+    gfx_selband(0, 0);
     gfx_rect_alpha(s, 0, 0, SCR_W, SCR_H - HINTS_H, 0x001428, 140);
     static const char *const lab[FM_N] = { "Chat", "Quick reply", "Send file", "Play together", "Trade Pokemon", "RetroAchievements", "View profile", "Remove friend" };
     const Friend *f = model_friend(g_mu); const int x = 150, w = 340, rh = 36, hh = 34, y = 46, h = hh + FM_N * rh + 8;
