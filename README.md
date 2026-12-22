@@ -45,11 +45,16 @@ Designed for a 640x480 screen, with a retro pixel interface and D-pad controls.
 
 - **Additional settings.** Do Not Disturb, quiet hours, vibration, message sounds, and optional startup at boot.
 
+- **Syncthing setting.** If you sync saves and states with Syncthing, "Syncthing skips trade files" in Settings keeps the `*.before-trade*` files that a trade sets aside (the game's automatic save state) out of the sync, by adding one line to the `.stignore` of the synced saves and states folders on that device. Turning it off removes the line again.
+
+- **Web client.** Sign in at a web address served by your own server (see `web/`) with the same account: chat, friend requests, profiles with status, About, recent activity and RetroAchievements, and Edit buttons for your own status and About. Accounts are created in the app, not on the web. The page uses the same pixel look as the app.
+
 ## How it fits together
 
 | Part | What it is |
 |---|---|
 | `miychat/` | The app: C + SDL 1.2, screens, bitmap-font renderer, OTA updater. Shows up under Apps. |
+| `web/` | The web client: static HTML, CSS and JavaScript (no build step, no libraries), served by nginx next to the server. See `web/README.md`. |
 | `msgd/` | The background helper (C): keeps the connection to the server, shows pop-ups and banners, vibrates, watches the L+R chord, and runs file transfers while the app is closed. The app talks to it over a local socket. |
 
 The chat server is a separate piece and is not part of this repository. Features that need it (Play together and Pokemon trading, for example) only work with a server that supports them. The app and helper find it through a small text file, `App/Miychat/server`, that is added when a release is built (it is not in the source): `host=` and `path=` for the chat connection and `ota=` for the update address. The release script that writes it is not part of this repository.
