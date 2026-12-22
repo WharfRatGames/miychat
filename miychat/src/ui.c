@@ -41,12 +41,34 @@ int ui_init(const char *assets) {
     return load_set(p);
 }
 
+/* the sky is drawn once (bands, pixel clouds, pixel bubbles, grass) into a cached surface and blitted each frame; everything is on a 4px grid like the website */
+static void bg_cloud(SDL_Surface *d, int cx, int cy, int w) {
+    gfx_rect_alpha(d, cx * 4, cy * 4, w * 4, 16, 0xffffff, 217); gfx_rect_alpha(d, (cx + 3) * 4, (cy - 3) * 4, (w - 8) * 4, 12, 0xffffff, 217);
+    gfx_rect_alpha(d, (cx + 8) * 4, (cy - 5) * 4, (w / 2) * 4, 8, 0xffffff, 217); gfx_rect_alpha(d, cx * 4, (cy + 4) * 4, w * 4, 4, 0xb4dcfa, 204);
+}
+static void bg_bubble(SDL_Surface *d, int bx, int by, int r) {
+    for (int yy = -r; yy <= r; yy++) for (int xx = -r; xx <= r; xx++) {
+        int d2 = xx * xx + yy * yy; if (d2 <= r * r && d2 > (r - 1) * (r - 1)) gfx_rect_alpha(d, (bx + xx) * 4, (by + yy) * 4, 4, 4, 0xffffff, 204);
+    }
+    gfx_rect_alpha(d, (bx - r / 2) * 4, (by - r / 2) * 4, 8, 4, 0xffffff, 255); gfx_rect_alpha(d, (bx - r / 2) * 4, (by - r / 2) * 4, 4, 8, 0xffffff, 255);
+}
 void ui_background(SDL_Surface *s) {
     gfx_selband(0, 0);
-    static const uint32_t sky[5] = { 0x38a8f0, 0x58b8f4, 0x7cc8f8, 0xa0d8fc, 0xc4e8fe };
-    for (int i = 0; i < 5; i++) gfx_rect(s, 0, i * 96, SCR_W, 96, sky[i]);
-    gfx_rect(s, 0, SCR_H - 70, SCR_W, 70, C_GRASS);                              /* pixel grass strip */
-    for (int x = 0; x < SCR_W; x += 32) gfx_rect(s, x + 16, SCR_H - 70, 16, 14, 0x3fb83a);
+    static SDL_Surface *bg;
+    if (!bg) {
+        bg = SDL_CreateRGBSurface(SDL_SWSURFACE, SCR_W, SCR_H, 32, s->format->Rmask, s->format->Gmask, s->format->Bmask, 0);
+        if (bg) {
+            static const uint32_t sky[5] = { 0x38a8f0, 0x58b8f4, 0x7cc8f8, 0xa0d8fc, 0xc4e8fe };
+            for (int i = 0; i < 5; i++) gfx_rect(bg, 0, i * 96, SCR_W, 96, sky[i]);
+            static const int cl[][3] = { { 10, 14, 30 }, { 70, 8, 22 }, { 118, 26, 34 }, { 40, 52, 24 }, { 98, 62, 30 } };
+            for (unsigned i = 0; i < sizeof cl / sizeof *cl; i++) bg_cloud(bg, cl[i][0], cl[i][1], cl[i][2]);
+            static const int bu[][3] = { { 6, 70, 5 }, { 14, 44, 4 }, { 148, 30, 6 }, { 136, 80, 4 }, { 82, 34, 3 }, { 60, 92, 5 }, { 120, 50, 3 }, { 28, 20, 3 }, { 100, 16, 4 } };
+            for (unsigned i = 0; i < sizeof bu / sizeof *bu; i++) bg_bubble(bg, bu[i][0], bu[i][1], bu[i][2]);
+            gfx_rect(bg, 0, SCR_H - 70, SCR_W, 70, C_GRASS);                          /* pixel grass strip */
+            for (int x = 0; x < SCR_W; x += 32) gfx_rect(bg, x + 16, SCR_H - 70, 16, 14, 0x3fb83a);
+        }
+    }
+    if (bg) SDL_BlitSurface(bg, NULL, s, NULL);
 }
 
 void ui_title(SDL_Surface *s, const char *left, const char *right) {

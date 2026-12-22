@@ -337,8 +337,9 @@ static void p_draw(SDL_Surface *s) {
     const Played *rec = self ? M.my_recent : f->recent; int nrec = self ? M.my_nrecent : f->nrecent;
     const int x = 12, w = SCR_W - 24, bottom = BAR_Y - 10; int y = TITLE_H + 8; char fit[120];
     if (status[0]) {                                                                              /* custom status: a note at the top */
-        gfx_box(s, x, y, w, 38, 3, C_INK, 0xfff4c8, 3); char q[100]; snprintf(q, sizeof q, "\"%s\"", status); ui_fit(F.s20b, q, w - 28, fit, sizeof fit);
-        text_draw(s, F.s20b, x + 14, y + (38 - font_height(F.s20b)) / 2, fit, C_INK); y += 46;
+        char q[100], sl[2][100]; snprintf(q, sizeof q, "\"%s\"", status); int nsl = p_wrap(F.s20b, q, w - 28, sl, 2), slh = font_height(F.s20b) + 2;     /* the whole note: wraps onto a second line instead of being cut */
+        int bh = 14 + nsl * slh; gfx_box(s, x, y, w, bh, 3, C_INK, 0xfff4c8, 3);
+        for (int i = 0; i < nsl; i++) text_draw(s, F.s20b, x + 14, y + 7 + i * slh, sl[i], C_INK); y += bh + 8;
     }
     if (!self && f->online && f->playing[0]) {                                                    /* now playing (compact) */
         gfx_box(s, x, y, w, 62, 3, C_INK, C_PANEL, 3); text_draw(s, F.s16, x + 14, y + 5, "NOW PLAYING", C_SUB);
@@ -351,15 +352,15 @@ static void p_draw(SDL_Surface *s) {
     }
     int rh = font_height(F.s20) + font_height(F.s16) + 17, nr = nrec > 5 ? 5 : nrec, rmin = 34 + (nr < 2 ? (nr ? nr : 1) : 2) * rh; if (!self && !nrec) rmin = 0;   /* recent activity keeps room for 2 rows */
     if (bio[0]) {                                                                                 /* about: as many lines (1-3) as fit */
-        int lh = font_height(F.s16) + 2, maxl = (bottom - y - rmin - 8 - 26) / lh; if (maxl > 3) maxl = 3; if (maxl < 1) maxl = 1;
-        char ln[3][100]; int nl = p_wrap(F.s16, bio, w - 28, ln, maxl), h = 26 + nl * lh + 6;
+        int lh = font_height(F.s16) + 2, maxl = 4;                                                 /* the whole About text (160 characters is 3-4 lines); recent activity gives way instead */
+        char ln[4][100]; int nl = p_wrap(F.s16, bio, w - 28, ln, maxl), h = 26 + nl * lh + 6;
         gfx_box(s, x, y, w, h, 3, C_INK, C_PANEL, 3); text_draw(s, F.s16, x + 14, y + 4, "ABOUT", C_SUB);
         for (int i = 0; i < nl; i++) text_draw(s, F.s16, x + 14, y + 26 + i * lh, ln[i], C_INK);
         y += h + 8;
     }
-    int room = (bottom - y - 34) / rh, n = nr; if (n > room) n = room < 1 ? 1 : room;
+    int room = (bottom - y - 34) / rh, n = nr; if (n > room) n = room;                          /* no room left after a long status/About: the recent box is left out rather than cut off */
     if (n > nrec) n = nrec;
-    if (self || nrec) {                                                                           /* a friend who shares no recent activity gets no box at all */
+    if ((self || nrec) && room >= 1) {                                                            /* a friend who shares no recent activity gets no box at all */
         gfx_box(s, x, y, w, 34 + (n ? n : 1) * rh, 3, C_INK, C_PANEL, 3); text_draw(s, F.s16, x + 14, y + 6, "RECENT ACTIVITY", C_SUB);
         if (!nrec) text_draw(s, F.s20, x + 14, y + 32, "Nothing shared yet.", C_SUB);
         for (int i = 0; i < n; i++) {                                                                 /* game name: its own full-width line; tag, when, play time underneath */
