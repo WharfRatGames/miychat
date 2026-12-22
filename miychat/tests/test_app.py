@@ -281,6 +281,22 @@ expect screen friends
 """)
         self.assertEqual(rc, 0, err + out)
 
+    async def test_syncthing_skips_trade_files_toggle(self):
+        """Settings > "Syncthing skips trade files" writes/removes "*.before-trade*" in the .stignore of the synced saves and states folders (other lines stay)."""
+        base = self.root + "/Saves/CurrentProfile"
+        os.makedirs(base + "/saves"); os.makedirs(base + "/states")
+        with open(base + "/saves/.stignore", "w") as f: f.write("// mine\n*.cfg\n")
+        self.env["MC_ROOT"] = self.root
+        go = "demo\n" + "key down\n" * 5 + "key right\nkey a\nexpect screen settings\n" + "key down\n" * 8 + "shot st_row\nkey a\nshot st_on\n"
+        rc, out, err = await self.run_app(go); self.assertEqual(rc, 0, err + out)
+        for d in ("saves", "states"): self.assertIn("*.before-trade*", open(base + "/" + d + "/.stignore").read())
+        txt = open(base + "/saves/.stignore").read(); self.assertIn("*.cfg", txt); self.assertIn("// mine", txt)
+        self.assertIn("st_ignore=1", open(self.dir + "/config").read())
+        rc, out, err = await self.run_app(go); self.assertEqual(rc, 0, err + out)
+        for d in ("saves", "states"): self.assertNotIn("before-trade", open(base + "/" + d + "/.stignore").read())
+        self.assertEqual(open(base + "/saves/.stignore").read(), "// mine\n*.cfg\n")
+        self.assertIn("st_ignore=0", open(self.dir + "/config").read())
+
     async def test_activity_setting_screen(self):
         rc, out, err = await self.run_app("""demo
 key down
@@ -291,6 +307,7 @@ key down
 key right
 key a
 expect screen settings
+key down
 key down
 key down
 key down

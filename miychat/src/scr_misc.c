@@ -1,5 +1,6 @@
 /* Quick replies, add friend (with requests), settings. */
 #include "app.h"
+#include <sys/stat.h>
 #include "cfg.h"
 #include "ipc.h"
 #include "ota.h"
@@ -83,7 +84,7 @@ const Screen scr_addfriend = { "addfriend", a_enter, a_draw, a_key, NULL };
 
 /* ---------- settings ---------- */
 typedef struct { const char *label, *key; int def; } Tog;
-static const Tog TOGS[] = { { "Receive messages", "receive", 1 }, { "Pop-ups over games", "popups", 1 }, { "Reply from games", "reply", 1 }, { "Vibration", "vibe", 1 }, { "Do not disturb", "dnd", 0 }, { "Unread icon on menu", "icon", 1 }, { "Message sound", "sound", 1 }, { "Friend online alerts", "online_alerts", 0 } };
+static const Tog TOGS[] = { { "Receive messages", "receive", 1 }, { "Pop-ups over games", "popups", 1 }, { "Reply from games", "reply", 1 }, { "Vibration", "vibe", 1 }, { "Do not disturb", "dnd", 0 }, { "Unread icon on menu", "icon", 1 }, { "Message sound", "sound", 1 }, { "Friend online alerts", "online_alerts", 0 }, { "Syncthing skips trade files", "st_ignore", 0 } };
 #define NT ((int)(sizeof TOGS / sizeof *TOGS))
 static int g_ssel = 0;      /* 0..NT-1 toggles, NT activity, NT+1 font, NT+2 email, NT+3 updates, NT+4 log out */
 static int g_email_wait = 0; static long long g_email_seen = 0; static Uint32 g_note_until = 0; static char g_note[60];       /* settings: show the answer to an email request in the title bar */
@@ -95,8 +96,30 @@ static void s_event(const J *ev) {
     else if (!strcmp(t, "email_set") && M.has_email) { settings_email_verified(); app_dirty(); }
 }
 static void s_ra(const char *t, int ok, void *ud) { (void)ud; if (!ok) return; char e[80], line[140]; j_escape(e, sizeof e, t); snprintf(line, sizeof line, "{\"t\":\"set_ra\",\"user\":\"%s\"}", e); ipc_send(line); }
+/* Syncthing: a trade sets the game's automatic state aside as "<name>.state.auto.before-trade" (+ .png) in the states folder. With "Syncthing skips trade files" on,
+ * the line "*.before-trade*" is kept in the .stignore of the synced saves and states folders (this device only: .stignore is never synced). Off removes it again. */
+#define ST_LINE "*.before-trade*"
+#define ST_NOTE "// Miychat: files a trade sets aside stay on this device"
+static void st_ignore_one(const char *dir, int on) {
+    const char *r = getenv("MC_ROOT"); char p[400], tmp[420], buf[4000] = ""; size_t n = 0; FILE *f;
+    snprintf(p, sizeof p, "%s/Saves/CurrentProfile/%s", r && *r ? r : "/mnt/SDCARD", dir); struct stat st; if (stat(p, &st) != 0 || !S_ISDIR(st.st_mode)) return;
+    snprintf(p, sizeof p, "%s/Saves/CurrentProfile/%s/.stignore", r && *r ? r : "/mnt/SDCARD", dir); snprintf(tmp, sizeof tmp, "%s.tmp", p);
+    if ((f = fopen(p, "r"))) { n = fread(buf, 1, sizeof buf - 200, f); fclose(f); } buf[n] = 0;
+    char out[4200] = ""; size_t o = 0;
+    for (char *ln = strtok(buf, "\n"); ln; ln = strtok(NULL, "\n")) {                   /* keep every line except ours */
+        char t[300]; snprintf(t, sizeof t, "%s", ln); size_t l = strlen(t); while (l && (t[l - 1] == '\r' || t[l - 1] == ' ')) t[--l] = 0;
+        if (!strcmp(t, ST_LINE) || !strcmp(t, ST_NOTE)) continue;
+        o += (size_t)snprintf(out + o, sizeof out - o, "%s\n", ln);
+    }
+    if (on) o += (size_t)snprintf(out + o, sizeof out - o, "%s\n%s\n", ST_NOTE, ST_LINE);
+    if (!(f = fopen(tmp, "w"))) return;
+    int ok = fwrite(out, 1, o, f) == o; ok = fclose(f) == 0 && ok;
+    if (ok) rename(tmp, p); else unlink(tmp);
+}
+static void st_ignore_apply(int on) { st_ignore_one("saves", on); st_ignore_one("states", on); }
 static void s_toggle(int i) {
     int v = !cfg_get_int(TOGS[i].key, TOGS[i].def); cfg_set_val(TOGS[i].key, v ? "1" : "0");
+    if (!strcmp(TOGS[i].key, "st_ignore")) st_ignore_apply(v);
     if (i == 0) { if (!v) ipc_send("{\"t\":\"quit\"}"); else { const char *sh = getenv("MC_START_MSGD"); if (sh) { if (system(sh)) {} } } }
 }
 /* ---------- log out confirmation (No is the default) ---------- */

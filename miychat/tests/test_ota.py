@@ -143,7 +143,7 @@ class TestOta(OtaCase):
 
     def test_update_screen_flow(self):
         self.release()
-        r = self.run_app("demo\nkey down\nkey down\nkey down\nkey down\nkey down\nkey right\nkey a\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey a\nexpect screen update\nota wait available\nshot u1\n"
+        r = self.run_app("demo\nkey down\nkey down\nkey down\nkey down\nkey down\nkey right\nkey a\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey a\nexpect screen update\nota wait available\nshot u1\n"
                          "key a\nota wait ready\nshot u2\nkey b\nexpect screen settings\nshot settings_ready\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.read("App/Miychat/version.txt"), NEW)
@@ -164,7 +164,7 @@ class TestOta(OtaCase):
         self.assertNotEqual(d("notes1"), d("notes2")); self.assertNotEqual(d("notes2"), d("notes3"))
 
     def test_update_screen_error_and_up_to_date(self):
-        go = "demo\nkey down\nkey down\nkey down\nkey down\nkey down\nkey right\nkey a\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey a\nexpect screen update\n"
+        go = "demo\nkey down\nkey down\nkey down\nkey down\nkey down\nkey right\nkey a\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey a\nexpect screen update\n"
         self.release(sign=False)
         r = self.run_app(go + "ota wait error\nshot e1\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -176,7 +176,7 @@ class TestOta(OtaCase):
 class TestEmailVerifyScreens(unittest.TestCase):
     """Settings -> Recovery email: the code screen opens when the server says a code was sent, shows wrong-code errors, and closes when the email is verified."""
     def test_flow(self):
-        downs = "key down\n" * 10
+        downs = "key down\n" * 11
         script = ("demo\n" + "key down\n" * 5 + "key right\nkey a\nexpect screen settings\n" + downs +
                   'event {"t":"email_code_sent","email":"a@example.com","minutes":15}\nexpect screen verify\nshot v1\n'
                   'key a\nkey a\nshot vk\nevent {"t":"error","code":"bad_code","msg":"That code didn\'t work (4 tries left)"}\nshot v2\n'
