@@ -135,8 +135,11 @@ static int g1_store(const char *path, const uint8_t *b) {            /* write vi
     char tmp[1100]; snprintf(tmp, sizeof tmp, "%.1080s.miychat-tmp", path);
     int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644); if (fd < 0) return 0;
     long off = 0; while (off < G1_SIZE) { ssize_t w = write(fd, b + off, G1_SIZE - off); if (w <= 0) { close(fd); unlink(tmp); return 0; } off += w; }
-    fsync(fd); close(fd);
+    if (fsync(fd) != 0) { close(fd); unlink(tmp); return 0; }                            /* the data must be on the card before it can replace the old save */
+    if (close(fd) != 0) { unlink(tmp); return 0; }
     if (rename(tmp, path)) { unlink(tmp); return 0; }
+    char dir[1100]; snprintf(dir, sizeof dir, "%.1080s", path); char *sl = strrchr(dir, '/'); if (sl) *sl = 0; else snprintf(dir, sizeof dir, ".");
+    int dfd = open(dir, O_RDONLY); if (dfd >= 0) { (void)fsync(dfd); close(dfd); }       /* make the rename itself durable; a card that cannot sync a folder is not an error */
     return 1;
 }
 
