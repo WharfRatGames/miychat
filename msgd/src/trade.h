@@ -268,11 +268,19 @@ static int tr_gens_mask(void) {
     }
     return mask;
 }
+/* The last "done" / "failed" report for a trade stays here until the server closes the trade: if the connection is down when it is sent (a server restart
+ * in the moment the saves are written), it goes out again after the next login, so the other side is not left without the answer. */
+static struct { char tid[32]; char line[220]; int tries; } g_rep;
+static void tr_report(const char *tid, const char *line) {
+    snprintf(g_rep.tid, sizeof g_rep.tid, "%s", tid); snprintf(g_rep.line, sizeof g_rep.line, "%s", line); g_rep.tries = 0; tr_to_server(line);
+}
+static void tr_report_resend(void) { if (g_rep.tid[0] && g_rep.tries < 3) { g_rep.tries++; tr_to_server(g_rep.line); } else if (g_rep.tid[0]) g_rep.tid[0] = 0; }
+static void tr_report_clear(const char *tid) { if (!strcmp(g_rep.tid, tid)) g_rep.tid[0] = 0; }
 static int g_hello_mask = -1;                                      /* the generations last announced to the server */
 static void tr_hello(void) {
     int m = tr_gens_mask(); char l[96]; snprintf(l, sizeof l, "{\"t\":\"trade_hello\",\"v\":%d,\"gens\":[%s%s%s]}", TRADE_PROTO, m & 1 ? "1" : "", m == 3 ? "," : "", m & 2 ? "2" : ""); tr_to_server(l); g_hello_mask = m;
 }
-static void trade_on_auth(void) { tr_hello(); }
+static void trade_on_auth(void) { tr_hello(); tr_report_resend(); }
 static void trade_app_attached(App *a) { for (int i = 0; i < TR_MAXOPEN; i++) if (g_tro[i].tid[0]) app_send(a, g_tro[i].line); }
 
 static void tr_notready(const char *tid, const char *why) {
@@ -332,11 +340,11 @@ static void tr_go(const char *tid) {
     if (retroarch_running(&g_plcfg)) why = "game_running";
     else if (!tx_load(g_trp.gen, g_trp.path, now) || memcmp(now, g_trp.orig, G1_SIZE)) why = "save_changed";                      /* the save is not what we prepared */
     else { g_trp.committed = 1; if (!g1_store(g_trp.path, g_trp.work)) { g_trp.committed = 0; why = "write_failed"; } }
-    if (why) { snprintf(l, sizeof l, "{\"t\":\"trade_fail\",\"tid\":\"%s\",\"reason\":\"%s\"}", tid, why); tr_to_server(l); g_trp.active = 0;
+    if (why) { snprintf(l, sizeof l, "{\"t\":\"trade_fail\",\"tid\":\"%s\",\"reason\":\"%s\"}", tid, why); tr_report(tid, l); g_trp.active = 0;
                snprintf(l, sizeof l, "{\"t\":\"trade_status\",\"tid\":\"%s\",\"state\":\"failed\",\"reason\":\"%s\"}", tid, why); apps_broadcast(l); return; }
     tr_state_aside();
     { char bd[500]; tr_backupdir(bd, sizeof bd); if (g1_backup(g_trp.path, bd)) tg_add(g_trp.path, g_trp.backup, g1_last_backup, g_trp.gen); }          /* a copy of the NEW save too: to restore, and for the revert guard */
-    snprintf(l, sizeof l, "{\"t\":\"trade_done\",\"tid\":\"%s\"}", tid); tr_to_server(l);
+    snprintf(l, sizeof l, "{\"t\":\"trade_done\",\"tid\":\"%s\"}", tid); tr_report(tid, l);
     snprintf(l, sizeof l, "{\"t\":\"trade_status\",\"tid\":\"%s\",\"state\":\"written\",\"auto_state\":%d}", tid, g_trp.state_moved); apps_broadcast(l);
 }
 
@@ -361,9 +369,9 @@ static void trade_server_msg(const char *t, const char *line) {
     else if (!strcmp(t, "trade_review")) tr_remember(line);                              /* the answering side's confirm screen: kept for an app that attaches later */
     else if (!strcmp(t, "trade_prepare")) { tr_remember(line); tr_prepare(line); }
     else if (!strcmp(t, "trade_go")) tr_go(tid);
-    else if (!strcmp(t, "trade_undo")) tr_undo(tid);
+    else if (!strcmp(t, "trade_undo")) { tr_report_clear(tid); tr_undo(tid); }
     else if (!strcmp(t, "trade_cancelled") || !strcmp(t, "trade_complete")) {
-        tr_forget(tid);
+        tr_forget(tid); tr_report_clear(tid);
         if (g_trp.active && !strcmp(g_trp.tid, tid) && (!g_trp.committed || !strcmp(t, "trade_complete"))) { g_trp.active = 0; g_trp.committed = 0; }          /* done: nothing left to undo */
     }
 }

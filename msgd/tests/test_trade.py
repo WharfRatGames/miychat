@@ -69,6 +69,19 @@ class TestTrade(TradeBase):
         self.assertIn(before_a, [open_(p) for p in self.srm_list(self.a)]); self.assertIn(before_b, [open_(p) for p in self.srm_list(self.b)])   # the originals are in the backups
         self.assertIn(bytes(a), [bytes(open_(p)) for p in self.srm_list(self.a)]); self.assertIn(bytes(b), [bytes(open_(p)) for p in self.srm_list(self.b)])   # and so are the traded saves (to restore if something reverts them)
 
+    async def test_a_done_report_lost_to_a_dropped_connection_is_sent_again_after_login(self):
+        real, seen = self.srv.h_trade_done, []
+        def swallow(conn, msg):                                       # alice's "done" never arrives: her connection drops right then (the server restarting in the write window)
+            if conn.user == "alice" and not seen:
+                seen.append(1)
+                for c in list(self.srv.conns.get("alice", [])): c.close()
+                return
+            return real(conn, msg)
+        self.srv.h_trade_done = swallow
+        tid = await self.start_trade()
+        for d in (self.a, self.b): await d.app.until("trade_complete", 40)
+        self.assertEqual(seen, [1]); self.assertEqual(self.srv.tr_get(tid)["state"], "done")
+
     async def test_both_players_must_confirm_before_anything_is_prepared(self):
         before_a, before_b = open_(self.save_a), open_(self.save_b)
         await self.a.app.send({"t": "trade_offer", "to": "bob", "v": "red", "w": "p", "b": 0, "i": 1})
