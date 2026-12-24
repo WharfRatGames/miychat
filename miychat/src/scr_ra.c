@@ -10,12 +10,12 @@ unsigned char *stbi_load_from_memory(const unsigned char *buf, int len, int *x, 
 void stbi_image_free(void *p);
 
 #define ICON 44
-#define MAXC 5
-#define MAXG 3
-#define NBADGE 24
+#define MAXC 25
+#define MAXG 10
+#define NBADGE 32
 
 typedef struct { char title[64], game[64]; int points, hc; long long ts; char badge[12]; } Cheevo;
-typedef struct { char title[64], console[28]; long long ts; } Game;
+typedef struct { char title[64], console[28], icon[12]; long long ts; } Game;
 static struct { char who[20], user[40]; int points, rank, ng, nc; Game g[MAXG]; Cheevo c[MAXC]; } D;
 static int g_state;                 /* 0 loading, 1 ready, 2 error */
 static char g_err[100], g_who[20];
@@ -61,7 +61,7 @@ static void load_data(const J *ev) {
     snprintf(D.who, sizeof D.who, "%s", j_str(ev, "who", "")); snprintf(D.user, sizeof D.user, "%s", j_str(ev, "user", ""));
     D.points = (int)j_int(ev, "points", 0); D.rank = (int)j_int(ev, "rank", 0);
     const J *a = j_get(ev, "games");
-    for (const J *x = a ? a->child : NULL; x && D.ng < MAXG; x = x->next) { Game *g = &D.g[D.ng++]; snprintf(g->title, sizeof g->title, "%s", j_str(x, "title", "")); snprintf(g->console, sizeof g->console, "%s", j_str(x, "console", "")); g->ts = j_int(x, "ts", 0); }
+    for (const J *x = a ? a->child : NULL; x && D.ng < MAXG; x = x->next) { Game *g = &D.g[D.ng++]; snprintf(g->title, sizeof g->title, "%s", j_str(x, "title", "")); snprintf(g->icon, sizeof g->icon, "%s", j_str(x, "icon", "")); snprintf(g->console, sizeof g->console, "%s", j_str(x, "console", "")); g->ts = j_int(x, "ts", 0); }
     a = j_get(ev, "cheevos");
     for (const J *x = a ? a->child : NULL; x && D.nc < MAXC; x = x->next) {
         Cheevo *c = &D.c[D.nc++]; snprintf(c->title, sizeof c->title, "%s", j_str(x, "title", "")); snprintf(c->game, sizeof c->game, "%s", j_str(x, "game", ""));
@@ -69,6 +69,18 @@ static void load_data(const J *ev) {
         if (c->badge[0] && !badge_find(c->badge)) { badge_slot(c->badge); char line[80]; snprintf(line, sizeof line, "{\"t\":\"ra_badge\",\"badge\":\"%s\"}", c->badge); ipc_send(line); }
     }
     g_state = 1; g_top = 0;
+}
+/* for the profile screen: the badge picture (44x44) for a cheevo, asked for once; NULL until it has arrived */
+SDL_Surface *ra_badge_img(const char *name) {
+    if (!name || !name[0]) return NULL;
+    Badge *b = badge_find(name);
+    if (!b) { b = badge_slot(name); char line[80]; snprintf(line, sizeof line, "{\"t\":\"ra_badge\",\"badge\":\"%s\"}", name); ipc_send(line); }
+    return b->img;
+}
+void ra_badge_event(const J *ev) {
+    if (strcmp(j_str(ev, "t", ""), "ra_badge")) return;
+    Badge *b = badge_find(j_str(ev, "badge", "")); const char *p = j_str(ev, "png", "");
+    if (b && !b->img && !b->failed) { static unsigned char buf[48000]; int n = b64dec(p, buf, sizeof buf); b->img = n > 0 ? make_icon(buf, n) : NULL; b->failed = !b->img; app_dirty(); }
 }
 static void r_event(const J *ev) {
     const char *t = j_str(ev, "t", "");
@@ -84,7 +96,7 @@ static void r_event(const J *ev) {
 
 /* rows: 0 header "RECENT GAMES", games, header "RECENT CHEEVOS", cheevos */
 static int nrows(void) { return 2 + D.ng + D.nc; }
-static int row_h(int i) { if (i == 0 || i == 1 + D.ng) return 26; return i <= D.ng ? font_height(F.s20b) + font_height(F.s16) + 14 : ICON + 10; }
+static int row_h(int i) { if (i == 0 || i == 1 + D.ng) return 26; return i <= D.ng ? (font_height(F.s20b) + font_height(F.s16) + 14 > GICON + 14 ? font_height(F.s20b) + font_height(F.s16) + 14 : GICON + 14) : ICON + 10; }
 /* RetroAchievements console name -> the short badge text used on profiles */
 static const char *ra_short(const char *c, char *out, size_t cap) {
     static const struct { const char *ra, *tag; } T[] = {
@@ -124,8 +136,9 @@ static void r_draw(SDL_Surface *s) {
             if (i == 0 && D.rank) { char rk[32]; snprintf(rk, sizeof rk, "rank %d", D.rank); text_draw(s, F.s16, x + w - 16 - text_width(F.s16, rk), ry + 5, rk, C_SUB); }
         } else if (i <= D.ng) {
             const Game *g = &D.g[i - 1]; fmt_ago_short(g->ts, ago);
-            ui_fit(F.s20b, g->title, w - 32, fit, sizeof fit); text_draw(s, F.s20b, x + 16, ry + 4, fit, C_INK);
-            int ly = ry + 4 + font_height(F.s20b) + 4, lx = x + 16;                                  /* second line: console badge, when it was played */
+            int gx = x + 19 + GICON + 14; gicon_draw(s, x + 19, ry + 5, g->icon);                         /* game icon at the left */
+            ui_fit(F.s20b, g->title, x + w - 16 - gx, fit, sizeof fit); text_draw(s, F.s20b, gx, ry + 4, fit, C_INK);
+            int ly = ry + 4 + font_height(F.s20b) + 4, lx = gx;                                  /* second line: console badge, when it was played */
             if (g->console[0]) { char tg[16]; ra_short(g->console, tg, sizeof tg); int bw = text_width(F.s16, tg) + 14; gfx_box(s, lx, ly, bw, font_height(F.s16) + 2, 2, C_INK, 0xbfe6ff, 0); text_draw(s, F.s16, lx + 7, ly + 1, tg, C_INK); lx += bw + 10; }
             text_draw(s, F.s16, lx, ly + 1, ago, C_SUB);
         } else {

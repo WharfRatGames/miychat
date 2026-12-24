@@ -243,7 +243,27 @@ const Screen scr_rmfriend = { "rmfriend", rm_enter, rm_draw, rm_key, NULL };
 static char g_pu[20] = ""; static int g_psel = 0;
 static int p_self(void) { return !strcasecmp(g_pu, M.user); }
 static const Friend *pfriend(void) { return model_friend(g_pu); }
-static void p_enter(void *arg) { snprintf(g_pu, sizeof g_pu, "%s", arg ? (const char *)arg : ""); g_psel = 0; }
+static int g_pscroll, g_pcontent;                         /* the profile scrolls with Up/Down when what is on it is taller than the screen */
+/* RetroAchievements on the profile: the newest cheevos, as on the RA page (which has them all) */
+#define PR_MAX 8
+static struct { char who[20]; int n; struct { char title[64], game[64], badge[12]; int points, hc; long long ts; } c[PR_MAX]; } PR;
+static int p_self(void);
+static void p_enter(void *arg) {
+    snprintf(g_pu, sizeof g_pu, "%s", arg ? (const char *)arg : ""); g_psel = 0; g_pscroll = 0;
+    if (strcasecmp(PR.who, g_pu)) { memset(&PR, 0, sizeof PR); snprintf(PR.who, sizeof PR.who, "%s", g_pu); }
+    const Friend *f = strcasecmp(g_pu, M.user) ? model_friend(g_pu) : NULL;
+    if (f ? f->ra : M.ra_user[0]) { char line[100]; snprintf(line, sizeof line, "{\"t\":\"ra_get\",\"user\":\"%s\"}", g_pu); ipc_send(line); }
+}
+static void p_event(const J *ev) {
+    if (strcmp(j_str(ev, "t", ""), "ra_data") || strcasecmp(j_str(ev, "who", ""), g_pu)) return;
+    const J *a = j_get(ev, "cheevos"); PR.n = 0;
+    for (const J *x = a ? a->child : NULL; x && PR.n < PR_MAX; x = x->next) {
+        __typeof__(PR.c[0]) *c = &PR.c[PR.n++]; snprintf(c->title, sizeof c->title, "%s", j_str(x, "title", "")); snprintf(c->game, sizeof c->game, "%s", j_str(x, "game", ""));
+        snprintf(c->badge, sizeof c->badge, "%s", j_str(x, "badge", "")); c->points = (int)j_int(x, "points", 0); c->hc = j_bool(x, "hc", 0); c->ts = j_int(x, "ts", 0);
+        ra_badge_img(c->badge);
+    }
+    app_dirty();
+}
 static int p_n(void) { return p_self() ? 3 : 6; }
 static void p_save_status(const char *t, int ok, void *ud) { (void)ud; if (!ok) return; char e[100], line[200]; j_escape(e, sizeof e, t); snprintf(line, sizeof line, "{\"t\":\"set_profile\",\"status\":\"%s\"}", e); ipc_send(line); snprintf(M.my_status, sizeof M.my_status, "%.40s", t); }
 static void p_save_bio(const char *t, int ok, void *ud) { (void)ud; if (!ok) return; char e[400], line[460]; j_escape(e, sizeof e, t); snprintf(line, sizeof line, "{\"t\":\"set_profile\",\"bio\":\"%s\"}", e); ipc_send(line); snprintf(M.my_bio, sizeof M.my_bio, "%.160s", t); }
@@ -267,6 +287,8 @@ static void p_key(int b) {
     switch (b) {
     case B_LEFT: if (g_psel > 0) g_psel--; break;
     case B_RIGHT: if (g_psel < p_n() - 1) g_psel++; break;
+    case B_UP: if (g_pscroll > 0) g_pscroll = g_pscroll > 40 ? g_pscroll - 40 : 0; break;
+    case B_DOWN: { int max = g_pcontent - (BAR_Y - 6 - TITLE_H); if (g_pscroll < max) g_pscroll = g_pscroll + 40 < max ? g_pscroll + 40 : max; break; }
     case B_A: p_run(g_psel); break;
     case B_L: if (!p_self()) p_next(-1); break;
     case B_R: if (!p_self()) p_next(1); break;
@@ -335,7 +357,8 @@ static void p_draw(SDL_Surface *s) {
     ui_dot(s, SCR_W - 12 - text_width(F.s16, right) - 28, 8, state);                              /* status light next to the text, top right */
     const char *status = self ? M.my_status : f->status, *bio = self ? M.my_bio : f->bio;
     const Played *rec = self ? M.my_recent : f->recent; int nrec = self ? M.my_nrecent : f->nrecent;
-    const int x = 12, w = SCR_W - 24, bottom = BAR_Y - 10; int y = TITLE_H + 8; char fit[120];
+    const int x = 12, w = SCR_W - 24, bottom = BAR_Y - 10; int y0 = TITLE_H + 8 - g_pscroll, y = y0; char fit[120];
+    SDL_Rect clip = { 0, TITLE_H, SCR_W, BAR_Y - 6 - TITLE_H }; SDL_SetClipRect(s, &clip);                    /* the cards slide under the title and the button bar */
     if (status[0]) {                                                                              /* custom status: a note at the top */
         char q[100], sl[2][100]; snprintf(q, sizeof q, "\"%s\"", status); int nsl = p_wrap(F.s20b, q, w - 28, sl, 2), slh = font_height(F.s20b) + 2;     /* the whole note: wraps onto a second line instead of being cut */
         int bh = 14 + nsl * slh; gfx_box(s, x, y, w, bh, 3, C_INK, 0xfff4c8, 3);
@@ -350,7 +373,7 @@ static void p_draw(SDL_Surface *s) {
         if (f->system[0]) text_draw(s, F.s16, x + w - 14 - text_width(F.s16, sys_long(f->system)), y + 33, sys_long(f->system), C_SUB);
         y += 70;
     }
-    int rh = font_height(F.s20) + font_height(F.s16) + 17, nr = nrec > 5 ? 5 : nrec, rmin = 34 + (nr < 2 ? (nr ? nr : 1) : 2) * rh; if (!self && !nrec) rmin = 0;   /* recent activity keeps room for 2 rows */
+    int rh = font_height(F.s20) + font_height(F.s16) + 17, nr = nrec > 5 ? 5 : nrec;   /* recent activity keeps room for 2 rows */
     if (bio[0]) {                                                                                 /* about: as many lines (1-3) as fit */
         int lh = font_height(F.s16) + 2, maxl = 4;                                                 /* the whole About text (160 characters is 3-4 lines); recent activity gives way instead */
         char ln[4][100]; int nl = p_wrap(F.s16, bio, w - 28, ln, maxl), h = 26 + nl * lh + 6;
@@ -358,17 +381,18 @@ static void p_draw(SDL_Surface *s) {
         for (int i = 0; i < nl; i++) text_draw(s, F.s16, x + 14, y + 26 + i * lh, ln[i], C_INK);
         y += h + 8;
     }
-    int room = (bottom - y - 34) / rh, n = nr; if (n > room) n = room;                          /* no room left after a long status/About: the recent box is left out rather than cut off */
-    if (n > nrec) n = nrec;
-    if ((self || nrec) && room >= 1) {                                                            /* a friend who shares no recent activity gets no box at all */
+    (void)bottom; int n = nr; if (n > nrec) n = nrec;                                             /* every recent game is drawn; Up/Down scrolls when they do not all fit */
+    if (self || nrec) {                                                            /* a friend who shares no recent activity gets no box at all */
         gfx_box(s, x, y, w, 34 + (n ? n : 1) * rh, 3, C_INK, C_PANEL, 3); text_draw(s, F.s16, x + 14, y + 6, "RECENT ACTIVITY", C_SUB);
         if (!nrec) text_draw(s, F.s20, x + 14, y + 32, "Nothing shared yet.", C_SUB);
         for (int i = 0; i < n; i++) {                                                                 /* game name: its own full-width line; tag, when, play time underneath */
             int ry = y + 30 + i * rh; char ago[40];
             if (rec[i].now) snprintf(ago, sizeof ago, "playing now"); else fmt_ago_short(rec[i].ts, ago);
-            ui_fit(F.s20, rec[i].game, w - 28, fit, sizeof fit);
-            text_draw(s, F.s20, x + 14, ry, fit, C_INK);
-            int ly = ry + font_height(F.s20) + 7, lx = x + 14;
+            int tx0 = x + 17 + GICON + 14;                                                           /* the game icon sits at the left, the text after it */
+            gicon_draw(s, x + 17, ry + 2, rec[i].icon);
+            ui_fit(F.s20, rec[i].game, x + w - 14 - tx0, fit, sizeof fit);
+            text_draw(s, F.s20, tx0, ry, fit, C_INK);
+            int ly = ry + font_height(F.s20) + 7, lx = tx0;
             if (rec[i].system[0]) { int tg = text_width(F.s16, rec[i].system) + 14; gfx_box(s, lx, ly, tg, font_height(F.s16) + 2, 2, C_INK, 0xbfe6ff, 0); text_draw(s, F.s16, lx + 7, ly + 1, rec[i].system, C_INK); lx += tg + 10; }
             char t1[16], t2[16], l[100];
             if (rec[i].total >= 0) { fmt_play(rec[i].total, t1); fmt_play(rec[i].d14 < 0 ? 0 : rec[i].d14, t2); snprintf(l, sizeof l, "%s  Total %s  2wk %s", ago, t1, t2); }
@@ -376,12 +400,30 @@ static void p_draw(SDL_Surface *s) {
             ui_fit(F.s16, l, x + w - 14 - lx, fit, sizeof fit);
             text_draw(s, F.s16, lx, ly + 1, fit, rec[i].now ? 0x1e8c32 : C_SUB);
         }
+        y += 34 + (n ? n : 1) * rh + 8;
+    }
+    if (PR.n && !strcasecmp(PR.who, g_pu)) {                                                      /* RetroAchievements: the newest cheevos, a badge picture each */
+        int ch = 52; gfx_box(s, x, y, w, 30 + PR.n * ch + 4, 3, C_INK, C_PANEL, 3); text_draw(s, F.s16, x + 14, y + 6, "RECENT CHEEVOS", C_SUB);
+        for (int i = 0; i < PR.n; i++) {
+            int ry = y + 30 + i * ch; char ago[24], sub[160], pts[24]; SDL_Surface *im = ra_badge_img(PR.c[i].badge);
+            gfx_rect(s, x + 14, ry, 50, 50, C_INK);
+            if (im) { SDL_Rect r = { x + 17, ry + 3, 44, 44 }; SDL_BlitSurface(im, NULL, s, &r); } else gfx_rect(s, x + 17, ry + 3, 44, 44, C_ROWLINE);
+            int tx0 = x + 76; snprintf(pts, sizeof pts, "%d pts%s", PR.c[i].points, PR.c[i].hc ? " HC" : ""); int pw = text_width(F.s16b, pts);
+            ui_fit(F.s20, PR.c[i].title, x + w - 14 - tx0 - pw - 12, fit, sizeof fit); text_draw(s, F.s20, tx0, ry + 2, fit, C_INK);
+            text_draw(s, F.s16b, x + w - 14 - pw, ry + 6, pts, PR.c[i].hc ? 0x1f8a2c : C_SUB);
+            fmt_ago_short(PR.c[i].ts, ago); snprintf(sub, sizeof sub, "%s - %s", PR.c[i].game, ago); ui_fit(F.s16, sub, x + w - 14 - tx0, fit, sizeof fit); text_draw(s, F.s16, tx0, ry + 28, fit, C_SUB);
+        }
+        y += 30 + PR.n * ch + 4 + 8;
     }
     static const char *const mine[3] = { "Status", "About", "RA" };
-    if (!self && y == TITLE_H + 8 && !nrec) { gfx_box(s, x, y, w, 78, 3, C_INK, C_PANEL, 3); text_draw(s, F.s20b, x + 14, y + 10, "Nothing shared yet.", C_INK); text_draw(s, F.s16, x + 14, y + 44, "The buttons below, or X, open the actions.", C_SUB); }
+    if (!self && y == y0 && !nrec) { gfx_box(s, x, y, w, 78, 3, C_INK, C_PANEL, 3); text_draw(s, F.s20b, x + 14, y + 10, "Nothing shared yet.", C_INK); text_draw(s, F.s16, x + 14, y + 44, "The buttons below, or X, open the actions.", C_SUB); }
     const char *lab[6] = { "Chat", "Quick", "File", f && f->online ? "Play" : "~Play", "Trade", f && f->ra ? "RA" : "~RA" };
+    SDL_SetClipRect(s, NULL);
+    g_pcontent = 8 + (y - y0); { int view = BAR_Y - 6 - TITLE_H, max = g_pcontent - view; if (max < 0) max = 0; if (g_pscroll > max) g_pscroll = max;
+        if (g_pscroll > 0) text_draw(s, F.s16b, SCR_W - 34, TITLE_H - 2, "^", C_INK);
+        if (g_pscroll < max) text_draw(s, F.s16b, SCR_W - 34, BAR_Y - 26, "v", C_INK); }
     ui_actionbar(s, self ? mine : lab, NULL, p_n(), g_psel);
-    ui_hints(s, self ? "A|Choose;Left/Right|Move;B|Back" : "A|Choose;Left/Right|Move;X|Menu;L/R|Next friend|Next;B|Back");
+    ui_hints(s, self ? "A|Choose;Up/Down|Scroll;B|Back" : "A|Choose;Up/Down|Scroll;X|Menu;L/R|Next friend|Next;B|Back");
 }
 /* ---------- the friend menu (X on the friends list or a profile) ---------- */
 static char g_mu[20]; static int g_msel = 0, g_mfrom = 0;
@@ -432,4 +474,4 @@ static void fm_draw(SDL_Surface *s) {
     ui_hints(s, "A|Choose;Up/Down|Move;B|Close");
 }
 const Screen scr_fmenu = { "fmenu", fm_enter, fm_draw, fm_key, NULL };
-const Screen scr_profile = { "profile", p_enter, p_draw, p_key, NULL };
+const Screen scr_profile = { "profile", p_enter, p_draw, p_key, p_event };

@@ -65,7 +65,7 @@ typedef struct { int h, bw, nl; char lines[10][256]; } Lay;
 static void layout(const Msg *m, Lay *L) {
     L->nl = text_wrap(F.s20, m->text, MAXW, L->lines, 10); if (!L->nl) { L->nl = 1; L->lines[0][0] = 0; }
     int tw = 0; for (int i = 0; i < L->nl; i++) { int w = text_width(F.s20, L->lines[i]); if (w > tw) tw = w; }
-    char clk[16]; fmt_clock(m->ts, clk); int sw = text_width(F.s16, clk) + (m->mine ? 44 : 0); if (sw > tw) tw = sw;
+    char clk[16]; fmt_clock(m->ts, clk); int sw = text_width(F.s16, clk) + (m->mine ? 8 + text_width(F.s16, "delivered") : 0);          /* room for the longest status word, so a bubble does not change width when it goes sent -> delivered -> read */ if (sw > tw) tw = sw;
     L->bw = tw + 30; L->h = 6 + L->nl * font_height(F.s20) + 4 + font_height(F.s16) + 6 + 6;
 }
 
@@ -100,7 +100,9 @@ static void draw(SDL_Surface *s) {
                 int tx = bx + 15 + text_width(F.s16, clk) + 8;
                 if (m->state == 0) text_draw(s, F.s16, tx, ty, "...", sub);
                 else if (m->state < 0) text_draw(s, F.s16b, tx, ty, "failed", 0xffd0cc);
-                else if (m->state == 3) ui_tick(s, tx, ty + 3, 0, 0xb4f06a);                          /* a check only once the friend has opened the message in the app */
+                else if (m->state == 1) text_draw(s, F.s16, tx, ty, "sent", sub);
+                else if (m->state == 2) text_draw(s, F.s16, tx, ty, "delivered", sub);
+                else if (m->state == 3) { ui_tick(s, tx, ty + 3, 0, 0xb4f06a); text_draw(s, F.s16, tx + 18, ty, "read", 0xb4f06a); }          /* a green check and "read" only once the friend has opened the message in the app */
             }
         }
         bottom = y - 12;

@@ -31,7 +31,7 @@ void app_draw(SDL_Surface *s) { const Screen *t = app_top(); if (t) t->draw(s); 
 
 static void open_chat_request(void);
 void app_event(const J *ev) {
-    int changed = model_apply(ev);
+    int changed = model_apply(ev); gicon_event(ev); ra_badge_event(ev);
     const char *t = j_str(ev, "t", "");
     if (!strcmp(t, "status") || !strcmp(t, "auth_ok")) app_route();
     else if (!strcmp(t, "friends")) open_chat_request();

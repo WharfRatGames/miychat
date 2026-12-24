@@ -46,11 +46,11 @@ static void demo(void) {   /* the same fake data as the approved mockups, for sc
     time_t now = time(NULL);
     for (int i = 0; i < 5; i++) { Friend *f = &M.f[M.nf++]; snprintf(f->user, 20, "%s", fr[i].u); snprintf(f->display, 24, "%s", fr[i].u); snprintf(f->playing, 64, "%s", fr[i].playing);
         f->online = fr[i].online; f->unread = fr[i].unread; snprintf(f->preview, 64, "%s", fr[i].prev); f->last_seen = i == 3 ? now - 7200 : i == 4 ? now - 100000 : 0;
-        if (i == 0) { snprintf(f->system, 16, "GBC"); f->since = now - 24 * 60; snprintf(f->recent[0].game, 64, "Zelda - Minish Cap"); snprintf(f->recent[0].system, 16, "GBA"); f->recent[0].ts = now - 86400;
+        if (i == 0) { snprintf(f->system, 16, "GBC"); f->since = now - 24 * 60; snprintf(f->recent[0].game, 64, "Zelda - Minish Cap"); snprintf(f->recent[0].system, 16, "GBA"); snprintf(f->recent[0].icon, 12, "g102778"); f->recent[0].ts = now - 86400;
             snprintf(f->recent[1].game, 64, "Metroid Fusion"); snprintf(f->recent[1].system, 16, "GBA"); f->recent[1].ts = now - 172800; snprintf(f->recent[2].game, 64, "Kirby Nightmare in Dreamland"); snprintf(f->recent[2].system, 16, "GBA"); f->recent[2].ts = now - 4 * 86400; f->nrecent = 3; }
         if (i == 1) { snprintf(f->system, 16, "SNES"); f->since = now - 65 * 60; }
         if (i == 2) { f->idle = 1; f->idle_since = now - 14 * 60; }
-        if (i == 3) { snprintf(f->recent[0].game, 64, "Tetris"); f->recent[0].ts = now - 7200; f->nrecent = 1; } }
+        if (i == 3) { snprintf(f->recent[0].game, 64, "Tetris"); snprintf(f->recent[0].icon, 12, "g102778"); f->recent[0].ts = now - 7200; f->nrecent = 1; } }
     snprintf(M.f[0].status, 44, "grinding Zelda tonight, rematch anyone?"); snprintf(M.f[0].bio, 170, "Retro collector from Ohio. Hardcore RA runs, Metroid fan, always up for a rematch. Trading Gen 1 and Gen 2 Pokemon most weekends, ask me for a swap."); M.f[0].ra = 1;
     snprintf(M.f[0].recent[3].game, 64, "Mixtape"); snprintf(M.f[0].recent[3].system, 16, "APP"); M.f[0].recent[3].ts = now - 4 * 86400; M.f[0].nrecent = 4;
     snprintf(M.f[1].status, 44, "grinding Zelda"); snprintf(M.f[2].status, 44, "brb dinner");

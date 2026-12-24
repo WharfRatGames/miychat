@@ -7,6 +7,13 @@
 
 enum { B_NONE, B_A, B_B, B_X, B_Y, B_L, B_R, B_START, B_SELECT, B_MENU, B_UP, B_DOWN, B_LEFT, B_RIGHT };
 
+#define GICON 40
+SDL_Surface *gicon_get(const char *id);          /* NULL until the game icon (RetroAchievements id) has arrived */
+void gicon_event(const J *ev);
+SDL_Surface *ra_badge_img(const char *name);      /* a cheevo badge (44x44), NULL until it has arrived */
+void ra_badge_event(const J *ev);
+void gicon_draw(SDL_Surface *s, int x, int y, const char *id);
+
 typedef struct Screen {
     const char *name;
     void (*enter)(void *arg);               /* pushed / re-shown */
