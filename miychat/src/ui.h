@@ -44,6 +44,9 @@ void ui_marquee(SDL_Surface *s, const Font *f, int x, int y, int w, const char *
 void ui_fit(const Font *f, const char *in, int max_w, char *out, int cap);   /* shorten with .. to fit */
 int ui_tick(SDL_Surface *s, int x, int y, int dbl, uint32_t rgb);
 void ui_arrow(SDL_Surface *s, int cx, int cy, int up, int on);      /* scroll arrow */
+void ui_avatar(SDL_Surface *s, int x, int y, int size, int icon, int bg, const char *name);   /* a profile picture in a dark frame (sizes 30, 54, 78 and 102 show the 24 pixel pictures without uneven pixels); icon 0 shows the first letter of name */
+int ui_avatar_count(void);
+const char *ui_avatar_name(int i);                    /* 1-20: "Handheld", "Cartridge", ... */
 void ui_dot(SDL_Surface *s, int x, int y, int state);          /* round status light, 20x20: 0 offline red, 1 online green, 2 idle yellow */
 
 #endif

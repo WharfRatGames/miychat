@@ -1,7 +1,7 @@
 #!/bin/sh
 # OnionOS launcher for Miychat
 cd "$(dirname "$0")"
-D=/mnt/SDCARD/.miychat
+D=${MIYCHAT_DIR:-/mnt/SDCARD/.miychat}
 export HOME="$PWD"
 export MC_ASSETS="$PWD"
 # the device clock is UTC: times show in this device's own time zone. The server works it out and the helper keeps it in
@@ -17,6 +17,21 @@ export LD_LIBRARY_PATH="$PWD/lib:/mnt/SDCARD/miyoo/lib:/config/lib:/customer/lib
 STARTED=0
 # opened from a game by L+R twice: OnionOS still thinks a game is running, which makes its button handler swallow Menu
 [ -f $D/resume.sh ] && echo app > /tmp/prev_state
+# the helper (msgd) and its boot starter are also kept in helper/ next to the app: a missing or unrunnable copy is put back
+# (a card restored without the hidden folders, a cleanup tool that emptied .tmp_update/startup)
+repair_msgd() {
+  H="$PWD/helper"; SU="$D/../.tmp_update/startup"
+  if [ -f "$H/msgd" ] && { [ ! -f $D/msgd ] || [ ! -x $D/msgd ]; }; then
+    mkdir -p "$D" && cp "$H/msgd" $D/msgd.new && chmod +x $D/msgd.new && mv $D/msgd.new $D/msgd
+    echo "$(date '+%m-%d %H:%M:%S') helper was missing: restored by the app" >> $D/msgd.log
+  fi
+  if [ -f "$H/msgd.sh" ] && [ ! -f "$SU/msgd.sh" ]; then
+    mkdir -p "$SU" && cp "$H/msgd.sh" "$SU/msgd.sh.new" && chmod +x "$SU/msgd.sh.new" && mv "$SU/msgd.sh.new" "$SU/msgd.sh"
+    echo "$(date '+%m-%d %H:%M:%S') boot starter was missing: restored by the app" >> $D/msgd.log
+    sh "$SU/msgd.sh" >/dev/null 2>&1 &
+  fi
+}
+repair_msgd
 # make sure the message helper is running while the app is open (even if "Receive messages" is off)
 ensure_msgd() {
   if [ -f $D/restart_msgd ]; then      # an update replaced msgd: stop the old one

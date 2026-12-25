@@ -207,8 +207,8 @@ static int g_msel = 0;
 static void m_enter(void *arg) { if (arg) { snprintf(g_peer, sizeof g_peer, "%s", (const char *)arg); g_msel = 0; } }
 static void m_key(int b) {
     switch (b) {
-    case B_UP: if (g_msel > 0) g_msel--; break;
-    case B_DOWN: if (g_msel < 3) g_msel++; break;
+    case B_UP: if (g_msel > 0) g_msel--; else g_msel = 3; break;
+    case B_DOWN: if (g_msel < 3) g_msel++; else g_msel = 0; break;
     case B_A:
         if (g_msel == 0) { app_pop(); chat_compose(); }
         else if (g_msel == 1) app_replace(&scr_quick, g_peer);
@@ -240,8 +240,8 @@ static void c_enter(void *arg) {
 }
 static void c_key(int b) {
     switch (b) {
-    case B_UP: if (g_csel > 0) g_csel--; break;
-    case B_DOWN: if (g_csel < 2) g_csel++; break;
+    case B_UP: if (g_csel > 0) g_csel--; else g_csel = 2; break;
+    case B_DOWN: if (g_csel < 2) g_csel++; else g_csel = 0; break;
     case B_A: browse_start(BR_SEND, g_catdir[g_csel], g_catdir[g_csel], g_peer); break;
     case B_B: app_pop(); break;
     case B_MENU: app_quit(); break;
@@ -297,8 +297,8 @@ static void b_newfolder_cb(const char *t, int ok, void *ud) {
 static void b_key(int b) {
     int n = b_rows();
     switch (b) {
-    case B_UP: if (B.sel > 0) B.sel--; break;
-    case B_DOWN: if (B.sel < n - 1) B.sel++; break;
+    case B_UP: if (B.sel > 0) B.sel--; else B.sel = n - 1; break;
+    case B_DOWN: if (B.sel < n - 1) B.sel++; else B.sel = 0; break;
     case B_L: B.sel -= b_vis(); if (B.sel < 0) B.sel = 0; break;
     case B_R: B.sel += b_vis(); if (B.sel > n - 1) B.sel = n > 0 ? n - 1 : 0; break;
     case B_A: {
@@ -359,8 +359,8 @@ static void d_enter(void *arg) {
 static void d_go(int mode) { Xfer *x = model_xfer(g_dxid); if (!x) { app_pop(); return; } model_file_accept(x, g_dir, mode); open_xfer(x->xid, 0); }
 static void d_key(int b) {
     switch (b) {
-    case B_UP: if (g_dsel > 0) g_dsel--; break;
-    case B_DOWN: if (g_dsel < 2) g_dsel++; break;
+    case B_UP: if (g_dsel > 0) g_dsel--; else g_dsel = 2; break;
+    case B_DOWN: if (g_dsel < 2) g_dsel++; else g_dsel = 0; break;
     case B_A:
         if (g_dsel == 0) { Xfer *x = model_xfer(g_dxid); char p[PATH_MAX]; if (x) join(p, sizeof p, g_dir, x->name); if (x && exists(p)) app_push(&scr_clash, NULL); else d_go(0); }
         else if (g_dsel == 1) browse_start(BR_FOLDER, is_dir(g_dir) ? g_dir : sd_root(), sd_root(), "");
@@ -439,8 +439,8 @@ static int g_xsel = 0;
 static void x_enter(void *arg) { (void)arg; g_xsel = 0; }
 static void x_key(int b) {
     switch (b) {
-    case B_UP: if (g_xsel > 0) g_xsel--; break;
-    case B_DOWN: if (g_xsel < 2) g_xsel++; break;
+    case B_UP: if (g_xsel > 0) g_xsel--; else g_xsel = 2; break;
+    case B_DOWN: if (g_xsel < 2) g_xsel++; else g_xsel = 0; break;
     case B_A: if (g_xsel == 2) app_pop(); else d_go(g_xsel == 0 ? 1 : 2); break;
     case B_B: app_pop(); break;
     case B_MENU: app_quit(); break;
@@ -637,8 +637,7 @@ extern const Screen scr_playmode, scr_corepick;
 static void pm_enter(void *arg) { (void)arg; g_pm_sel = 0; }
 static void pm_key(int b) {
     switch (b) {
-    case B_UP: g_pm_sel = 0; break;
-    case B_DOWN: g_pm_sel = 1; break;
+    case B_UP: case B_DOWN: g_pm_sel = !g_pm_sel; break;
     case B_A: play_go(g_pm_peer, g_pm_rom, g_pm_sel == 1); break;
     case B_B: app_pop(); break;
     case B_MENU: app_quit(); break;
@@ -668,8 +667,8 @@ static void play_start(const char *peer, const char *rom) {
 static void cp_enter(void *arg) { (void)arg; }
 static void cp_key(int b) {
     switch (b) {
-    case B_UP: if (g_pcsel > 0) g_pcsel--; break;
-    case B_DOWN: if (g_pcsel < g_npc - 1) g_pcsel++; break;
+    case B_UP: if (g_pcsel > 0) g_pcsel--; else g_pcsel = g_npc - 1; break;
+    case B_DOWN: if (g_pcsel < g_npc - 1) g_pcsel++; else g_pcsel = 0; break;
     case B_A: snprintf(g_pm_core, sizeof g_pm_core, "%s", g_pc[g_pcsel].so); app_push(&scr_playmode, NULL); break;
     case B_B: app_pop(); break;
     case B_MENU: app_quit(); break;

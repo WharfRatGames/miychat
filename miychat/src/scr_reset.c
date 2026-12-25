@@ -41,8 +41,8 @@ static void edit(int f) {
 static int last(void) { return phase == 0 ? 1 : 3; }
 static void key(int b) {
     switch (b) {
-    case B_UP: if (rf > 0) rf--; break;
-    case B_DOWN: if (rf < last()) rf++; break;
+    case B_UP: if (rf > 0) rf--; else rf = last(); break;
+    case B_DOWN: if (rf < last()) rf++; else rf = 0; break;
     case B_A: case B_X:
         if (phase == 0) { if (rf == 0) edit(0); else if (b == B_A) send_code(); }
         else { if (rf < 3) edit(rf); else if (b == B_A) change(); }

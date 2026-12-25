@@ -24,15 +24,15 @@ static void q_load(void) {
 static void q_enter(void *arg) { if (arg) snprintf(g_qto, sizeof g_qto, "%s", (const char *)arg); q_load(); if (g_qsel >= g_nq) g_qsel = 0; }
 static void q_key(int b) {
     switch (b) {
-    case B_UP: if (g_qsel > 0) g_qsel--; break;
-    case B_DOWN: if (g_qsel < g_nq - 1) g_qsel++; break;
+    case B_UP: if (g_qsel > 0) g_qsel--; else g_qsel = g_nq - 1; break;
+    case B_DOWN: if (g_qsel < g_nq - 1) g_qsel++; else g_qsel = 0; break;
     case B_A: model_send_text(g_qto, g_q[g_qsel]); app_pop(); break;
     case B_B: app_pop(); break;
     case B_MENU: app_quit(); break;
     }
 }
 static void q_draw(SDL_Surface *s) {
-    ui_background(s); ui_title(s, "Quick replies", g_qto);
+    ui_background(s); const Friend *qf = model_friend(g_qto); ui_title(s, "Quick replies", qf && qf->display[0] ? qf->display : g_qto);
     int rowh = 50, y = TITLE_H + 12, vis = (SCR_H - HINTS_H - y - 10) / rowh, top = g_qsel >= vis ? g_qsel - vis + 1 : 0;
     for (int i = top; i < g_nq && i < top + vis; i++, y += rowh) {
         int sel = i == g_qsel; gfx_box(s, 12, y, SCR_W - 24, rowh - 6, 3, C_INK, sel ? C_SELBAR : C_WHITE, 3);
@@ -53,8 +53,8 @@ static void a_got(const char *t, int ok, void *ud) {
 }
 static void a_key(int b) {
     switch (b) {
-    case B_UP: if (g_asel > 0) g_asel--; break;
-    case B_DOWN: if (g_asel < a_rows() - 1) g_asel++; break;
+    case B_UP: if (g_asel > 0) g_asel--; else g_asel = a_rows() - 1; break;
+    case B_DOWN: if (g_asel < a_rows() - 1) g_asel++; else g_asel = 0; break;
     case B_A:
         if (g_asel == 0) { KbdArg a = { "Friend's username", "Send", "", 16, 0, a_got, NULL }; kbd_open(&a); }
         else { char line[100]; snprintf(line, sizeof line, "{\"t\":\"friend_ok\",\"user\":\"%s\"}", M.incoming[g_asel - 1]); ipc_send(line); }
@@ -162,8 +162,8 @@ static int g_asel2 = 0;
 static void ac_enter(void *arg) { (void)arg; g_asel2 = act_current(); }
 static void ac_key(int b) {
     switch (b) {
-    case B_UP: if (g_asel2 > 0) g_asel2--; break;
-    case B_DOWN: if (g_asel2 < 3) g_asel2++; break;
+    case B_UP: if (g_asel2 > 0) g_asel2--; else g_asel2 = 3; break;
+    case B_DOWN: if (g_asel2 < 3) g_asel2++; else g_asel2 = 0; break;
     case B_A: cfg_set_val("activity", ACTS[g_asel2].key); break;
     case B_B: app_pop(); break;
     case B_MENU: app_quit(); break;
@@ -187,8 +187,8 @@ const Screen scr_activity = { "activity", ac_enter, ac_draw, ac_key, NULL };
 
 static void s_key(int b) {
     switch (b) {
-    case B_UP: if (g_ssel > 0) g_ssel--; break;
-    case B_DOWN: if (g_ssel < NT + 5) g_ssel++; break;
+    case B_UP: if (g_ssel > 0) g_ssel--; else g_ssel = NT + 5; break;
+    case B_DOWN: if (g_ssel < NT + 5) g_ssel++; else g_ssel = 0; break;
     case B_A: case B_LEFT: case B_RIGHT:
         if (g_ssel < NT) s_toggle(g_ssel);
         else if (g_ssel == NT) { if (b == B_A) app_push(&scr_activity, NULL); }

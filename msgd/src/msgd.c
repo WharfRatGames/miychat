@@ -188,6 +188,7 @@ static int jint(const char *j, const char *key, long long *out) {
     char *e; long long v = strtoll(p, &e, 10); if (e == p) return 0; *out = v; return 1;
 }
 
+static int jtrue(const char *j, const char *key);
 static void jescape(FILE *f, const char *s) {
     fputc('"', f);
     for (; *s; s++) {
@@ -469,7 +470,7 @@ static void vibrate(const Cfg *cfg) {
 }
 
 /* sounds: ffplay (shipped with OnionOS) plays App/Miychat/message.wav (new message, a bubble pop) or online.wav (friend came online, a bell); started detached so nothing waits for it */
-static void chime(const Cfg *cfg, const char *file) {
+static void chime_secs(const Cfg *cfg, const char *file, int secs) {
     if (!cfg->sound) return;
     const char *tl = getenv("MIYCHAT_BANNER_LOG");
     if (tl) { FILE *f = fopen(tl, "a"); if (f) { fprintf(f, "SOUND|%s\n", file); fclose(f); } return; }
@@ -479,14 +480,16 @@ static void chime(const Cfg *cfg, const char *file) {
     if (p == 0) {
         if (fork() != 0) _exit(0);                                  /* detach: the grandchild plays, init reaps it */
         int nul = open("/dev/null", O_RDWR); if (nul >= 0) { dup2(nul, 0); dup2(nul, 1); dup2(nul, 2); }
+        char tl_s[12]; snprintf(tl_s, sizeof tl_s, "%d", secs);
         setenv("LD_LIBRARY_PATH", "/lib:/config/lib:/mnt/SDCARD/miyoo/lib:/mnt/SDCARD/.tmp_update/lib:/mnt/SDCARD/.tmp_update/lib/parasyte", 1);
         if (nice(-10) == -1 && errno) {}                              /* msgd itself runs at a low priority: the sound must not stutter */
         setenv("LD_PRELOAD", "/mnt/SDCARD/miyoo/lib/libpadsp.so", 1);   /* sound goes through the OnionOS audio server, as for games */
-        execl("/mnt/SDCARD/.tmp_update/bin/ffplay", "ffplay", "-nodisp", "-autoexit", "-t", "3", "-loglevel", "quiet", wav, (char *)NULL);
+        execl("/mnt/SDCARD/.tmp_update/bin/ffplay", "ffplay", "-nodisp", "-autoexit", "-t", tl_s, "-loglevel", "quiet", wav, (char *)NULL);
         _exit(0);
     }
     waitpid(p, NULL, 0);
 }
+static void chime(const Cfg *cfg, const char *file) { chime_secs(cfg, file, 3); }
 
 static void ra_send(const Cfg *cfg, const char *cmd) {          /* one RetroArch network command (UDP) */
     int s = socket(AF_INET, SOCK_DGRAM, 0); if (s < 0) return;
@@ -828,6 +831,7 @@ static void reply_tick(void) {
 /* apps_n() is defined with the IPC code below */
 static int apps_n(void);
 static void notify_as(const Cfg *cfg, const char *label, const char *from, const char *text);
+static char g_bn_title[80];                                  /* a group message: the pop-up says "alice in Crew" while a reply goes to the group ("#<gid>") */
 static void notify(const Cfg *cfg, const char *from, const char *text) { notify_as(cfg, "NEW MESSAGE", from, text); }
 static void notify_as(const Cfg *cfg, const char *label, const char *from, const char *text) {
     if (apps_n() > 0) return;                                  /* the app is open: no pop-up or buzz */
@@ -835,7 +839,7 @@ static void notify_as(const Cfg *cfg, const char *label, const char *from, const
     if (!strcmp(label, "NEW MESSAGE")) chime(cfg, "message");        /* first of all: starting the player is the slow part, so nothing may delay it */
     if (cfg->popups) {                                         /* the same banner on every screen, RetroArch included */
         int ra = retroarch_running(cfg);
-        char w[48], t[160]; ra_text(w, sizeof w, from, ""); w[strcspn(w, ":")] = 0; ra_text(t, sizeof t, "", text);
+        char w[48], t[160]; ra_text(w, sizeof w, g_bn_title[0] ? g_bn_title : from, ""); w[strcspn(w, ":")] = 0; ra_text(t, sizeof t, "", text);
         g_bn_label = label;
         banner_show(cfg, w, t[0] == ':' ? t + (t[1] == ' ' ? 2 : 1) : t, ra && cfg->reply ? (strcmp(label, "NEW MESSAGE") ? "L+R twice to open" : "L+R twice to reply") : "", 5000);
         g_bn_label = "NEW MESSAGE";
@@ -852,10 +856,20 @@ static long long inbox_last_id(void) {
     fclose(f); return last;
 }
 
+/* Every inbox line has a local number "n" (older lines: their id). The "seen" mark and the unread count use n, so direct messages (ids from one counter) and group messages
+ * (ids from another, written without "id") can share the file. "id" is only for telling direct messages apart. */
+static long long inbox_last_n(void) {
+    char p[300], line[1024]; long long last = 0; cfg_path(p, sizeof p, "inbox.jsonl");
+    FILE *f = fopen(p, "r"); if (!f) return 0;
+    while (fgets(line, sizeof line, f)) { long long n; if (!jint(line, "n", &n) && !jint(line, "id", &n)) continue; if (n > last) last = n; }
+    fclose(f); return last;
+}
 static void inbox_append(long long id, const char *from, const char *text, long long ts) {
+    long long n = inbox_last_n() + 1;
     char p[300]; cfg_path(p, sizeof p, "inbox.jsonl"); mkdir(g_dir, 0700);
     FILE *f = fopen(p, "a"); if (!f) return;
-    fprintf(f, "{\"id\":%lld,\"from\":", id); jescape(f, from); fputs(",\"text\":", f); jescape(f, text);
+    if (id > 0) fprintf(f, "{\"id\":%lld,\"n\":%lld,\"from\":", id, n); else fprintf(f, "{\"n\":%lld,\"from\":", n);          /* id 0: a group message (the sender is the group, "#<gid>") */
+    jescape(f, from); fputs(",\"text\":", f); jescape(f, text);
     fprintf(f, ",\"ts\":%lld}\n", ts); fflush(f); fsync(fileno(f)); fclose(f);
 }
 
@@ -978,7 +992,7 @@ static void anon_exchange(App *a, const char *line) {
     free(pl); conn_close(&c);
 }
 
-static const char *const FORWARD[] = { "set_email", "confirm_email", "set_profile", "send", "history", "friend_req", "friend_ok", "friend_rm", "block", "read", "presence_set", "roster", "set_ra", "ra_get", "ra_badge", "game_icon", NULL };
+static const char *const FORWARD[] = { "set_email", "confirm_email", "set_profile", "send", "history", "friend_req", "friend_ok", "friend_rm", "block", "read", "presence_set", "roster", "set_ra", "ra_get", "ra_badge", "game_icon", "group_create", "group_add", "group_leave", "group_kick", "group_rename", "group_send", "group_history", "group_read", "chat_mute", NULL };
 
 static void handle_app_line(App *a, char *line) {
     if (line[0] != '{') return;
@@ -1047,13 +1061,13 @@ static int main_ui_pid(void) {                                   /* pid of the O
 }
 static void inbox_seen_path(char *o, size_t n) { cfg_path(o, n, "seen"); }
 static void inbox_mark_seen(void) {                              /* the app was opened: everything so far counts as seen */
-    char p[300]; inbox_seen_path(p, sizeof p); FILE *f = fopen(p, "w"); if (f) { fprintf(f, "%lld\n", inbox_last_id()); fclose(f); }
+    char p[300]; inbox_seen_path(p, sizeof p); FILE *f = fopen(p, "w"); if (f) { fprintf(f, "%lld\n", inbox_last_n()); fclose(f); }
 }
 static int inbox_unread(void) {
     char p[300], line[1024]; long long seen = 0; inbox_seen_path(p, sizeof p);
     FILE *f = fopen(p, "r"); if (f) { if (fscanf(f, "%lld", &seen) != 1) seen = 0; fclose(f); } else { inbox_mark_seen(); return 0; }       /* first run: whatever is already there counts as seen */
     cfg_path(p, sizeof p, "inbox.jsonl"); int n = 0; f = fopen(p, "r"); if (!f) return 0;
-    while (fgets(line, sizeof line, f)) { long long id; if (jint(line, "id", &id) && id > seen) n++; }
+    while (fgets(line, sizeof line, f)) { long long id; if ((jint(line, "n", &id) || jint(line, "id", &id)) && id > seen) n++; }
     fclose(f); return n;
 }
 static void icon_child(int count, int mui, int vx, int vy) {
@@ -1377,13 +1391,27 @@ static SessEnd session(const Cfg *cfg, long long *last_id) {
                     char code[32] = ""; jstr(pl, "code", code, sizeof code); logf_("server error: %s", code);
                     if (!strcmp(code, "bad_token") || !strcmp(code, "bad_credentials")) { end = S_BADAUTH; free(pl); break; }
                     if (!strcmp(code, "banned")) { end = S_BANNED; free(pl); break; }
+                } else if (!strcmp(t, "gmsg")) {                  /* a group message: no ack; the server counts it as delivered when it sends it */
+                    long long gid = 0, ts = 0; char from[40] = "", text[MAX_TEXT] = "", gname[40] = "", fdisp[40] = "", sys[8] = "";
+                    jint(pl, "gid", &gid); jint(pl, "ts", &ts); jstr(pl, "from", from, sizeof from); jstr(pl, "text", text, sizeof text);
+                    jstr(pl, "gname", gname, sizeof gname); jstr(pl, "fdisp", fdisp, sizeof fdisp);
+                    if (gid > 0 && strcmp(from, "*") && strcasecmp(from, cfg->user) && !jtrue(pl, "muted")) {          /* a muted group: no pop-up, sound, buzz or unread icon */
+                        char key[24]; snprintf(key, sizeof key, "#%lld", gid);
+                        inbox_append(0, key, text, ts);
+                        Cfg fresh; cfg_load(&fresh);
+                        snprintf(g_bn_title, sizeof g_bn_title, "%s in %s", fdisp[0] ? fdisp : from, gname[0] ? gname : "a group");
+                        notify(&fresh, key, text); g_bn_title[0] = 0;
+                        logf_("group message in %lld from %s", gid, from);
+                    }
                 } else if (!strcmp(t, "msg")) {
                     long long id = 0, ts = 0; char from[40] = "", text[MAX_TEXT] = "";
                     jint(pl, "id", &id); jint(pl, "ts", &ts); jstr(pl, "from", from, sizeof from); jstr(pl, "text", text, sizeof text);
                     if (id > *last_id) {
-                        inbox_append(id, from, text, ts); *last_id = id;
-                        Cfg fresh; cfg_load(&fresh); notify(&fresh, from, text);
-                        logf_("message %lld from %s", id, from);
+                        int muted = jtrue(pl, "muted");                       /* a muted chat: counted as received, but nothing pops up and the unread icon stays off */
+                        if (!muted) inbox_append(id, from, text, ts);
+                        *last_id = id;
+                        if (!muted) { Cfg fresh; cfg_load(&fresh); notify(&fresh, from, text); }
+                        logf_("message %lld from %s%s", id, from, muted ? " (muted)" : "");
                     }
                     snprintf(out, sizeof out, "{\"t\":\"ack\",\"id\":%lld}", id);
                     if (ws_send(&c, 1, out, strlen(out)) < 0) { free(pl); break; }

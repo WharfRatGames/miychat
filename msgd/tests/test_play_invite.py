@@ -140,7 +140,11 @@ class CoreSharing(InviteBase):
             if self.args(self.b): break
             await asyncio.sleep(0.05)
         d = self.b.dir + "/play/cores"; self.assertTrue(os.path.isdir(d))
-        self.b.proc.terminate(); await self.b.proc.wait()
+        self.b.proc.terminate()
+        for _ in range(100):                                                       # not proc.wait(): the game still running holds msgd's stderr pipe, and asyncio waits for that too
+            if self.b.proc.returncode is not None: break
+            await asyncio.sleep(0.05)
+        self.assertEqual(self.b.proc.returncode, 0)
         self.b.proc = await asyncio.create_subprocess_exec(MSGD, env=self.b.env, stderr=asyncio.subprocess.DEVNULL)
         for _ in range(100):
             if not os.path.exists(d): break

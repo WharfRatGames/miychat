@@ -192,6 +192,31 @@ void ui_arrow(SDL_Surface *s, int cx, int cy, int up, int on) {          /* scro
 }
 void ui_list_frame(SDL_Surface *s, int x, int y, int w, int h) { gfx_box(s, x, y, w, h, 3, C_INK, C_PANEL, 3); }
 
+#include "avatars.h"
+int ui_avatar_count(void) { return AV_COUNT; }
+const char *ui_avatar_name(int i) { return i >= 1 && i <= AV_COUNT ? AV_NAME[i - 1] : ""; }
+void ui_avatar(SDL_Surface *s, int x, int y, int size, int icon, int bg, const char *name) {
+    int fr = 3, in = size - 2 * fr;                 /* sizes 54 and 102 hold the 48 pixel pictures at a whole number of screen pixels per picture pixel */ if (bg < 1 || bg > AV_BGS) bg = 1;
+    gfx_rect(s, x, y, size, size, C_INK);
+    if (icon < 1 || icon > AV_COUNT) {                                   /* no picture: a colour picked from the name, with its first letter */
+        unsigned h = 0; for (const char *p = name ? name : ""; *p; p++) h = h * 31 + (unsigned char)*p;
+        gfx_rect(s, x + fr, y + fr, in, in, AV_BG[h % AV_BGS]);
+        char t[2] = { name && name[0] ? (char)((name[0] >= 'a' && name[0] <= 'z') ? name[0] - 32 : name[0]) : '?', 0 };
+        const Font *f = size >= 54 ? F.s24b : F.s16b; text_draw(s, f, x + (size - text_width(f, t)) / 2, y + (size - font_height(f)) / 2, t, C_INK); return;
+    }
+    gfx_rect(s, x + fr, y + fr, in, in, AV_BG[bg - 1]);
+    int n = AV_SIZE[icon - 1]; const char *px = AV_ROWS[icon - 1]; unsigned bgc = AV_BG[bg - 1];
+    for (int dy = 0; dy < in; dy++) for (int dx = 0; dx < in; dx++) {                /* the picture, scaled to the box: each pixel is the average of the picture pixels it covers */
+        int sx0 = dx * n / in, sx1 = ((dx + 1) * n + in - 1) / in, sy0 = dy * n / in, sy1 = ((dy + 1) * n + in - 1) / in; if (sx1 <= sx0) sx1 = sx0 + 1; if (sy1 <= sy0) sy1 = sy0 + 1;
+        int r = 0, g = 0, b = 0, c = 0, solid = 0;
+        for (int yy = sy0; yy < sy1 && yy < n; yy++) for (int xx = sx0; xx < sx1 && xx < n; xx++) {
+            char ch = px[yy * n + xx]; unsigned col = ch == '.' ? bgc : AV_PAL[(unsigned char)ch & 127]; solid += ch != '.';
+            r += (col >> 16) & 255; g += (col >> 8) & 255; b += col & 255; c++;
+        }
+        if (solid && c) gfx_rect(s, x + fr + dx, y + fr + dy, 1, 1, ((r / c) << 16) | ((g / c) << 8) | (b / c));
+    }
+}
+
 void ui_dot(SDL_Surface *s, int x, int y, int state) {
     uint32_t fill = state == 1 ? 0x3cd246 : state == 2 ? 0xfacd32 : 0xe2483d;
     const int R = 10;

@@ -150,10 +150,26 @@ class TestApp(AppBase):
         self.assertEqual(rc, 0, err + out)
         self.assertEqual(self.srv.db.execute("select status,bio from users where name='crumbo'").fetchone(), ("grinding Zelda", "Miyoo tinkerer"))
 
-    async def test_exit_asks_first(self):
-        rc, out, err = await self.run_app("demo\nkey b\nexpect screen exit\nshot exit_stay\nkey b\n")      # B stays (the app goes on)
+    async def test_profile_picture_from_my_profile(self):
+        c = await WSClient.connect(self.url); self.clients.append(c)
+        await c.send({"t": "signup", "user": "crumbo", "pass": "secret123"})
+        while (await c.recv())["t"] != "auth_ok": pass
+        script = LOGIN.replace("expect screen friends\nshot friends_empty",
+            "expect screen friends\nwait 800\nkey right\nkey right\nkey a\nexpect screen profile\nshot profile_no_picture\nkey right\nkey right\nkey right\nkey a\nexpect screen avatar\nshot avatar_picker\n"
+            "key right\nkey right\nkey a\nwait 600\nkey down\nkey down\nkey down\nkey down\nkey down\nkey right\nkey a\nwait 800\nshot avatar_picked\nkey b\nexpect screen profile\nshot profile_picture\nkey b\nexpect screen friends")
+        rc, out, err = await self.run_app(script)
         self.assertEqual(rc, 0, err + out)
-        rc, out, err = await self.run_app("demo\nkey b\nexpect screen exit\nkey right\nshot exit_exit\nkey a\n")                    # Exit leaves the app
+        self.assertEqual(self.srv.db.execute("select icon,icon_bg from users where name='crumbo'").fetchone(), (2, 4))      # seven across: the last row has three icons, so the cursor keeps its column on the way down to the colours
+
+    async def test_b_backs_out_of_an_empty_message(self):
+        # the wait: the helper's "not logged in" must arrive before the demo data, or it puts the login screen over it
+        rc, out, err = await self.run_app("wait 1500\ndemo\nkey a\nexpect screen chat\nkey a\nexpect screen keyboard\ntext hi\nkey b\nkey b\nexpect screen keyboard\nkey b\nexpect screen chat\n")      # B deletes; once nothing is left it backs out
+        self.assertEqual(rc, 0, err + out)
+
+    async def test_exit_asks_first(self):
+        rc, out, err = await self.run_app("wait 1500\ndemo\nkey b\nexpect screen exit\nshot exit_stay\nkey b\n")      # B stays (the app goes on)
+        self.assertEqual(rc, 0, err + out)
+        rc, out, err = await self.run_app("wait 1500\ndemo\nkey b\nexpect screen exit\nkey right\nshot exit_exit\nkey a\n")                    # Exit leaves the app
         self.assertEqual(rc, 0, err + out)
 
     async def test_bad_password_shows_error_and_stays_on_login(self):
@@ -195,6 +211,58 @@ shot friends_after
         rc, out, err = await self.run_app(script, [("friends_ready", befriend), ("alice_done", alice_gets_and_replies)])
         self.assertEqual(rc, 0, err + out)
         self.assertEqual(self.srv.db.execute("select count(*) from messages").fetchone()[0], 2)
+
+
+class TestGroupChat(AppBase):
+    async def test_group_chat_in_the_app(self):
+        alice = await self.user("alice")
+        async def make_group():
+            dev = await WSClient.connect(self.url); self.clients.append(dev)
+            await dev.send({"t": "login", "user": "crumbo", "pass": "secret123"}); await self.until(dev, "auth_ok")
+            await alice.send({"t": "friend_req", "user": "crumbo"}); await self.until(dev, "friend_req")
+            await dev.send({"t": "friend_ok", "user": "alice"}); await self.until(alice, "friend_ok")
+            await alice.send({"t": "group_create", "name": "Crew", "members": ["crumbo"]}); await self.until(alice, "group")
+            await alice.send({"t": "group_send", "gid": 1, "text": "hi crew"})
+        async def alice_replies():
+            while True:
+                m = await self.until(alice, "gmsg")
+                if m["text"] == "hello group": break
+            await alice.send({"t": "group_send", "gid": 1, "text": "welcome!"})
+        script = LOGIN + """
+sync made
+expect nf 2
+shot group_list
+key a
+expect screen chat
+expect msg #1 hi crew
+shot group_chat
+key a
+text hello group
+key start
+sync alice_done
+expect msg #1 welcome!
+key down
+key right
+key right
+key a
+expect screen group
+shot group_people
+key down
+key down
+key down
+key a
+wait 600
+shot group_muted
+key b
+key b
+expect screen friends
+"""
+        c = await WSClient.connect(self.url); self.clients.append(c)
+        await c.send({"t": "signup", "user": "crumbo", "pass": "secret123"}); await self.until(c, "auth_ok")
+        rc, out, err = await self.run_app(script, [("made", make_group), ("alice_done", alice_replies)])
+        self.assertEqual(rc, 0, err + out)
+        self.assertEqual(self.srv.db.execute("select count(*) from group_msgs where sender!='*'").fetchone()[0], 3)
+        self.assertEqual(self.srv.db.execute("select user,key from chat_mutes").fetchall(), [("crumbo", "#1")])
 
 
 class TestLoginFocus(AppBase):
@@ -382,14 +450,12 @@ expect screen login
 key down
 key down
 key down
-key down
 key a
 expect screen reset
 key a
 text crumbo
 key start
 shot reset_step1
-key down
 key a
 sync_wait_code
 expect screen reset

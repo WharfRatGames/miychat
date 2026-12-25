@@ -27,8 +27,8 @@ static void submit(void) {
 
 static void key(int b) {
     switch (b) {
-    case B_UP: if (g_focus > 0) g_focus--; break;
-    case B_DOWN: if (g_focus < 4) g_focus++; break;
+    case B_UP: if (g_focus > 0) g_focus--; else g_focus = 4; break;
+    case B_DOWN: if (g_focus < 4) g_focus++; else g_focus = 0; break;
     case B_LEFT: case B_RIGHT:
         if (g_focus == 0) { signup_reset(); app_push(&scr_signup, NULL); }
         else if (g_focus == 3 && b == B_RIGHT) g_focus = 4;        /* Forgot password? sits to the right of Go */
@@ -150,8 +150,8 @@ static void su_submit(void) {
 }
 static void su_key(int b) {
     switch (b) {
-    case B_UP: if (sf > 0) sf--; break;
-    case B_DOWN: if (sf < 4) sf++; break;
+    case B_UP: if (sf > 0) sf--; else sf = 4; break;
+    case B_DOWN: if (sf < 4) sf++; else sf = 0; break;
     case B_A: if (sf < 4) su_edit(sf); else su_submit(); break;
     case B_X: if (sf < 4) su_edit(sf); break;
     case B_START: su_submit(); break;

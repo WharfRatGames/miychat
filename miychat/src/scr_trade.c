@@ -140,8 +140,8 @@ static void games_req(void) { g_gloaded = 0; g_ng = 0; g_gsel = 0; ipc_send("{\"
 static void gm_enter(void *arg) { (void)arg; if (!g_gloaded) games_req(); }
 static void gm_key(int b) {
     switch (b) {
-    case B_UP: if (g_gsel > 0) g_gsel--; break;
-    case B_DOWN: if (g_gsel < g_ng - 1) g_gsel++; break;
+    case B_UP: if (g_gsel > 0) g_gsel--; else g_gsel = g_ng - 1; break;
+    case B_DOWN: if (g_gsel < g_ng - 1) g_gsel++; else g_gsel = 0; break;
     case B_A: if (g_gloaded && g_ng) { if (!g_g[g_gsel].save) { msg_open("No save yet", "Play this game and save inside the game first. A save is needed to trade a Pokemon.", 0); break; }
               if (g_tid[0]) { Tr *t = tr_find(g_tid); const char *why = t ? fit_reason(t->theirs, g_g[g_gsel].gen) : ""; if (why[0]) { msg_open("Cannot receive it", "This Gen 2 Pokemon cannot go into a Gen 1 game: only a Gen 1 Pokemon with no held item and only Gen 1 moves can. Pick a Gen 2 game, or decline.", 0); break; } }
               snprintf(g_v, sizeof g_v, "%s", g_g[g_gsel].v); app_push(&scr_tr_mons, NULL); } break;
@@ -175,8 +175,8 @@ static void bk_req(void) { char l[100]; g_nbk = 0; g_bsel = 0; g_bloaded = 0; sn
 static void bk_enter(void *arg) { (void)arg; bk_req(); }
 static void bk_key(int b) {
     switch (b) {
-    case B_UP: if (g_bsel > 0) g_bsel--; break;
-    case B_DOWN: if (g_bsel < g_nbk - 1) g_bsel++; break;
+    case B_UP: if (g_bsel > 0) g_bsel--; else g_bsel = g_nbk - 1; break;
+    case B_DOWN: if (g_bsel < g_nbk - 1) g_bsel++; else g_bsel = 0; break;
     case B_A: if (g_nbk && g_bk[g_bsel].ok) app_push(&scr_tr_rs, NULL); break;
     case B_B: app_pop(); break;
     case B_MENU: app_quit(); break;
@@ -200,7 +200,7 @@ const Screen scr_tr_bk = { "trade_backups", bk_enter, bk_draw, bk_key, NULL };
 static int g_qsel;
 static void rs_enter(void *arg) { (void)arg; g_qsel = 0; }
 static void rs_key(int b) {
-    if (b == B_UP) g_qsel = 0; else if (b == B_DOWN) g_qsel = 1; else if (b == B_MENU) app_quit();
+    if (b == B_UP || b == B_DOWN) g_qsel = !g_qsel; else if (b == B_MENU) app_quit();
     else if (b == B_B || (b == B_A && g_qsel == 1)) app_pop();
     else if (b == B_A && g_nbk) {
         char l[500], ef[320]; j_escape(ef, sizeof ef, g_bk[g_bsel].f); snprintf(l, sizeof l, "{\"t\":\"trade_restore\",\"v\":\"%s\",\"f\":\"%s\"}", g_v, ef);
@@ -230,8 +230,8 @@ static const char *no_text(const char *no) { return !strcmp(no, "gen2_only") ? "
 static void mo_enter(void *arg) { (void)arg; g_nm = 0; g_msel = g_mtop = 0; g_mtotal = 0; g_mloaded = 0; mons_req(0); }
 static void mo_key(int b) {
     switch (b) {
-    case B_UP: if (g_msel > 0) g_msel--; break;
-    case B_DOWN: if (g_msel < g_nm - 1) g_msel++; break;
+    case B_UP: if (g_msel > 0) g_msel--; else g_msel = g_nm - 1; break;
+    case B_DOWN: if (g_msel < g_nm - 1) g_msel++; else g_msel = 0; break;
     case B_A: if (g_nm) {
             const TMon *m = &g_m[g_msel];
             if (m->no[0]) { msg_open("Cannot trade this one", !strcmp(m->no, "mail") ? "It holds mail. Take the mail off in the game first." : !strcmp(m->no, "item") ? "It holds an item. A Gen 1 game cannot take it: take the item away in the game first." : !strcmp(m->no, "move") ? "It knows a Gen 2 move, which a Gen 1 game cannot take." : "It did not exist in Gen 1, so a Gen 1 game cannot take it.", 0); break; }
@@ -295,8 +295,7 @@ static void rv_send(void) {
 static void rv_key(int b) {
     if (g_tid[0] && variant_gen(g_v) == 1 && (b == B_LEFT || b == B_RIGHT)) { dest_key(b); return; }
     switch (b) {
-    case B_UP: g_rsel = 0; break;
-    case B_DOWN: g_rsel = 1; break;
+    case B_UP: case B_DOWN: g_rsel = !g_rsel; break;
     case B_A: if (g_rsel == 0) rv_send(); else app_pop(); break;
     case B_B: app_pop(); break;
     case B_MENU: app_quit(); break;
@@ -351,7 +350,7 @@ const Screen scr_tr_in = { "trade_in", in_enter, in_draw, in_key, NULL };
 static int g_asel;
 static void ag_enter(void *arg) { (void)arg; g_asel = 0; }
 static void ag_key(int b) {
-    Tr *t = cur(); if (b == B_UP) { g_asel = 0; return; } if (b == B_DOWN) { g_asel = 1; return; } if (b == B_LEFT || b == B_RIGHT) { if (t && mon_gen(t->mine) == 1) dest_key(b); return; } if (b == B_MENU) { app_quit(); return; }
+    Tr *t = cur(); if (b == B_UP || b == B_DOWN) { g_asel = !g_asel; return; } if (b == B_LEFT || b == B_RIGHT) { if (t && mon_gen(t->mine) == 1) dest_key(b); return; } if (b == B_MENU) { app_quit(); return; }
     if (b == B_A) b = g_asel == 0 ? B_A : B_B;
     if (!t) { if (b == B_A || b == B_B) app_pop(); return; }
     char e[48], l[100]; j_escape(e, sizeof e, t->tid);
@@ -426,6 +425,7 @@ const Screen scr_tr_status = { "trade_status", st_enter, st_draw, st_key, NULL }
 
 /* ---------- 7. the trade scene (link beam): plays while the trade is written ----------
  * Layout and timing: mockups/trade_anim.html style B. Only a show: the save is already written (or the trade failed, which ends the scene). */
+static void sfx(const char *name) { char l[80]; snprintf(l, sizeof l, "{\"t\":\"trade_sfx\",\"name\":\"%s\"}", name); ipc_send(l); }     /* the helper plays it (Message sound setting) */
 typedef float F32;
 static F32 an_cl(F32 v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 static F32 an_lerp(F32 a, F32 b, F32 t) { return a + (b - a) * t; }
@@ -486,6 +486,7 @@ static void an_enter(void *arg) {
     (void)arg; g_an_t0 = SDL_GetTicks(); Tr *t = cur();
     int mine = t ? mon_species(t->mine) : 0, theirs = t ? mon_species(t->theirs) : 0;
     g_an_evoL = t ? mon_evo(t->theirs) : 0; g_an_evoR = t ? mon_evo(t->mine) : 0; (void)mine; (void)theirs;
+    if (t) sfx(t->dest ? (g_an_evoL || g_an_evoR ? "trade_party_evo" : "trade_party") : (g_an_evoL || g_an_evoR ? "trade_box_evo" : "trade_box"));     /* one sound for the whole scene, in step with it */
 }
 static void an_leave(void) { app_replace(&scr_tr_status, NULL); }
 static void an_key(int b) {
@@ -679,7 +680,7 @@ void trade_event(const J *ev) {
         else if (!strcmp(st, "blocked")) { x->state = TS_BLOCKED; x->other_blocked = 0; snprintf(x->reason, sizeof x->reason, "%s", j_str(ev, "reason", "")); }
         else if (!strcmp(st, "go")) { x->state = TS_WRITING; snprintf(g_cur, sizeof g_cur, "%s", tid); if (app_top() == &scr_tr_status || app_top() == &scr_tr_in || app_top() == &scr_tr_agree || app_top() == &scr_tr_msg) app_replace(&scr_tr_anim, NULL); else if (interruptible()) app_push(&scr_tr_anim, NULL); return; }
         else if (!strcmp(st, "written")) { x->state = TS_WRITING; x->astate = (int)j_int(ev, "auto_state", 0); }
-        else { x->state = TS_FAILED; snprintf(x->reason, sizeof x->reason, "%s", !strcmp(st, "failed") ? j_str(ev, "reason", "") : st); }
+        else { if (x->state == TS_WRITING) sfx("trade_fail"); x->state = TS_FAILED; snprintf(x->reason, sizeof x->reason, "%s", !strcmp(st, "failed") ? j_str(ev, "reason", "") : st); }
         show_status(x);
     } else if (!strcmp(t, "trade_blocked")) {
         Tr *x = tr_find(tid); if (!x) return; if (x->state == TS_BLOCKED && !x->other_blocked) return;          /* our own problem comes first: it is the one we can fix */

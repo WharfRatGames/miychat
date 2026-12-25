@@ -23,7 +23,7 @@ CONTROLS
   Friends and chats have a row of buttons at the bottom: press Down past the last friend (or the newest message)
   to reach it, Left/Right to pick (Add friend, Settings / Write, Quick reply, Send file), A to choose, Up to go back.
   Shortcuts: X add friend or send a file, A in a chat writes a message, Y quick replies (in a chat) or sort the friends list.
-  On the keyboard: A types, B deletes, X space, Y shift, Start sends.
+  On the keyboard: A types, B deletes (on an empty box B goes back), X space, Y shift, Start sends.
 
 SETTINGS (Y on the friends list)
   Receive messages   ON keeps the helper running in the background (pop-ups while you play)
@@ -40,6 +40,14 @@ FRIEND ACTIVITY
   Your own profile (Friends > My profile) has Status and About: pick one to see the current text, then Edit.
   Settings > Who sees my games chooses what your friends see: Everything, Game only, Online only or Invisible.
   The game name comes from RetroArch (the helper asks it every 10 seconds while a game is running).
+
+GROUP CHATS
+  Choose New group on the friends screen, name it and pick friends (up to 12 people). The group's People screen shows who
+  is in it, adds a friend, mutes the group or leaves it.
+  Mute a friend with X on the friends list: messages still arrive, without a pop-up, sound, buzz or envelope icon.
+
+PROFILE ICON
+  Friends > My profile: pick one of 30 icons and a background color. Your friends see it.
 
 LEAVING
   B or Menu on the friends screen asks "Leave Miychat?": Stay (default) or Exit. Pop-ups keep working after you exit.

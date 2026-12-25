@@ -60,13 +60,7 @@ expect nf 1
 key x
 expect screen fmenu
 shot friend_menu
-key down
-key down
-key down
-key down
-key down
-key down
-key down
+key up
 key a
 expect screen rmfriend
 shot rm_confirm
@@ -78,12 +72,7 @@ shot profile_no_buttons
 key x
 expect screen fmenu
 key down
-key down
-key down
-key down
-key down
-key down
-key down
+key up
 key a
 expect screen rmfriend
 key right

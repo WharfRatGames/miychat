@@ -80,7 +80,7 @@ static void key(int b) {
         for (int i = 0; i < nkeys(nr); i++) { int kx, kw; key_rect(nr, i, &kx, &kw); int d = cx - (kx + kw / 2); if (d < 0) d = -d; if (d < bd) { bd = d; best = i; } }
         g_row = nr; g_col = best; break; }
     case B_A: press(layout()[g_row][g_col]); break;
-    case B_B: backspace(); break;
+    case B_B: if (g_a.text[0]) backspace(); else close_kbd(0); break;                  /* B deletes; with nothing left to delete it backs out */
     case B_X: put_char(" "); break;
     case B_Y: g_mode = g_mode == 1 ? 0 : 1; break;
     case B_START: close_kbd(1); break;
@@ -121,7 +121,7 @@ static void draw(SDL_Surface *s) {
         Font *f = (k[0] == '<') ? F.s16b : F.s20b;
         text_draw(s, f, x + (w - text_width(f, label)) / 2, y + (KH - font_height(f)) / 2 + 1, label, sel ? C_WHITE : C_INK);
     }
-    char hint[120]; snprintf(hint, sizeof hint, "A|Key;B|Delete;X|Space;Y|Shift;Start|%s", g_a.ok_label ? g_a.ok_label : "OK");
+    char hint[120]; snprintf(hint, sizeof hint, g_a.text[0] ? "A|Key;B|Delete;X|Space;Y|Shift;Start|%s" : "A|Key;B|Back;X|Space;Y|Shift;Start|%s", g_a.ok_label ? g_a.ok_label : "OK");
     ui_hints(s, hint);
 }
 

@@ -18,7 +18,7 @@
 #include <unistd.h>
 
 Ota O;
-#define MAXF 32
+#define MAXF 64                    /* releases up to 20261223.2011 accept only 32: tools/release.py keeps to that */
 #define MAXSIZE (8 * 1024 * 1024)
 typedef struct { char path[200]; unsigned char sha[64]; long long size; int need; } OFile;
 static OFile g_f[MAXF]; static int g_nf;

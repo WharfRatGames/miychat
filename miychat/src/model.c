@@ -21,9 +21,9 @@ Conv *model_conv(const char *u) {
     Conv *c = &g_conv[g_nconv++]; memset(c, 0, sizeof *c); snprintf(c->with, sizeof c->with, "%s", u); return c;
 }
 
-int model_idle_count(void) { int n = 0; for (int i = 0; i < M.nf; i++) n += M.f[i].online && M.f[i].idle; return n; }
+int model_idle_count(void) { int n = 0; for (int i = 0; i < M.nf; i++) n += !M.f[i].group && M.f[i].online && M.f[i].idle; return n; }
 int friend_state(const Friend *f) { return !f || !f->online ? 0 : f->idle ? 2 : 1; }      /* 0 offline (red), 1 online (green), 2 idle (yellow) */
-int model_online_count(void) { int n = 0; for (int i = 0; i < M.nf; i++) n += M.f[i].online; return n; }
+int model_online_count(void) { int n = 0; for (int i = 0; i < M.nf; i++) n += !M.f[i].group && M.f[i].online; return n; }
 
 static void conv_add(Conv *c, const Msg *m) {
     for (int i = 0; i < c->n; i++) if (m->id && c->msgs[i].id == m->id) return;      /* duplicate */
@@ -38,7 +38,7 @@ static void set_preview(Friend *f, const char *text, long long ts, int mine) {
 
 static void read_activity(Friend *f, const J *c) {      /* what the friend is playing and has played lately (the server only sends what they allow) */
     snprintf(f->playing, sizeof f->playing, "%s", j_str(c, "playing", "")); snprintf(f->system, sizeof f->system, "%s", j_str(c, "system", "")); f->since = j_int(c, "since", 0);
-    snprintf(f->status, sizeof f->status, "%s", j_str(c, "status", "")); snprintf(f->bio, sizeof f->bio, "%s", j_str(c, "bio", ""));
+    snprintf(f->status, sizeof f->status, "%s", j_str(c, "status", "")); snprintf(f->bio, sizeof f->bio, "%s", j_str(c, "bio", "")); f->icon = (int)j_int(c, "icon", 0); f->bg = (int)j_int(c, "bg", 1);
     f->idle = j_bool(c, "idle", 0); f->idle_since = j_int(c, "idle_since", 0);
     f->nrecent = 0; const J *r = j_get(c, "recent");
     for (const J *x = r ? r->child : NULL; x && f->nrecent < 5; x = x->next) {
@@ -48,6 +48,7 @@ static void read_activity(Friend *f, const J *c) {      /* what the friend is pl
 
 static void read_own_profile(const J *ev) {                 /* hello / friends / profile: my status, bio and recent activity */
     if (j_get(ev, "my_status")) snprintf(M.my_status, sizeof M.my_status, "%s", j_str(ev, "my_status", ""));
+    if (j_get(ev, "my_icon")) { M.my_icon = (int)j_int(ev, "my_icon", 0); M.my_bg = (int)j_int(ev, "my_bg", 1); }
     if (j_get(ev, "my_bio")) snprintf(M.my_bio, sizeof M.my_bio, "%s", j_str(ev, "my_bio", ""));
     const J *r = j_get(ev, "my_recent"); if (!r) return;
     M.my_nrecent = 0;
@@ -57,8 +58,28 @@ static void read_own_profile(const J *ev) {                 /* hello / friends /
     gicon_scan();                                                  /* games with no icon: send our cover picture for them */
 }
 
+/* a group chat from the server (roster or a "group" frame): one row in the friends list, user "#<gid>" */
+static void read_group(const J *g) {
+    long long gid = j_int(g, "gid", 0); if (gid <= 0) return;
+    char key[20]; snprintf(key, sizeof key, "#%lld", gid);
+    Friend *f = model_friend(key);
+    if (!f) { if (M.nf >= MAX_FRIENDS) return; f = &M.f[M.nf++]; memset(f, 0, sizeof *f); snprintf(f->user, sizeof f->user, "%s", key); }
+    f->group = 1; f->gid = (int)gid; snprintf(f->display, sizeof f->display, "%s", j_str(g, "name", "Group")); snprintf(f->owner, sizeof f->owner, "%s", j_str(g, "owner", ""));
+    f->ngm = 0; f->online = 0; const J *ms = j_get(g, "members");
+    for (const J *x = ms ? ms->child : NULL; x && f->ngm < MAX_GM; x = x->next) {
+        snprintf(f->gm[f->ngm].user, 20, "%s", j_str(x, "user", "")); snprintf(f->gm[f->ngm].display, 24, "%s", j_str(x, "display", j_str(x, "user", ""))); f->gm[f->ngm].online = j_bool(x, "online", 0);
+        if (f->gm[f->ngm].online && strcasecmp(f->gm[f->ngm].user, M.user)) f->online = 1;
+        f->ngm++;
+    }
+    f->unread = (int)j_int(g, "unread", 0); f->last_seen = j_int(g, "last", 0);
+}
+static const char *gm_name(const Friend *g, const char *user) {
+    if (g) for (int i = 0; i < g->ngm; i++) if (!strcasecmp(g->gm[i].user, user)) return g->gm[i].display;
+    return user;
+}
+
 static void apply_roster(const J *ev) {
-    Friend old[MAX_FRIENDS]; int nold = M.nf; memcpy(old, M.f, sizeof(Friend) * nold);
+    static Friend old[MAX_FRIENDS]; int nold = M.nf; memcpy(old, M.f, sizeof(Friend) * nold);
     M.nf = 0; M.ni = M.no = 0;
     for (const J *c = j_get(ev, "friends") ? j_get(ev, "friends")->child : NULL; c && M.nf < MAX_FRIENDS; c = c->next) {
         Friend *f = &M.f[M.nf++]; memset(f, 0, sizeof *f);
@@ -67,6 +88,8 @@ static void apply_roster(const J *ev) {
         f->ra = j_bool(c, "ra", 0); f->online = j_bool(c, "online", 0); f->last_seen = j_int(c, "last_seen", 0);
         for (int i = 0; i < nold; i++) if (!strcmp(old[i].user, f->user)) { f->unread = old[i].unread; snprintf(f->preview, sizeof f->preview, "%s", old[i].preview); f->preview_ts = old[i].preview_ts; }
     }
+    for (const J *c = j_get(ev, "groups") ? j_get(ev, "groups")->child : NULL; c && M.nf < MAX_FRIENDS; c = c->next) read_group(c);
+    for (const J *c = j_get(ev, "muted") ? j_get(ev, "muted")->child : NULL; c; c = c->next) if (c->t == J_STR) { Friend *f = model_friend(c->s); if (f) f->muted = 1; }
     for (const J *c = j_get(ev, "incoming") ? j_get(ev, "incoming")->child : NULL; c && M.ni < MAX_REQ; c = c->next) if (c->t == J_STR) snprintf(M.incoming[M.ni++], 20, "%s", c->s);
     for (const J *c = j_get(ev, "outgoing") ? j_get(ev, "outgoing")->child : NULL; c && M.no < MAX_REQ; c = c->next) if (c->t == J_STR) snprintf(M.outgoing[M.no++], 20, "%s", c->s);
 }
@@ -75,7 +98,7 @@ static void apply_msg_row(Conv *c, const J *r, const char *me) {
     Msg m; memset(&m, 0, sizeof m);
     m.id = j_int(r, "id", 0); snprintf(m.from, sizeof m.from, "%s", j_str(r, "from", "")); snprintf(m.text, sizeof m.text, "%s", j_str(r, "text", ""));
     m.ts = j_int(r, "ts", 0); m.mine = !strcasecmp(m.from, me);       /* names are case-insensitive: the config may hold "Finkleroy" while the server says "finkleroy" */
-    m.state = m.mine ? (j_bool(r, "read", 0) ? 3 : j_bool(r, "delivered", 0) ? 2 : 1) : 3;
+    m.state = m.mine ? (j_bool(r, "read", 0) ? 3 : j_bool(r, "delivered", 0) ? 2 : 1) : 3; m.sys = j_bool(r, "sys", 0);
     conv_add(c, &m);
 }
 
@@ -168,7 +191,29 @@ int model_apply(const J *ev) {
         const char *from = j_str(ev, "from", ""); Conv *c = model_conv(from); Msg m; memset(&m, 0, sizeof m);
         m.id = j_int(ev, "id", 0); snprintf(m.from, sizeof m.from, "%s", from); snprintf(m.text, sizeof m.text, "%s", j_str(ev, "text", "")); m.ts = j_int(ev, "ts", 0); m.state = 3;
         conv_add(c, &m); Friend *f = model_friend(from); if (f) { f->unread++; set_preview(f, m.text, m.ts, 0); }
-    } else if (!strcmp(t, "sent")) {
+    } else if (!strcmp(t, "muted")) {
+        for (int i = 0; i < M.nf; i++) M.f[i].muted = 0;
+        for (const J *c = j_get(ev, "keys") ? j_get(ev, "keys")->child : NULL; c; c = c->next) if (c->t == J_STR) { Friend *f = model_friend(c->s); if (f) f->muted = 1; }
+    } else if (!strcmp(t, "group")) {
+        read_group(ev);
+    } else if (!strcmp(t, "group_gone")) {
+        char key[20]; snprintf(key, sizeof key, "#%lld", j_int(ev, "gid", 0));
+        for (int i = 0; i < M.nf; i++) if (!strcmp(M.f[i].user, key)) { memmove(&M.f[i], &M.f[i + 1], (size_t)(M.nf - i - 1) * sizeof(Friend)); M.nf--; break; }
+        Conv *c = model_conv(key); c->n = 0; c->loaded = 0;
+    } else if (!strcmp(t, "gmsg")) {
+        char key[20]; snprintf(key, sizeof key, "#%lld", j_int(ev, "gid", 0)); Friend *g = model_friend(key); Conv *c = model_conv(key); Msg m; memset(&m, 0, sizeof m);
+        m.id = j_int(ev, "id", 0); snprintf(m.from, sizeof m.from, "%s", j_str(ev, "from", "")); snprintf(m.text, sizeof m.text, "%s", j_str(ev, "text", "")); m.ts = j_int(ev, "ts", 0);
+        m.sys = j_bool(ev, "sys", 0); m.mine = !strcasecmp(m.from, M.user); m.state = m.mine ? 1 : 3;
+        conv_add(c, &m);
+        if (g) { if (!m.mine && !m.sys) g->unread++; char pv[64]; if (m.sys) snprintf(pv, sizeof pv, "%s", m.text); else snprintf(pv, sizeof pv, "%s: %s", gm_name(g, m.from), m.text); set_preview(g, pv, m.ts, 0); }
+    } else if (!strcmp(t, "group_history")) {
+        char key[20]; snprintf(key, sizeof key, "#%lld", j_int(ev, "gid", 0)); Conv *c = model_conv(key); const J *arr = j_get(ev, "msgs");
+        for (const J *r = arr ? arr->child : NULL; r; r = r->next) apply_msg_row(c, r, M.user);
+        for (int i = 1; i < c->n; i++) { Msg x = c->msgs[i]; int k = i - 1; while (k >= 0 && c->msgs[k].id && x.id && c->msgs[k].id > x.id) { c->msgs[k + 1] = c->msgs[k]; k--; } c->msgs[k + 1] = x; }
+        c->loaded = 1;
+    } else if (!strcmp(t, "group_read")) {
+        if (!strcasecmp(j_str(ev, "by", ""), M.user)) { char key[20]; snprintf(key, sizeof key, "#%lld", j_int(ev, "gid", 0)); Friend *g = model_friend(key); if (g) g->unread = 0; }      /* read on another device */
+    } else if (!strcmp(t, "sent") || !strcmp(t, "group_sent")) {
         int cid = (int)j_int(ev, "cid", 0);
         for (int i = 0; i < g_nconv; i++) for (int k = 0; k < g_conv[i].n; k++) { Msg *m = &g_conv[i].msgs[k]; if (m->mine && m->cid == cid && m->state == 0) { m->id = j_int(ev, "id", 0); m->ts = j_int(ev, "ts", m->ts); m->state = 1; } }
     } else if (!strcmp(t, "delivered") || !strcmp(t, "read")) {
@@ -198,14 +243,33 @@ void model_send_text(const char *to, const char *text) {
     m.mine = 1; m.cid = ++g_cid; snprintf(m.from, sizeof m.from, "%s", M.user); snprintf(m.text, sizeof m.text, "%s", text); m.ts = net_now();
     conv_add(c, &m); set_preview(model_friend(to), text, m.ts, 1);
     char et[600], line[800]; j_escape(et, sizeof et, text);
-    snprintf(line, sizeof line, "{\"t\":\"send\",\"to\":\"%s\",\"text\":\"%s\",\"cid\":%d}", to, et, m.cid);
+    if (to[0] == '#') snprintf(line, sizeof line, "{\"t\":\"group_send\",\"gid\":%s,\"text\":\"%s\",\"cid\":%d}", to + 1, et, m.cid);
+    else snprintf(line, sizeof line, "{\"t\":\"send\",\"to\":\"%s\",\"text\":\"%s\",\"cid\":%d}", to, et, m.cid);
     if (ipc_send(line) < 0) c->msgs[c->n - 1].state = -1;
     M.seq++;
 }
 
+void model_group_make(const char *name, const char (*users)[20], int n) {
+    char en[100], mem[400] = "", line[600]; j_escape(en, sizeof en, name);
+    for (int i = 0; i < n; i++) { size_t l = strlen(mem); snprintf(mem + l, sizeof mem - l, "%s\"%s\"", i ? "," : "", users[i]); }
+    snprintf(line, sizeof line, "{\"t\":\"group_create\",\"name\":\"%s\",\"members\":[%s]}", en, mem); ipc_send(line);
+}
+void model_mute(const char *key, int on) {
+    char line[100]; snprintf(line, sizeof line, "{\"t\":\"chat_mute\",\"key\":\"%s\",\"on\":%s}", key, on ? "true" : "false"); ipc_send(line);
+    Friend *f = model_friend(key); if (f) f->muted = on; M.seq++;
+}
+void model_group_add(int gid, const char *user) { char line[160]; snprintf(line, sizeof line, "{\"t\":\"group_add\",\"gid\":%d,\"user\":\"%s\"}", gid, user); ipc_send(line); }
+void model_group_leave(int gid) { char line[80]; snprintf(line, sizeof line, "{\"t\":\"group_leave\",\"gid\":%d}", gid); ipc_send(line); }
+
 void model_open_chat(const char *user) {
     Conv *c = model_conv(user); Friend *f = model_friend(user); char line[160];
     if (f) f->unread = 0;
+    if (user[0] == '#') {                                    /* a group: its history, and everything in it counts as read */
+        snprintf(line, sizeof line, "{\"t\":\"group_history\",\"gid\":%s,\"limit\":60}", user + 1); ipc_send(line);
+        long long lg = 0; for (int i = 0; i < c->n; i++) if (c->msgs[i].id > lg) lg = c->msgs[i].id;
+        if (lg) { snprintf(line, sizeof line, "{\"t\":\"group_read\",\"gid\":%s,\"upto\":%lld}", user + 1, lg); ipc_send(line); }
+        return;
+    }
     snprintf(line, sizeof line, "{\"t\":\"history\",\"with\":\"%s\",\"limit\":60}", user); ipc_send(line);
     long long last = 0; for (int i = 0; i < c->n; i++) if (!c->msgs[i].mine && c->msgs[i].id > last) last = c->msgs[i].id;
     if (last) { snprintf(line, sizeof line, "{\"t\":\"read\",\"with\":\"%s\",\"upto\":%lld}", user, last); ipc_send(line); }

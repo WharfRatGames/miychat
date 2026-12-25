@@ -376,9 +376,26 @@ static void trade_server_msg(const char *t, const char *line) {
     }
 }
 
+static void tr_kill_sound(void) {                                                           /* a failed trade cuts the scene sound short */
+    DIR *d = opendir("/proc"); if (!d) return; struct dirent *e;
+    while ((e = readdir(d))) {
+        int pid = atoi(e->d_name); if (pid <= 1) continue;
+        char f[40], nm[40] = ""; snprintf(f, sizeof f, "/proc/%d/comm", pid); FILE *fp = fopen(f, "r"); if (!fp) continue;
+        if (fgets(nm, sizeof nm, fp) && !strncmp(nm, "ffplay", 6)) kill(pid, SIGTERM);
+        fclose(fp);
+    }
+    closedir(d);
+}
+
 static void trade_app(App *a, const char *line) {
     char t[24] = "", tid[32] = "", to[40] = "", v[12] = ""; jstr(line, "t", t, sizeof t); jstr(line, "tid", tid, sizeof tid); jstr(line, "to", to, sizeof to); jstr(line, "v", v, sizeof v);
     cfg_load(&g_plcfg);
+    if (!strcmp(t, "trade_sfx")) {                                                         /* the trade scene's sound (one WAV per scene, started with the animation); obeys the Message sound setting */
+        char nm[24] = ""; jstr(line, "name", nm, sizeof nm);
+        static const char *const ok[] = { "trade_party", "trade_box", "trade_party_evo", "trade_box_evo", "trade_fail" };
+        for (size_t i = 0; i < sizeof ok / sizeof *ok; i++) if (!strcmp(nm, ok[i])) { Cfg c; cfg_load(&c); if (!strcmp(nm, "trade_fail")) tr_kill_sound(); chime_secs(&c, nm, 14); break; }
+        return;
+    }
     if (!strcmp(t, "trade_games")) { if (g_conn && g_authed && tr_gens_mask() != g_hello_mask) tr_hello(); tr_games(a); return; }          /* a ROM was added since the last hello: tell the server */
     if (!strcmp(t, "trade_mons")) { tr_mons(a, line); return; }
     if (!strcmp(t, "trade_backups")) { tr_backup_list(a, line); return; }

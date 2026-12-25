@@ -53,6 +53,7 @@ static void demo(void) {   /* the same fake data as the approved mockups, for sc
         if (i == 3) { snprintf(f->recent[0].game, 64, "Tetris"); snprintf(f->recent[0].icon, 12, "g102778"); f->recent[0].ts = now - 7200; f->nrecent = 1; } }
     snprintf(M.f[0].status, 44, "grinding Zelda tonight, rematch anyone?"); snprintf(M.f[0].bio, 170, "Retro collector from Ohio. Hardcore RA runs, Metroid fan, always up for a rematch. Trading Gen 1 and Gen 2 Pokemon most weekends, ask me for a swap."); M.f[0].ra = 1;
     snprintf(M.f[0].recent[3].game, 64, "Mixtape"); snprintf(M.f[0].recent[3].system, 16, "APP"); M.f[0].recent[3].ts = now - 4 * 86400; M.f[0].nrecent = 4;
+    M.f[0].icon = 1; M.f[0].bg = 1; M.f[1].icon = 13; M.f[1].bg = 2; M.f[2].icon = 16; M.f[2].bg = 3; M.my_icon = 11; M.my_bg = 4;      /* demo profile pictures (the last two friends have none) */
     snprintf(M.f[1].status, 44, "grinding Zelda"); snprintf(M.f[2].status, 44, "brb dinner");
     { static const long long tot[5] = { 51600, 4200, 24000, 32700, 2100 }, w2[5] = { 11100, 4200, 8100, 3000, 2100 };         /* demo play time */
       for (int k = 0; k < 5; k++) { M.f[0].recent[k].total = tot[k]; M.f[0].recent[k].d14 = w2[k]; }

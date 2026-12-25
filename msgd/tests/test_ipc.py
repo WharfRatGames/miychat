@@ -209,6 +209,56 @@ class TestIPC(Base):
         await al.send({"t": "send", "to": "dev", "text": "popup now"})
         await self.wait_banner(lambda l: l == "alice|popup now|L+R twice to reply" or l == "alice|popup now|")
 
+    async def test_group_message_reaches_the_app_and_pops_up_when_the_app_is_closed(self):
+        a, _ = await self.logged_in_app()
+        al = await self.alice()
+        await al.send({"t": "friend_req", "user": "dev"})
+        await a.until("friend_req")
+        await a.send({"t": "friend_ok", "user": "alice"})
+        await self.until(al, "friend_ok")
+        await al.send({"t": "group_create", "name": "Crew", "members": ["dev"]})
+        g = await a.until("group")
+        gid = g["gid"]
+        await al.send({"t": "group_send", "gid": gid, "text": "hi crew"})
+        m = await a.until("gmsg")                                     # live, with the app open: forwarded, no pop-up
+        while m["text"] != "hi crew": m = await a.until("gmsg")
+        self.assertEqual((m["from"], m["gname"], m["fdisp"]), ("alice", "Crew", "alice"))
+        self.assertFalse(os.path.exists(self.blog))
+        await a.send({"t": "group_send", "gid": gid, "text": "hello from dev", "cid": 3})        # the app can write to the group through msgd
+        self.assertEqual((await a.until("group_sent"))["cid"], 3)
+        a.close()
+        await asyncio.sleep(0.5)
+        await al.send({"t": "group_send", "gid": gid, "text": "popup for the group"})
+        await self.wait_banner(lambda l: l.startswith("alice in Crew|popup for the group|"))
+        with open(self.dir + "/inbox.jsonl") as f:
+            lines = f.read().splitlines()
+        self.assertTrue(any('"from":"#%d"' % gid in l and "popup for the group" in l for l in lines))
+        self.assertFalse(any("hello from dev" in l for l in lines))        # a user's own message is never "new"
+
+    async def test_muted_chats_do_not_pop_up_or_count_as_unread(self):
+        a, _ = await self.logged_in_app()
+        al = await self.alice()
+        await al.send({"t": "friend_req", "user": "dev"})
+        await a.until("friend_req")
+        await a.send({"t": "friend_ok", "user": "alice"})
+        await self.until(al, "friend_ok")
+        await a.send({"t": "chat_mute", "key": "alice", "on": True})
+        await a.until("muted")
+        a.close()
+        await asyncio.sleep(0.5)
+        await al.send({"t": "send", "to": "dev", "text": "shh, muted"})
+        await asyncio.sleep(1.5)
+        self.assertFalse(os.path.exists(self.blog))                      # no pop-up
+        p = self.dir + "/inbox.jsonl"
+        self.assertFalse(os.path.exists(p) and "shh, muted" in open(p).read())     # and nothing for the unread icon
+        b = await self.app()
+        await b.send({"t": "chat_mute", "key": "alice", "on": False})
+        await b.until("muted")
+        b.close()
+        await asyncio.sleep(0.5)
+        await al.send({"t": "send", "to": "dev", "text": "now loud"})
+        await self.wait_banner(lambda l: l.startswith("alice|now loud|"))
+
     async def test_app_attaching_mid_session_gets_status_and_fresh_roster(self):
         a, _ = await self.logged_in_app()
         al = await self.alice()
@@ -342,6 +392,20 @@ class TestMessageSound(Base):
         await al.send({"t": "send", "to": "dev", "text": "hello"})
         await self.wait_banner(lambda l: l.startswith("alice|hello"))
         self.assertIn("SOUND|message", open(self.blog).read())
+
+
+class TestTradeSceneSound(Base):
+    async def test_trade_scene_sound_is_played_by_the_helper_and_only_known_names(self):
+        a, _ = await self.logged_in_app()
+        await a.send({"t": "trade_sfx", "name": "../../etc/passwd"})
+        await a.send({"t": "trade_sfx", "name": "message"})                     # not a trade sound
+        await a.send({"t": "trade_sfx", "name": "trade_box_evo"})
+        for _ in range(40):
+            if os.path.exists(self.blog) and "SOUND|trade_box_evo" in open(self.blog).read(): break
+            await asyncio.sleep(0.1)
+        log = open(self.blog).read()
+        self.assertIn("SOUND|trade_box_evo", log)
+        self.assertNotIn("passwd", log); self.assertNotIn("SOUND|message", log)
 
 
 class TestOnlineAlerts(Base):
