@@ -10,7 +10,7 @@ Designed for a 640x480 screen, with a retro pixel interface and D-pad controls.
 
 - **Friends-only chat.** Create an account, add friends by username, and exchange messages. A sent message shows a check mark once your friend has opened it in the app.
 
-- **Group chats.** Choose *New group* on the friends screen, give it a name, and pick friends (up to 12 people in a group). Members can add their own friends, see who is in the group, and leave it from the group's People screen. Group messages pop up like any other message.
+- **Group chats.** Choose *New group* on the friends screen, give it a name, and pick friends (up to 12 people in a group). Members can add their own friends, see who is in the group, and leave it from the group's People screen. The names of everyone who has read your latest message show under it. Group messages pop up like any other message.
 
 - **Mute a chat.** Mute a friend (X on the friends list) or a group (on its People screen). Messages still arrive, without a pop-up, sound, vibration, or envelope icon.
 

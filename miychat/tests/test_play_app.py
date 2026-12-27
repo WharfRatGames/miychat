@@ -38,6 +38,12 @@ class PlayApp(TF.TestFilesApp):                       # crumbo (the app) is frie
         p = self.root + "/ra_args.log"
         return open(p).read().strip().splitlines() if os.path.exists(p) else []
 
+    async def ra_started(self):                     # the game starts in its own process, so it can be a moment behind the invitation
+        for _ in range(200):
+            if self.ra_args(): return self.ra_args()[0]
+            await asyncio.sleep(0.05)
+        self.fail("RetroArch was never started")
+
     async def bob_ws(self):                         # a second connection of bob, to send invitations to crumbo the way a host's msgd would
         c = await WSClient.connect(self.url); self.clients.append(c)
         await c.send({"t": "login", "user": "bob", "pass": "secret123"})
@@ -161,7 +167,7 @@ shot play_starting
         while inv["mode"] == "wait": inv = await self.bob.until("play_invite", 60)      # invited at once, the way in follows
         self.assertEqual((inv["from"], inv["game"], inv["system"], inv["core"], inv["mode"]), ("crumbo", GAME, "SFC", CORE, "direct"))
         self.assertEqual(inv["addr"], "203.0.113.7")
-        self.assertIn("-H", self.ra_args()[0])
+        self.assertIn("-H", await self.ra_started())
 
     async def test_play_together_from_the_conversation(self):
         open(self.root + "/Roms/SFC/" + GAME + ".zip", "wb").write(b"rom")
@@ -214,7 +220,7 @@ expect screen note
         self.assertEqual(rc, 0, err + out)
         inv = await self.bob.until("play_invite", 30)
         self.assertEqual((inv["mode"], inv["addr"], inv["port"]), ("lan", "10.1.2.3", 55435))
-        self.assertIn("-H", self.ra_args()[0])
+        self.assertIn("-H", await self.ra_started())
 
     async def invitation_note_in(self, font):                              # the Miyoos use the wide fonts: the note must fit in them too
         open(self.root + "/Roms/SFC/" + GAME + ".zip", "wb").write(b"rom")
@@ -343,7 +349,7 @@ shot play_starting
         while inv["mode"] == "wait": inv = await self.bob.until("play_invite", 60)      # invited at once, the way in follows
         self.assertEqual((inv["from"], inv["game"], inv["system"], inv["core"], inv["mode"]), ("crumbo", GAME, "SFC", "snes9x2010_libretro.so", "direct"))
         self.assertEqual(inv["addr"], "203.0.113.7")
-        self.assertIn("-H", self.ra_args()[0])
+        self.assertIn("-H", await self.ra_started())
 
     async def test_play_together_from_the_conversation(self):
         open(self.root + "/Roms/SFC/" + GAME + ".zip", "wb").write(b"rom")
@@ -396,7 +402,7 @@ expect screen note
         self.assertEqual(rc, 0, err + out)
         inv = await self.bob.until("play_invite", 30)
         self.assertEqual((inv["mode"], inv["addr"], inv["port"]), ("lan", "10.1.2.3", 55435))
-        self.assertIn("-H", self.ra_args()[0])
+        self.assertIn("-H", await self.ra_started())
 
     async def test_invitation_to_a_lan_game_says_so(self):
         open(self.root + "/Roms/SFC/" + GAME + ".zip", "wb").write(b"rom")

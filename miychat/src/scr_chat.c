@@ -63,6 +63,7 @@ static void key(int b) {
 }
 
 typedef struct { int h, bw, nl, nm; char lines[10][256]; } Lay;
+#define SEEN_LINES 8                                        /* room for a full group of the longest names */
 static const char *gm_label(const Friend *g, const char *user) {
     if (g) for (int i = 0; i < g->ngm; i++) if (!strcasecmp(g->gm[i].user, user)) return g->gm[i].display[0] ? g->gm[i].display : g->gm[i].user;
     return user;
@@ -76,6 +77,29 @@ static void layout(const Msg *m, Lay *L) {
     char clk[16]; fmt_clock(m->ts, clk); int sw = text_width(F.s16, clk) + (m->mine ? 8 + text_width(F.s16, "delivered") : 0);          /* room for the longest status word, so a bubble does not change width when it goes sent -> delivered -> read */ if (sw > tw) tw = sw;
     if (L->nm) { const Friend *g = model_friend(g_user); int nw = text_width(F.s16b, gm_label(g, m->from)); if (nw > tw) tw = nw; }
     L->bw = tw + 30; L->h = 6 + (L->nm ? font_height(F.s16b) + 2 : 0) + L->nl * font_height(F.s20) + 4 + font_height(F.s16) + 6 + 6;
+}
+
+/* a group: the newest of my messages that somebody has read (0: none). The names of its readers go under it; older ones just say "read" */
+static int has_read(const Friend *g, int i, long long id) { return strcasecmp(g->gm[i].user, M.user) && g->gm[i].upto >= id && id > g->gm[i].since; }       /* somebody who joined later has not seen it */
+static int any_read(const Friend *g, long long id) { if (g && g->group && id > 0) for (int i = 0; i < g->ngm; i++) if (has_read(g, i, id)) return 1; return 0; }
+static long long newest_read(const Conv *c, const Friend *g) {
+    long long id = 0; if (!g || !g->group) return 0;
+    for (int i = 0; i < c->n; i++) if (c->msgs[i].mine && c->msgs[i].id > id && any_read(g, c->msgs[i].id)) id = c->msgs[i].id;
+    return id;
+}
+static int seen_lines(const Friend *g, long long id, char out[SEEN_LINES][256], int *w) {
+    char t[400] = "seen by "; size_t n = strlen(t); int k = 0; *w = 0;
+    for (int i = 0; i < g->ngm; i++) if (has_read(g, i, id) && n < sizeof t) n += snprintf(t + n, sizeof t - n, "%s%s", k++ ? ", " : "", g->gm[i].display[0] ? g->gm[i].display : g->gm[i].user);
+    int nl = text_wrap(F.s16, t, 440, out, SEEN_LINES);
+    for (int i = 0; i < nl; i++) { int lw = text_width(F.s16, out[i]); if (lw > *w) *w = lw; }
+    return nl;
+}
+
+const char *chat_seen(void) {                               /* for the test script: the names shown now, "" when there are none */
+    static char out[400]; out[0] = 0; const Friend *g = model_friend(g_user); long long id = newest_read(model_conv(g_user), g); if (!id) return out;
+    char ln[SEEN_LINES][256]; int w, n = seen_lines(g, id, ln, &w); size_t k = 0;
+    for (int i = 0; i < n && k < sizeof out; i++) k += snprintf(out + k, sizeof out - k, "%s%s", i ? " " : "", ln[i]);
+    return out;
 }
 
 static void draw_bar(SDL_Surface *s) {
@@ -93,12 +117,23 @@ static void draw(SDL_Surface *s) {
     if (!(f && f->group)) ui_dot(s, SCR_W - 12 - text_width(F.s16, pr) - 28, 8, friend_state(f)); text_draw_shadow(s, F.s20b, 12, (TITLE_H - 4 - font_height(F.s20b)) / 2, f && f->display[0] ? f->display : g_user, C_WHITE, C_INK);
 
     int total = 0; static Lay L[MAX_MSGS];
+    char seen[SEEN_LINES][256]; int sw = 0; long long rid = newest_read(c, f); int sn = rid ? seen_lines(f, rid, seen, &sw) : 0, sh = sn ? 14 + sn * font_height(F.s16) : 0;
+    total += sh;
     for (int i = 0; i < c->n; i++) { layout(&c->msgs[i], &L[i]); total += L[i].h + 12; }
     int vis = area_bot() - AREA_TOP; int maxs = total > vis ? total - vis : 0; if (g_scroll > maxs) g_scroll = maxs; if (g_scroll < 0) g_scroll = 0;
     SDL_Rect clip = { 0, AREA_TOP, SCR_W, vis }; SDL_SetClipRect(s, &clip);
     int bottom = area_bot() + g_scroll;
     for (int i = c->n - 1; i >= 0; i--) {
-        const Msg *m = &c->msgs[i]; int y = bottom - L[i].h;
+        const Msg *m = &c->msgs[i];
+        if (sn && m->mine && m->id == rid) {
+            int bw = sw + 42, bx = SCR_W - 15 - bw, by = bottom - sh + 6;
+            if (bottom > AREA_TOP && by < area_bot()) {
+                gfx_box(s, bx, by, bw, sh - 6, 2, C_INK, C_PANEL, 2); ui_tick(s, bx + 9, by + 6, 0, 0x1c7a2c);
+                for (int k = 0; k < sn; k++) text_draw(s, F.s16, bx + 30, by + 4 + k * font_height(F.s16), seen[k], C_INK);
+            }
+            bottom -= sh;
+        }
+        int y = bottom - L[i].h, rd = m->state == 3 || (m->mine && any_read(f, m->id));
         if (m->sys) {
             if (y + L[i].h > AREA_TOP && y < area_bot()) { int bw = L[i].bw, bx = (SCR_W - bw) / 2; gfx_box(s, bx, y, bw, L[i].h, 2, C_INK, C_PANEL, 2); text_draw(s, F.s16, bx + 12, y + 4, L[i].lines[0], C_SUB); }
             bottom = y - 12; continue;
@@ -116,9 +151,9 @@ static void draw(SDL_Surface *s) {
                 int tx = bx + 15 + text_width(F.s16, clk) + 8;
                 if (m->state == 0) text_draw(s, F.s16, tx, ty, "...", sub);
                 else if (m->state < 0) text_draw(s, F.s16b, tx, ty, "failed", 0xffd0cc);
+                else if (rd) { ui_tick(s, tx, ty + 3, 0, 0xb4f06a); text_draw(s, F.s16, tx + 18, ty, "read", 0xb4f06a); }          /* a green check and "read" only once the friend has opened the message in the app */
                 else if (m->state == 1) text_draw(s, F.s16, tx, ty, "sent", sub);
                 else if (m->state == 2) text_draw(s, F.s16, tx, ty, "delivered", sub);
-                else if (m->state == 3) { ui_tick(s, tx, ty + 3, 0, 0xb4f06a); text_draw(s, F.s16, tx + 18, ty, "read", 0xb4f06a); }          /* a green check and "read" only once the friend has opened the message in the app */
             }
         }
         bottom = y - 12;

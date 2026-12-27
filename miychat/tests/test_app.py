@@ -214,6 +214,26 @@ shot friends_after
 
 
 class TestGroupChat(AppBase):
+    async def test_group_names_who_read_the_newest_message(self):
+        """The names go under the newest message of mine that somebody has read, and follow the readers; a refresh of the group or the friends list keeps them."""
+        import json
+        ev = lambda **k: "event " + json.dumps(k, separators=(",", ":")) + "\n"
+        mem = [{"user": u, "display": d} for u, d in (("crumbo", "crumbo"), ("ann", "Ann"), ("bob", "bob"))]
+        grp = dict(gid=1, name="Crew", owner="ann", members=mem)
+        msgs = [{"id": i, "from": f, "text": "m%d" % i, "ts": 1796427660 + i} for i, f in ((1, "crumbo"), (2, "ann"), (3, "crumbo"))]
+        s = "wait 1500\ndemo\n" + ev(t="friends", friends=[], groups=[grp]) + "key a\nexpect screen chat\n"
+        s += ev(t="group_history", gid=1, msgs=msgs, reads={"crumbo": 3, "ann": 0, "bob": 0}) + "expect seen\nshot seen_none\n"
+        s += ev(t="group_read", gid=1, by="ann", upto=2) + "expect seen seen by Ann\nshot seen_older\n"
+        s += ev(t="group_read", gid=1, by="crumbo", upto=3) + "expect seen seen by Ann\n"          # my own reading is not shown
+        s += ev(t="group_read", gid=1, by="bob", upto=3) + "expect seen seen by bob\n"
+        s += ev(t="group_read", gid=1, by="ann", upto=3) + "expect seen seen by Ann, bob\n"
+        s += ev(t="group", **grp) + "expect seen seen by Ann, bob\n" + ev(t="friends", friends=[], groups=[grp]) + "expect seen seen by Ann, bob\nshot seen_all\n"
+        s += ev(t="gmsg", gid=1, id=4, text="m4", ts=1796427670, **{"from": "crumbo"}) + "expect seen seen by Ann, bob\nshot seen_newer_sent\n"
+        late = dict(grp, members=mem + [{"user": "cat", "display": "cat", "since": 4}])                # joined after message 4
+        s += ev(t="group", **late) + ev(t="group_read", gid=1, by="cat", upto=4) + "expect seen seen by Ann, bob\n"
+        s += ev(t="gmsg", gid=1, id=5, text="m5", ts=1796427680, **{"from": "crumbo"}) + ev(t="group_read", gid=1, by="cat", upto=5) + "expect seen seen by cat\n"
+        rc, out, err = await self.run_app(s); self.assertEqual(rc, 0, err + out)
+
     async def test_group_chat_in_the_app(self):
         alice = await self.user("alice")
         async def make_group():
@@ -227,6 +247,7 @@ class TestGroupChat(AppBase):
             while True:
                 m = await self.until(alice, "gmsg")
                 if m["text"] == "hello group": break
+            await alice.send({"t": "group_read", "gid": 1, "upto": m["id"]})
             await alice.send({"t": "group_send", "gid": 1, "text": "welcome!"})
         script = LOGIN + """
 sync made
@@ -241,6 +262,7 @@ text hello group
 key start
 sync alice_done
 expect msg #1 welcome!
+expect seen seen by alice
 key down
 key right
 key right

@@ -65,9 +65,12 @@ static void read_group(const J *g) {
     Friend *f = model_friend(key);
     if (!f) { if (M.nf >= MAX_FRIENDS) return; f = &M.f[M.nf++]; memset(f, 0, sizeof *f); snprintf(f->user, sizeof f->user, "%s", key); }
     f->group = 1; f->gid = (int)gid; snprintf(f->display, sizeof f->display, "%s", j_str(g, "name", "Group")); snprintf(f->owner, sizeof f->owner, "%s", j_str(g, "owner", ""));
+    Friend was = *f;                                         /* the member list does not say who has read what: keep what we know */
     f->ngm = 0; f->online = 0; const J *ms = j_get(g, "members");
     for (const J *x = ms ? ms->child : NULL; x && f->ngm < MAX_GM; x = x->next) {
         snprintf(f->gm[f->ngm].user, 20, "%s", j_str(x, "user", "")); snprintf(f->gm[f->ngm].display, 24, "%s", j_str(x, "display", j_str(x, "user", ""))); f->gm[f->ngm].online = j_bool(x, "online", 0);
+        f->gm[f->ngm].since = j_int(x, "since", 0);
+        f->gm[f->ngm].upto = 0; for (int i = 0; i < was.ngm; i++) if (!strcasecmp(was.gm[i].user, f->gm[f->ngm].user)) f->gm[f->ngm].upto = was.gm[i].upto;
         if (f->gm[f->ngm].online && strcasecmp(f->gm[f->ngm].user, M.user)) f->online = 1;
         f->ngm++;
     }
@@ -89,6 +92,8 @@ static void apply_roster(const J *ev) {
         for (int i = 0; i < nold; i++) if (!strcmp(old[i].user, f->user)) { f->unread = old[i].unread; snprintf(f->preview, sizeof f->preview, "%s", old[i].preview); f->preview_ts = old[i].preview_ts; }
     }
     for (const J *c = j_get(ev, "groups") ? j_get(ev, "groups")->child : NULL; c && M.nf < MAX_FRIENDS; c = c->next) read_group(c);
+    for (int k = 0; k < M.nf; k++) if (M.f[k].group) for (int o = 0; o < nold; o++) if (!strcmp(old[o].user, M.f[k].user))          /* who has read what: only the history and "group_read" say it, so carry it over */
+        for (int i = 0; i < M.f[k].ngm; i++) for (int j = 0; j < old[o].ngm; j++) if (!strcasecmp(old[o].gm[j].user, M.f[k].gm[i].user)) M.f[k].gm[i].upto = old[o].gm[j].upto;
     for (const J *c = j_get(ev, "muted") ? j_get(ev, "muted")->child : NULL; c; c = c->next) if (c->t == J_STR) { Friend *f = model_friend(c->s); if (f) f->muted = 1; }
     for (const J *c = j_get(ev, "incoming") ? j_get(ev, "incoming")->child : NULL; c && M.ni < MAX_REQ; c = c->next) if (c->t == J_STR) snprintf(M.incoming[M.ni++], 20, "%s", c->s);
     for (const J *c = j_get(ev, "outgoing") ? j_get(ev, "outgoing")->child : NULL; c && M.no < MAX_REQ; c = c->next) if (c->t == J_STR) snprintf(M.outgoing[M.no++], 20, "%s", c->s);
@@ -211,8 +216,12 @@ int model_apply(const J *ev) {
         for (const J *r = arr ? arr->child : NULL; r; r = r->next) apply_msg_row(c, r, M.user);
         for (int i = 1; i < c->n; i++) { Msg x = c->msgs[i]; int k = i - 1; while (k >= 0 && c->msgs[k].id && x.id && c->msgs[k].id > x.id) { c->msgs[k + 1] = c->msgs[k]; k--; } c->msgs[k + 1] = x; }
         c->loaded = 1;
+        Friend *g = model_friend(key); const J *rd = j_get(ev, "reads");
+        if (g && rd) for (int i = 0; i < g->ngm; i++) { long long up = j_int(rd, g->gm[i].user, 0); if (up > g->gm[i].upto) g->gm[i].upto = up; }
     } else if (!strcmp(t, "group_read")) {
-        if (!strcasecmp(j_str(ev, "by", ""), M.user)) { char key[20]; snprintf(key, sizeof key, "#%lld", j_int(ev, "gid", 0)); Friend *g = model_friend(key); if (g) g->unread = 0; }      /* read on another device */
+        char key[20]; snprintf(key, sizeof key, "#%lld", j_int(ev, "gid", 0)); Friend *g = model_friend(key); const char *by = j_str(ev, "by", ""); long long up = j_int(ev, "upto", 0);
+        if (g && !strcasecmp(by, M.user)) g->unread = 0;                                          /* read on another device */
+        else if (g) for (int i = 0; i < g->ngm; i++) if (!strcasecmp(g->gm[i].user, by) && up > g->gm[i].upto) g->gm[i].upto = up;
     } else if (!strcmp(t, "sent") || !strcmp(t, "group_sent")) {
         int cid = (int)j_int(ev, "cid", 0);
         for (int i = 0; i < g_nconv; i++) for (int k = 0; k < g_conv[i].n; k++) { Msg *m = &g_conv[i].msgs[k]; if (m->mine && m->cid == cid && m->state == 0) { m->id = j_int(ev, "id", 0); m->ts = j_int(ev, "ts", m->ts); m->state = 1; } }

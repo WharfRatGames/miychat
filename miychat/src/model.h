@@ -12,7 +12,7 @@ typedef struct { char game[64], system[16], icon[12]; long long ts, total, d14; 
 typedef struct { char user[20], display[24], playing[64], system[16]; int online, idle, unread, nrecent, ra; long long last_seen, since, idle_since; char preview[64]; long long preview_ts; Played recent[5]; char status[44], bio[170];
     int icon, bg;                                            /* profile picture: 1-20 and background colour 1-7 (icon 0: none picked, a letter is shown) */
     int muted;                                               /* notifications for this chat are off (pop-up, sound, buzz); unread still counts */
-    int group, gid, ngm; char owner[20]; struct { char user[20], display[24]; int online; } gm[MAX_GM]; } Friend;   /* group: a group chat; its members are in gm */
+    int group, gid, ngm; char owner[20]; struct { char user[20], display[24]; int online; long long upto, since; } gm[MAX_GM]; } Friend;   /* group: a group chat; its members are in gm (upto: the last message that member has read; since: the newest one when they joined) */
 typedef struct { long long id; char from[20], text[256]; long long ts; int mine, state, cid, sys; } Msg;   /* state: 0 sending, 1 sent, 2 delivered, 3 read */
 typedef struct { char with[20]; Msg msgs[MAX_MSGS]; int n; int loaded; } Conv;
 

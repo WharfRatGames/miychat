@@ -120,7 +120,7 @@ void gfx_rect_alpha(SDL_Surface *s, int x0, int y0, int w, int h, uint32_t rgb, 
     int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
     if (SDL_MUSTLOCK(s)) SDL_LockSurface(s);
     for (int y = y0; y < y0 + h; y++) for (int x = x0; x < x0 + w; x++) {
-        if (x < 0 || y < 0 || x >= s->w || y >= s->h) continue;
+        if (x < s->clip_rect.x || y < s->clip_rect.y || x >= s->clip_rect.x + s->clip_rect.w || y >= s->clip_rect.y + s->clip_rect.h) continue;
         uint32_t *p = (uint32_t *)((uint8_t *)s->pixels + y * s->pitch + x * 4); uint8_t R, G, B;
         SDL_GetRGB(*p, s->format, &R, &G, &B);
         *p = SDL_MapRGB(s->format, (R * (255 - a) + r * a) / 255, (G * (255 - a) + g * a) / 255, (B * (255 - a) + b * a) / 255);

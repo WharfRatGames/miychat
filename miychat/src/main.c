@@ -83,12 +83,13 @@ static int run_script(const char *file, const char *outdir) {
             char fl[500]; snprintf(fl, sizeof fl, "%s/%s", outdir, arg ? arg : "sync"); int ok = 0;
             for (int t = 0; t < 15000 && !ok; t += 20) { pump_ipc(); SDL_Delay(20); FILE *g = fopen(fl, "r"); if (g) { fclose(g); ok = 1; } }
             if (!ok) { fprintf(stderr, "sync '%s' timed out\n", arg ? arg : ""); rc = 1; }
-        } else if (!strcmp(line, "expect")) {             /* expect screen NAME | nf N | msg USER TEXT | mine USER TEXT | conn STATE | xfer STATE */
+        } else if (!strcmp(line, "expect")) {             /* expect screen NAME | seen [seen by A, B] | nf N | msg USER TEXT | mine USER TEXT | conn STATE | xfer STATE */
             char what[32] = "", a1[200] = "", a2[300] = ""; int okx = 0;
             sscanf(arg ? arg : "", "%31s %199s %299[^\n]", what, a1, a2);
             for (int t = 0; t < 4000 && !okx; t += 20) {      /* give async updates a moment to arrive */
                 pump_ipc();
                 if (!strcmp(what, "screen")) okx = app_top() && !strcmp(app_top()->name, a1);
+                else if (!strcmp(what, "seen")) { char w[520]; snprintf(w, sizeof w, "%s%s%s", a1, a2[0] ? " " : "", a2); okx = !strcmp(chat_seen(), w); }      /* the names under my newest read message; nothing after "seen": no names */
                 else if (!strcmp(what, "nf")) okx = M.nf == atoi(a1);
                 else if (!strcmp(what, "conn")) okx = !strcmp(M.state, a1);
                 else if (!strcmp(what, "xfer")) {           /* expect xfer hash|wait|offer|active|p2pfail|done|failed|declined|cancelled */

@@ -76,4 +76,5 @@ void verify_open(void);                              /* the "enter the emailed c
 typedef struct { const char *title; const char *ok_label; char text[256]; int maxlen; int password; void (*cb)(const char *text, int ok, void *ud); void *ud; } KbdArg;
 void kbd_open(const KbdArg *a);
 void kbd_inject(const char *text);                  /* test hook: type text into the open keyboard */
+const char *chat_seen(void);
 #endif
