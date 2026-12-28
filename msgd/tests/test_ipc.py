@@ -403,13 +403,14 @@ class TestTradeSceneSound(Base):
         a, _ = await self.logged_in_app()
         await a.send({"t": "trade_sfx", "name": "../../etc/passwd"})
         await a.send({"t": "trade_sfx", "name": "message"})                     # not a trade sound
+        await a.send({"t": "bank_sfx", "name": "warm"}); await a.send({"t": "bank_sfx", "name": "warm"})          # loads the player, silently, once
         await a.send({"t": "trade_sfx", "name": "trade_box_evo"})
         for _ in range(40):
             if os.path.exists(self.blog) and "SOUND|trade_box_evo" in open(self.blog).read(): break
             await asyncio.sleep(0.1)
         log = open(self.blog).read()
         self.assertIn("SOUND|trade_box_evo", log)
-        self.assertNotIn("passwd", log); self.assertNotIn("SOUND|message", log)
+        self.assertNotIn("passwd", log); self.assertNotIn("SOUND|message", log); self.assertEqual(log.count("WARM"), 1)
 
 
 class TestOnlineAlerts(Base):
@@ -575,6 +576,11 @@ class TestApps(Base):
     async def test_open_app_is_shown_with_its_label(self):
         p = await self.pair()
         self.assertEqual((p["playing"], p["system"]), ("Mixtape Player", "APP"))
+
+    async def test_label_after_a_tab_is_read(self):
+        with open(self.root + "/Mixtape/config.json", "w") as f: f.write('{\n\t"label":\t"RedOnion Battery Monitor",\n\t"labelshort":\t"Battery"\n}\n')          # as OnionOS writes them
+        p = await self.pair()
+        self.assertEqual(p["playing"], "RedOnion Battery Monitor")
 
     async def test_miychat_itself_is_not_an_activity(self):
         os.unlink(self.proc + "/321/cwd")

@@ -1,3 +1,11 @@
+#include "app.h"
+#include <fcntl.h>
+#include <unistd.h>
+#ifdef __arm__
+#include <sys/ioctl.h>
+#include <linux/i2c.h>
+#include <linux/i2c-dev.h>
+#endif
 #include "ui.h"
 #include <stdio.h>
 #include <string.h>
@@ -35,7 +43,7 @@ int ui_set_font(int i) {
 
 int ui_init(const char *assets) {
     char want[40], p[400]; snprintf(g_assets, sizeof g_assets, "%s", assets); list_fonts();
-    cfg_get("font", want, sizeof want, "ShareTechMono");
+    cfg_get("font", want, sizeof want, "ShareTechMono"); if (getenv("MC_FONT")) snprintf(want, sizeof want, "%s", getenv("MC_FONT"));          /* MC_FONT: tests */
     for (int i = 0; i < g_nfl; i++) if (!strcmp(g_fl[i].name, want)) { snprintf(p, sizeof p, "%s/fonts/%s.dat", g_assets, want); if (!load_set(p)) { g_cur = i; return 0; } }
     snprintf(p, sizeof p, "%s/fonts.dat", g_assets);                    /* old layout / missing font: the single fallback file */
     return load_set(p);
@@ -80,22 +88,87 @@ void ui_title(SDL_Surface *s, const char *left, const char *right) {
 
 /* battery: OnionOS's batmon writes the level to /tmp/percBat (the Miyoo has no power_supply); /sys/class/power_supply is the fallback.
  * Test override: MIYCHAT_BATTERY_DIR holding percBat (and optionally status). -1 = nothing reported. Re-read every 30 s. */
+/* The charger: the Mini Plus has a power chip (AXP, i2c address 0x34) whose register 0 says "power connected" (OnionOS asks it the same way); the Mini has GPIO 59.
+ * 1 = plugged in (also when the battery is full). Read once a second. Tests: "Charging" or "Full" in the status file. */
+#ifdef __arm__
+static int axp_reg(int reg) {                                       /* -1 = no answer */
+    static int bad; if (bad >= 3) return -1;
+    int fd = open("/dev/i2c-1", O_RDWR | O_CLOEXEC); if (fd < 0) { bad = 3; return -1; }
+    unsigned char r = (unsigned char)reg, v = 0; struct i2c_msg m[2] = { { 0x34, 0, 1, &r }, { 0x34, I2C_M_RD, 1, &v } }; struct i2c_rdwr_ioctl_data d = { m, 2 };
+    ioctl(fd, I2C_TIMEOUT, 5); ioctl(fd, I2C_RETRIES, 1); int ok = ioctl(fd, I2C_RDWR, &d) >= 0; close(fd);
+    bad = ok ? 0 : bad + 1; return ok ? v : -1;
+}
+#else
+static int axp_reg(int reg) { (void)reg; return -1; }
+#endif
+static int charger_read(void) {
+    static int on; static Uint32 at; if (at && SDL_GetTicks() - at < 1000) return on;
+    at = SDL_GetTicks() | 1; char p[300], b[40] = ""; const char *ov = getenv("MIYCHAT_BATTERY_DIR"); FILE *f; on = 0;
+    if (ov) { snprintf(p, sizeof p, "%s/status", ov); if ((f = fopen(p, "r"))) { if (fgets(b, sizeof b, f)) on = !strncmp(b, "Charging", 8) || !strncmp(b, "Full", 4); fclose(f); } return on; }
+    int v = axp_reg(0); if (v >= 0) return on = (v & 0xA0) != 0;                                     /* power on the charging port or on USB */
+    if ((f = fopen("/sys/devices/gpiochip0/gpio/gpio59/value", "r"))) { on = fgetc(f) == '1'; fclose(f); return on; }
+    if ((f = fopen("/sys/class/power_supply/battery/status", "r"))) { if (fgets(b, sizeof b, f)) on = !strncmp(b, "Charging", 8) || !strncmp(b, "Full", 4); fclose(f); }
+    return on;
+}
 static int battery_read(int *charging) {
-    static int pct = -2, chg = 0; static Uint32 at = 0;
-    if (pct != -2 && SDL_GetTicks() - at < 30000) { *charging = chg; return pct; }
-    at = SDL_GetTicks(); pct = -1; chg = 0;
-    const char *ov = getenv("MIYCHAT_BATTERY_DIR"); char p[300], b[40];
+    static int pct = -2, was; static Uint32 at = 0; int chg = *charging = charger_read();
+    if (pct != -2 && chg == was && SDL_GetTicks() - at < (chg ? 5000 : 30000)) return pct;
+    int old = pct; at = SDL_GetTicks(); pct = -1; was = chg;
+    const char *ov = getenv("MIYCHAT_BATTERY_DIR"); char p[300];
     const char *d[] = { ov, "/tmp", "/sys/class/power_supply/battery", "/sys/class/power_supply/BAT0" };
     for (int i = 0; i < 4; i++) if (d[i]) {
         if (ov && i > 0) break;                                    /* tests look only where told */
         snprintf(p, sizeof p, "%s/%s", d[i], i < 2 ? "percBat" : "capacity"); FILE *f = fopen(p, "r"); if (!f) continue;
-        int v = -1; if (fscanf(f, "%d", &v) != 1) v = -1; fclose(f); if (v < 0 || v > 100) continue;
-        pct = v; snprintf(p, sizeof p, "%s/status", d[i]); f = fopen(p, "r");
-        if (f) { if (fgets(b, sizeof b, f)) chg = !strncmp(b, "Charging", 8) || !strncmp(b, "Full", 4); fclose(f); }
-        break;
+        int v = -1; if (fscanf(f, "%d", &v) != 1) v = -1; fclose(f);
+        if (v > 100 && chg) { v = axp_reg(0xB9); v = v >= 0 && (v & 127) <= 100 ? v & 127 : old; }          /* some OnionOS versions write 500 while charging: ask the power chip, else keep the last level */
+        if (v < 0 || v > 100) continue;
+        pct = v; break;
     }
-    *charging = chg; return pct;
+    return pct;
 }
+
+/* ---------- charging, as on a cell phone from the 2000s ---------- */
+#define CH_BAR 480                                                  /* ms per bar of the small icon */
+#define CH_POP 360                                                  /* ms per bar of the pop-up */
+#define CH_SHOW 4000
+static Uint32 g_pop_at; static int g_pop;                           /* the pop-up is up since g_pop_at */
+static int ch_bars(int pct, int n) { int b = (pct * n + 99) / 100; return b < 1 ? 1 : b > n ? n : b; }
+/* bars lit now: from the real level up to all n, then again; full = all, standing still */
+static int ch_step(int pct, int n, Uint32 t, int ms) { if (pct >= 100) return n; int b = ch_bars(pct, n); if (b > n - 1) b = n - 1; return b + (int)(t / ms) % (n - b + 1); }
+/* called all the time: opens the pop-up when the charger is plugged in and when the battery gets full, closes it, and asks for a redraw only when a picture changes */
+void ui_charge_tick(void) {
+    static int was = -1, full, step; int chg, pct = battery_read(&chg); Uint32 now = SDL_GetTicks();
+    if (was >= 0 && chg && pct >= 0 && (!was || (pct >= 100 && !full))) { g_pop = 1; g_pop_at = now; app_dirty(); }
+    if (was != chg) app_dirty();
+    if (g_pop && (!chg || now - g_pop_at >= CH_SHOW)) { g_pop = 0; app_dirty(); }
+    was = chg; full = chg && (full || pct >= 100);          /* once per plugging in, also when it hovers around 100% */
+    int st = g_pop ? 1000 + (int)((now - g_pop_at) / CH_POP) : 0; if (chg && pct >= 0 && pct < 100 && app_top() == &scr_friends) st += 2000 + (int)(now / CH_BAR) % 60 * 100;
+    if (st != step) { step = st; app_dirty(); }
+}
+int ui_charge_close(void) { int up = g_pop; g_pop = 0; return up; }          /* a button closes the pop-up: 1 = it was up */
+static void ch_art(SDL_Surface *s, const char *const *r, int n, int x, int y, int px, uint32_t c) { for (int j = 0; j < n; j++) for (int i = 0; r[j][i]; i++) if (r[j][i] == '#') gfx_rect(s, x + i * px, y + j * px, px, px, c); }
+void ui_charge_draw(SDL_Surface *s) {
+    if (!g_pop) return;
+    const uint32_t DK = 0x1d2a0b, LCD = 0xa9bf52, LO = 0x95ab42; const int x = 150, y = 112, w = 340, h = 230, bx = x + 74, by = y + 68, n = 6;
+    int chg, pct = battery_read(&chg); if (pct < 0) return;
+    Uint32 t = SDL_GetTicks() - g_pop_at; int full = pct >= 100, lit = ch_step(pct, n, t, CH_POP);
+    gfx_selband(0, 0); gfx_rect_alpha(s, 0, TITLE_H, SCR_W, SCR_H - TITLE_H, 0x001428, 102);
+    gfx_rect(s, x + 6, y + 6, w, h, 0x0a1a2a); gfx_rect(s, x, y, w, h, C_INK); gfx_rect(s, x + 4, y + 4, w - 8, h - 8, 0xc9ced6); gfx_rect(s, x + 4, y + 4, w - 8, 4, 0xeef1f5);
+    gfx_rect(s, x + 14, y + 14, w - 28, h - 28, DK); gfx_rect(s, x + 18, y + 18, w - 36, h - 36, LCD);
+    for (int i = x + 18; i < x + w - 18; i += 4) gfx_rect(s, i, y + 18, 1, h - 36, LO);
+    for (int j = y + 18; j < y + h - 18; j += 4) gfx_rect(s, x + 18, j, w - 36, 1, LO);
+    const char *l = full ? "Battery full" : "Charging"; text_draw(s, F.s20b, x + (w - text_width(F.s20b, l)) / 2, y + 44 - font_height(F.s20b) / 2, l, DK);
+    gfx_rect(s, bx + 4, by, 172, 4, DK); gfx_rect(s, bx + 4, by + 72, 172, 4, DK); gfx_rect(s, bx, by + 4, 4, 68, DK); gfx_rect(s, bx + 176, by + 4, 4, 18, DK); gfx_rect(s, bx + 176, by + 54, 4, 18, DK);
+    gfx_rect(s, bx + 180, by + 20, 12, 4, DK); gfx_rect(s, bx + 180, by + 52, 12, 4, DK); gfx_rect(s, bx + 192, by + 24, 4, 28, DK);
+    for (int i = 0; i < n; i++) {
+        int X = bx + 12 + i * 27; if (i < lit) { gfx_rect(s, X, by + 12, 20, 52, DK); continue; }
+        for (int q = 0; q < 13; q++) for (int r = q % 2; r < 5; r += 2) gfx_rect(s, X + r * 4, by + 12 + q * 4, 4, 4, 0x8da23c);          /* an unlit LCD bar still shows a little */
+    }
+    static const char *const PLUG[] = { "..#..#..", "..#..#..", ".######.", ".######.", ".######.", "..####..", "...##...", "...##..." };
+    if (!full) ch_art(s, PLUG, 8, x + 28, by + 20 - ((t / CH_POP) % 2 ? 4 : 0), 4, DK);
+    char p[8]; snprintf(p, sizeof p, "%d%%", pct); text_draw(s, F.s24b, x + (w - text_width(F.s24b, p)) / 2, y + 182 - font_height(F.s24b) / 2, p, DK);
+}
+
 /* WiFi bars 0..4 from /proc/net/wireless (signal level, dBm); -1 = no wireless interface. Test override: MIYCHAT_WIRELESS (file in the same format). Re-read every 10 s. */
 static int wifi_read(void) {
     static int bars = -2; static Uint32 at = 0;
@@ -113,8 +186,12 @@ static int wifi_read(void) {
 }
 /* title bar with WiFi bars + battery icon and % at the LEFT of the right-hand text */
 void ui_title_bat(SDL_Surface *s, const char *left, const char *right) {
-    ui_title(s, left, right);
-    int chg, pct = battery_read(&chg), bars = wifi_read(); if (pct < 0 && bars < 0) return;
+    int chg, pct = battery_read(&chg), bars = wifi_read(); char fit[100]; snprintf(fit, sizeof fit, "%s", right ? right : "");
+    { char t[16]; snprintf(t, sizeof t, "%d%%", pct);                /* wide fonts: "3 online  1 idle  2 requests" loses its last part before anything runs into the title */
+      int icons = (pct >= 0 ? text_width(F.s16, t) + 54 + (chg ? 16 : 0) : 0) + (bars >= 0 ? 40 : 0) + 34, room = SCR_W - 12 - text_width(F.s24b, left) - 12 - icons; char *cut;
+      while (icons > 34 && text_width(F.s16, fit) > room && (cut = strstr(fit, "  "))) { for (char *n; (n = strstr(cut + 2, "  ")); ) cut = n; *cut = 0; } }
+    right = fit; ui_title(s, left, right);
+    if (pct < 0 && bars < 0) return;
     int rw = right && right[0] ? text_width(F.s16, right) + 22 : 0, th = font_height(F.s16), cy = (TITLE_H - 4) / 2;
     int x = SCR_W - 12 - rw;                                       /* everything below grows to the left of this edge */
     if (pct >= 0) {
@@ -122,10 +199,10 @@ void ui_title_bat(SDL_Surface *s, const char *left, const char *right) {
         x -= text_width(F.s16, t); text_draw(s, F.s16, x, cy - th / 2, t, pct <= 20 && !chg ? 0xffd0cc : C_WHITE);
         int bx = x - 14 - 40;                                       /* cell 40 wide incl. border, nub 4 */
         gfx_rect(s, bx, cy - 11, 38, 22, C_WHITE); gfx_rect(s, bx + 3, cy - 8, 32, 16, C_INK); gfx_rect(s, bx + 38, cy - 5, 4, 10, C_WHITE);
-        int fw = 28 * pct / 100; if (pct > 0 && fw < 4) fw = 4;
-        uint32_t col = chg ? 0x58e03a : pct <= 20 ? 0xff5a4d : 0x58e03a;
-        for (int px = 0; px < fw; px += 7) gfx_rect(s, bx + 5 + px, cy - 6, (px + 5 < fw ? 5 : fw - px), 12, col);
-        if (chg) { gfx_rect(s, bx + 17, cy - 8, 4, 8, C_WHITE); gfx_rect(s, bx + 15, cy - 1, 6, 3, C_WHITE); gfx_rect(s, bx + 17, cy + 1, 4, 7, C_WHITE); }
+        int lit = chg ? ch_step(pct, 4, SDL_GetTicks(), CH_BAR) : ch_bars(pct, 4); if (!pct && !chg) lit = 0;
+        for (int i = 0; i < lit; i++) gfx_rect(s, bx + 5 + i * 7, cy - 6, 6, 12, pct <= 20 && !chg ? 0xff5a4d : 0x58e03a);
+        static const char *const BOLT[] = { "...##", "..##.", ".##..", "#####", "..##.", ".##..", "##..." };
+        if (chg) { ch_art(s, BOLT, 7, bx - 16, cy - 7, 2, 0xffdf4d); bx -= 16; }
         x = bx;
     }
     if (bars >= 0) {
@@ -237,6 +314,7 @@ void ui_badge(SDL_Surface *s, int right_x, int y, const char *text) {
 void ui_fit(const Font *f, const char *in, int max_w, char *out, int cap) {
     snprintf(out, cap, "%s", in);
     if (text_width(f, out) <= max_w) return;
+    text_check("cut", in);
     int n = (int)strlen(out);
     while (n > 0) {
         n--; while (n > 0 && ((unsigned char)out[n] & 0xC0) == 0x80) n--;          /* don't cut a UTF-8 char in half */
@@ -268,4 +346,12 @@ void ui_marquee(SDL_Surface *s, const Font *f, int x, int y, int w, const char *
     text_draw(s, f, x - (int)off, y, text, color);
     SDL_SetClipRect(s, &old);
     app_animate();
+}
+
+/* one line that must stay whole: letters move up to 4 px closer together before anything is cut (wide fonts in narrow places) */
+void ui_text_fit(SDL_Surface *s, const Font *f, int x, int y, int max_w, const char *t, uint32_t c) {
+    int n = (int)strlen(t), over = text_width(f, t) - max_w; char b[300], one[2] = "";
+    if (over <= 0 || n < 2) { text_draw(s, f, x, y, t, c); return; }
+    if (over > 4 * (n - 1)) { ui_fit(f, t, max_w, b, sizeof b); text_draw(s, f, x, y, b, c); return; }
+    for (int i = 0, w = 0; i < n; i++) { one[0] = t[i]; text_draw(s, f, x + w - over * i / (n - 1), y, one, c); w += text_width(f, one); }
 }

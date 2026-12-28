@@ -57,6 +57,19 @@ class BankApp(TF.TestFilesApp):
                       "expect screen bank_confirm\nkey right\nshot bank_confirm_out\nkey left\nkey a\nexpect screen bank_move\n" + shots("bank_out", [700, 1400, 2700, 3000, 3800, 4850, 5700]) + "wait 2600\nshot bank_y\nexpect screen bank_done\nshot bank_done_out\nkey a\nexpect screen bank\nwait 500\nshot bank_empty_again\nkey b\nexpect screen profile\n", timeout=80)
         b = open_(self.red); check_sums(self, bytearray(b)); self.assertEqual(sorted(b[0x2F2D:0x2F30]), sorted([PIKA, EEVEE, KADABRA])); self.assertEqual(self.rows(), [])
 
+    async def test_app_pictures_in_recent_activity(self):
+        """the Miyoo sends the picture of each app in the recent list: found by its label, and by its folder name (recorded by helpers before 2026-12-28)"""
+        from PIL import Image
+        self.env["MC_ROOT"] = self.root
+        for d, cfg in (("BatteryMonitorUI", '{\n\t"label":\t"RedOnion Battery Monitor",\n\t"icon":\t"%s/Icons/battery.png"\n}' % self.root), ("BetterWifi", '{\n\t"label":\t"Better WiFi",\n\t"icon":\t"icon/icon.png"\n}')):
+            self.write(self.root + "/App/%s/config.json" % d, cfg.encode())
+        os.makedirs(self.root + "/Icons"); os.makedirs(self.root + "/App/BetterWifi/icon")
+        Image.new("RGBA", (72, 72), (220, 60, 40, 255)).save(self.root + "/Icons/battery.png"); Image.new("RGBA", (100, 100), (40, 160, 90, 255)).save(self.root + "/App/BetterWifi/icon/icon.png")
+        for i, g in enumerate(("BatteryMonitorUI", "Better WiFi")): self.srv.db.execute("INSERT INTO sessions(user,game,system,start,end) VALUES('crumbo',?,'APP',?,?)", (g, int(time.time()) - 900 + i, int(time.time()) - 300 + i))
+        await self.go(OPEN.split("expect screen profile")[0] + "expect screen profile\nwait 1500\nkey b\nexpect screen friends\nkey a\nexpect screen profile\nshot act_ask\nwait 1200\nshot act_app_icons\n")
+        self.assertEqual([bool(e.get("icon")) for e in self.srv.activity("crumbo")], [True, True])
+        im = Image.open(self.out + "/act_app_icons.bmp").convert("RGB"); self.assertEqual((im.getpixel((48, 188)), im.getpixel((48, 244))), ((40, 160, 90), (220, 60, 40)))          # and they are shown at once
+
     async def test_a_full_bank_boxes_and_list(self):
         self.fill(100); self.srv.db.execute("UPDATE bank SET state='out',op='00000000000000ff',to_game='red' WHERE id='0000000000000003'")
         await self.go(OPEN + "shot bank_boxes\nkey r\nkey down\nshot bank_sea\nkey x\nexpect screen bank_msg\nshot bank_full\nkey a\nexpect screen bank\nkey l\nkey right\nkey right\nkey a\nexpect screen bank_lock\nshot bank_lock\nkey a\nexpect screen bank\nkey y\nshot bank_list\nkey up\nkey up\nkey up\nwait 600\nshot bank_list_end\n")

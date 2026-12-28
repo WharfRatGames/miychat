@@ -477,7 +477,7 @@ static void fm_draw(SDL_Surface *s) {
     gfx_selband(0, 0);
     gfx_rect_alpha(s, 0, 0, SCR_W, SCR_H - HINTS_H, 0x001428, 140);
     static const char *const lab[FM_N] = { "Chat", "Quick reply", "Send file", "Play together", "Trade Pokemon", "RetroAchievements", "View profile", "Mute", "Remove friend" };
-    const Friend *f = model_friend(g_mu); const int x = 150, w = 340, rh = 36, hh = 34, y = 46, h = hh + FM_N * rh + 8;
+    const Friend *f = model_friend(g_mu); const int x = 105, w = 430, rh = 36, hh = 34, y = 46, h = hh + FM_N * rh + 8;
     gfx_rect(s, x + 5, y + 5, w, h, 0x0a1a2a); gfx_box(s, x, y, w, h, 4, C_INK, C_PANEL, 0); gfx_rect(s, x + 4, y + 4, w - 8, hh - 4, C_TITLE);
     char nm[40]; ui_fit(F.s20b, f && f->display[0] ? f->display : g_mu, w - 24, nm, sizeof nm); text_draw(s, F.s20b, x + 12, y + 4 + (hh - 4 - font_height(F.s20b)) / 2, nm, C_WHITE);
     for (int i = 0; i < FM_N; i++) {

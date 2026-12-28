@@ -107,7 +107,7 @@ static void norm_name(const char *in, char *out, size_t cap) {
     out[k] = 0;
 }
 static const char *sd_root(void) { const char *r = getenv("MC_ROOT"); return r && *r ? r : "/mnt/SDCARD"; }
-/* an app's picture: App/<folder>/config.json has "label" (what is shown as the game name) and "icon" (relative to the folder, or absolute) */
+/* an app's picture: App/<folder>/config.json has "label" (what is shown as the game name; older helpers recorded the folder name for some apps) and "icon" (relative to the folder, or absolute) */
 static int app_icon_path(const char *label, char *path, size_t cap) {
     char dir[300]; snprintf(dir, sizeof dir, "%s/App", sd_root()); DIR *d = opendir(dir); if (!d) return 0; struct dirent *e; int found = 0;
     while (!found && (e = readdir(d))) {
@@ -115,7 +115,7 @@ static int app_icon_path(const char *label, char *path, size_t cap) {
         char cf[700]; snprintf(cf, sizeof cf, "%s/%s/config.json", dir, e->d_name); FILE *f = fopen(cf, "r"); if (!f) continue;
         char buf[3000]; size_t n = fread(buf, 1, sizeof buf - 1, f); fclose(f); buf[n] = 0; J *j = j_parse(buf);
         if (j) { const char *lb = j_str(j, "label", ""), *ic = j_str(j, "icon", "");
-                 if ((!strcmp(lb, label) || (!lb[0] && !strcmp(e->d_name, label))) && ic[0]) { if (ic[0] == '/') snprintf(path, cap, "%s", ic); else snprintf(path, cap, "%s/%s/%s", dir, e->d_name, ic); found = 1; }
+                 if ((!strcmp(lb, label) || !strcmp(e->d_name, label)) && ic[0]) { if (ic[0] == '/') snprintf(path, cap, "%s", ic); else snprintf(path, cap, "%s/%s/%s", dir, e->d_name, ic); found = 1; }
                  j_free(j); }
     }
     closedir(d); return found;
@@ -171,4 +171,5 @@ void gicon_scan(void) {
         size_t n = png_encode(rgb, png); b64enc(png, n, b64); jesc(eg, sizeof eg, p->game); jesc(es, sizeof es, p->system);
         snprintf(line, sizeof line, "{\"t\":\"game_icon\",\"game\":\"%s\",\"system\":\"%s\",\"png\":\"%s\"}", eg, es, b64); ipc_send(line); sent++;
     }
+    if (sent) ipc_send("{\"t\":\"roster\"}");                          /* the list again, now with these pictures (and then the next three) */
 }

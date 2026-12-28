@@ -71,7 +71,13 @@ void gfx_selband(int y0, int y1) { g_band0 = y0; g_band1 = y1; }
 static uint32_t on_blue(uint32_t c) {                                         /* the row colours that would vanish on the blue bar */
     switch (c) { case 0x10223a: return 0xffffff; case 0x3a5f80: return 0xcfe6fb; case 0xe2483d: return 0xffb3ad; case 0x1f8a2c: return 0xa9f0b4; case 0x2a9a2f: return 0xa9f0b4; default: return c; }
 }
+/* tests set MC_TEXTCHECK=file: every text that leaves the screen or is shortened is written there */
+void text_check(const char *what, const char *text) {
+    static const char *p; static int init; if (!init) { p = getenv("MC_TEXTCHECK"); init = 1; } if (!p) return;
+    FILE *f = fopen(p, "a"); if (f) { fprintf(f, "%s\t%s\t%s\n", app_screen_name(), what, text); fclose(f); }
+}
 void text_draw(SDL_Surface *s, const Font *f, int x, int y, const char *text, uint32_t rgb) {
+    if (s->w == 640 && (x + text_width(f, text) > s->w || y + font_height(f) > s->h)) text_check("off", text);
     if (y >= g_band0 && y < g_band1) rgb = on_blue(rgb);
     uint32_t px = map(s, rgb); const unsigned char *p = (const unsigned char *)text;
     if (SDL_MUSTLOCK(s)) SDL_LockSurface(s);

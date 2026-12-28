@@ -33,6 +33,7 @@ static void pump_ipc(void) {
     int guard = 0; J *ev;
     while (guard++ < 40 && (ev = ipc_next())) { app_event(ev); j_free(ev); }
     if (ota_poll()) app_dirty();
+    ui_charge_tick();
     { static int prompted = 0;                          /* start-up check found a newer version: ask once, before login too */
       if (!prompted && O.state == OTA_AVAILABLE && O.silent) { prompted = 1; if (app_top() != &scr_update) app_push(&scr_update, NULL); app_dirty(); } }
     if (!g_demo && !ipc_connected() && M.msgd_up) { M.msgd_up = 0; snprintf(M.state, sizeof M.state, "offline"); app_route(); app_dirty(); }

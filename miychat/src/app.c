@@ -19,6 +19,7 @@ void app_quit(void) { g_run = 0; }
 void app_restart(void) { app_exit_code = 42; g_run = 0; }          /* launch.sh starts the (updated) app again */
 int app_running(void) { return g_run; }
 const Screen *app_top(void) { return g_depth ? g_stack[g_depth - 1].s : NULL; }
+const char *app_screen_name(void) { const Screen *t = app_top(); return t ? t->name : "-"; }
 int app_depth(void) { return g_depth; }
 
 void app_push(const Screen *s, void *arg) { if (g_depth >= MAXDEPTH) return; g_stack[g_depth].s = s; g_stack[g_depth].arg = arg; g_depth++; if (s->enter) s->enter(arg); g_dirty = 1; }
@@ -31,8 +32,8 @@ void app_pop_to(const Screen *s) {
 void app_replace(const Screen *s, void *arg) { if (g_depth) g_depth--; app_push(s, arg); }
 void app_reset(const Screen *s, void *arg) { g_depth = 0; app_push(s, arg); }
 
-void app_key(int b) { const Screen *t = app_top(); if (t && t->key) t->key(b); g_dirty = 1; }
-void app_draw(SDL_Surface *s) { const Screen *t = app_top(); if (t) t->draw(s); }
+void app_key(int b) { if (ui_charge_close() && b != B_MENU) { g_dirty = 1; return; } const Screen *t = app_top(); if (t && t->key) t->key(b); g_dirty = 1; }
+void app_draw(SDL_Surface *s) { const Screen *t = app_top(); if (t) t->draw(s); ui_charge_draw(s); }
 
 static void open_chat_request(void);
 void app_event(const J *ev) {

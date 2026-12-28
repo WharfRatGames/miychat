@@ -201,7 +201,7 @@ class TestBattery(unittest.TestCase):
         import hashlib
         with tempfile.TemporaryDirectory() as t:
             env = dict(os.environ, SDL_VIDEODRIVER="dummy", MC_ASSETS=os.path.join(os.path.dirname(APP)), MIYCHAT_ROOT=t,
-                       MIYCHAT_BATTERY_DIR=os.path.join(t, "none"), MIYCHAT_WIRELESS=os.path.join(t, "nowl"))
+                       MIYCHAT_BATTERY_DIR=os.path.join(t, "none"), MIYCHAT_WIRELESS=os.path.join(t, "nowl"), MIYCHAT_SOCK=os.path.join(t, "no.sock"))
             if wl is not None: open(t + "/wl", "w").write("Inter-| sta\n face | tus\n wlan0: 0000   88.  %s.  -256.  0 0 0 0 0 0\n" % wl); env["MIYCHAT_WIRELESS"] = t + "/wl"
             if bat:
                 os.mkdir(t + "/b"); open(t + "/b/percBat", "w").write("%d\n" % bat[0]); open(t + "/b/status", "w").write(bat[1] + "\n"); env["MIYCHAT_BATTERY_DIR"] = t + "/b"
@@ -212,6 +212,29 @@ class TestBattery(unittest.TestCase):
     def test_battery_icon_drawn_only_when_reported(self):
         none = self.shot(None); a = self.shot((87, "Discharging")); b = self.shot((15, "Discharging")); c = self.shot((87, "Charging"))
         self.assertEqual(len({none, a, b, c}), 4)
+
+    def test_charger_opens_the_pop_up_for_four_seconds_and_again_when_full(self):
+        """plugged in: "Charging" for 4 s, a button closes it; 100%: "Battery full" for 4 s, once; the small icon keeps filling"""
+        import shutil, time
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as t:
+            os.mkdir(t + "/b"); put = lambda n, v: (open(t + "/b/." + n, "w").write(v), os.replace(t + "/b/." + n, t + "/b/" + n)); put("percBat", "64"); put("status", "Discharging")
+            env = dict(os.environ, SDL_VIDEODRIVER="dummy", MC_ASSETS=os.path.dirname(APP), MIYCHAT_ROOT=t, MIYCHAT_BATTERY_DIR=t + "/b", MIYCHAT_WIRELESS=t + "/wl", MIYCHAT_SOCK=t + "/no.sock"); open(t + "/wl", "w").write(" wlan0: 0000   88.  -50.  -256.  0 0 0 0 0 0\n")
+            open(t + "/s.txt", "w").write("demo\nwait 1200\nshot off\nsync plug\nwait 1500\nshot pop\nwait 360\nshot pop2\nkey down\nshot closed\nsync again\nwait 1500\nsync plug2\nwait 1300\nshot open2\nwait 4100\n" + "".join("shot run%d\nwait 480\n" % i for i in range(3)) + "sync full\nwait 5300\nshot full\nwait 4100\nshot gone\nwait 1500\nshot still\n")
+            pr = subprocess.Popen([APP, "--script", t + "/s.txt", "--out", t], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            def after(shot, name, *vals):
+                for _ in range(400):
+                    if os.path.exists(t + "/%s.bmp" % shot): break
+                    time.sleep(.05)
+                for v in vals: put(*v)
+                open(t + "/" + name, "w").close()
+            after("off", "plug", ("status", "Charging")); after("closed", "again", ("status", "Discharging")); time.sleep(1.4); after("closed", "plug2", ("status", "Charging")); after("run2", "full", ("percBat", "100"), ("status", "Full"))
+            out, err = pr.communicate(timeout=60); self.assertEqual(pr.returncode, 0, out + err)
+            lcd = {n: Image.open(t + "/%s.bmp" % n).convert("RGB").getpixel((172 + 3, 332 - 20)) == (0xa9, 0xbf, 0x52) for n in ("off", "pop", "pop2", "closed", "open2", "run0", "full", "gone", "still")}
+            self.assertEqual(lcd, dict(off=False, pop=True, pop2=True, closed=False, open2=True, run0=False, full=True, gone=False, still=False))
+            md = lambda n: Image.open(t + "/%s.bmp" % n).crop((0, 0, 640, 36)).tobytes()
+            self.assertGreater(len({md("run%d" % i) for i in range(3)}), 1); self.assertEqual(md("gone"), md("still"))
+            if os.environ.get("KEEP_SHOTS"): [shutil.copy(t + "/%s.bmp" % n, os.environ["KEEP_SHOTS"] + "/chg_%s.bmp" % n) for n in lcd]
 
     def test_wifi_bars_follow_signal_and_hide_without_interface(self):
         none = self.shot(None); shots = [self.shot(None, w) for w in ("-50", "-60", "-70", "-80", "-95")]

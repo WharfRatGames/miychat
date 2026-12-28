@@ -112,7 +112,7 @@ static void bk_draw(SDL_Surface *s) {
             int x = 15 + (i % 4) * 305 / 2, x1 = 15 + (i % 4 + 1) * 305 / 2, y = 89 + i / 4 * 52, k = bx * PER + i, on = k == g_sel; gfx_rect(s, x, y, x1 - x, 52, on ? C_SELBAR : (i + i / 4) % 2 ? WALL[bx].b : WALL[bx].a);
             if (k >= g_n) continue;
             const BItem *e = &g_b[k]; int ok = !strcmp(e->state, "held"); icon(s, x + 4, y + 6, 40, e);
-            ui_fit(F.s16b, pk_name(e->mon), x1 - x - 52, f, sizeof f); text_draw(s, F.s16b, x + 48, y + 5, f, on ? C_WHITE : ok ? C_INK : 0x7a8a98);
+            ui_text_fit(s, F.s16b, x + 47, y + 5, x1 - x - 49, pk_name(e->mon), on ? C_WHITE : ok ? C_INK : 0x7a8a98);
             if (ok) snprintf(t, sizeof t, "L%d", pk_level(e->mon)); else snprintf(t, sizeof t, in_trade(e) ? "trading" : "moving"); text_draw(s, F.s16, x + 48, y + 27, t, on ? 0xcfe6fb : ok ? C_SUB : C_RED);
         }
         gfx_box(s, 12, 362, SCR_W - 24, 66, 3, C_INK, C_WHITE, 3);
@@ -218,7 +218,7 @@ static void mo_draw(SDL_Surface *s) {
 static const Screen scr_mons = { "bank_mons", mo_enter, mo_draw, mo_key, NULL };
 
 /* ---------- 5. confirm ---------- */
-static void cf_enter(void *a) { (void)a; g_cs = 0; }
+static void cf_enter(void *a) { (void)a; g_cs = 0; ipc_send("{\"t\":\"bank_sfx\",\"name\":\"warm\"}"); }          /* the scene's sound must start with the scene */
 static void go(void) {
     char l[160]; const BItem *m = item(); g_mv.st = MV_ASK; g_mv.ack = 0; g_mv.t = 0; g_mv.op[0] = 0; g_mv.full = 0;
     if (g_mv.in) {
@@ -250,7 +250,7 @@ static void cf_draw(SDL_Surface *s) {
         text_draw(s, F.s16, 16, 274, "Put it in:", C_SUB);
         for (int i = 0; i < 2; i++) { int on = (i == 0) == g_dest; const char *l = i ? "PC box" : "Party"; gfx_box(s, 200 + i * 214, 266, 214, 36, 3, C_INK, on ? C_SELBAR : C_PANEL, 0); text_draw(s, F.s16b, 307 + i * 214 - text_width(F.s16b, l) / 2, 266 + (36 - font_height(F.s16b)) / 2, l, on ? C_WHITE : C_INK); }
     }
-    text_draw(s, F.s16b, 16, 226, "The game will start from your last in-game save.", C_INK);
+    wrapped(s, F.s16b, 16, 226, SCR_W - 32, "The game starts from your last in-game save.", C_INK, 0);
     pk_button(s, 322, g_mv.in ? "Deposit" : "Withdraw", C_GREEN, g_cs == 0); pk_button(s, 374, "Cancel", C_RED, g_cs == 1);
     ui_hints(s, g_mv.in ? "A|Choose;Up/Down|Move;B|Back" : "A|Choose;Left/Right|Party or box;B|Back");
 }
@@ -297,9 +297,12 @@ static void spark(SDL_Surface *s, int x, int y, int r, uint32_t c) { gfx_rect(s,
 static void burst(SDL_Surface *s, int x, int y, F32 u, int n, uint32_t c) { if (u <= 0 || u >= 1) return; for (int k = 0; k < n; k++) { F32 a = k * 6.2832f / n, q = 20 + u * 90; spark(s, x + (int)(an_sin(a + 1.5708f) * q), y + (int)(an_sin(a) * q * .8f), (int)(8 * (1 - u)) + 2, c); } }
 static void veil(SDL_Surface *s, F32 u) { if (u > 0 && u < 1) gfx_rect_alpha(s, 0, 40, 640, 304, 0xffffff, (int)((1 - u) * 204)); }
 static void big(SDL_Surface *s, F32 x, F32 sc, F32 dy, int64_t flat) { int z = (int)(112 * sc); if (z < 5) return; int X = (int)x - z / 2, Y = 290 - z + (int)dy; if (flat >= 0) mon_flat(s, X, Y, z, g_mv.dex, (uint32_t)flat); else mon_icon(s, X, Y, z, g_mv.dex); }
-static void dialog(SDL_Surface *s, const char *a, F32 since, const char *b, uint32_t col) {          /* the text box; since >= 0: typed out letter by letter */
-    gfx_box(s, 12, 344, 616, 84, 3, C_INK, C_WHITE, 3); gfx_rect(s, 18, 350, 604, 3, 0x5fa8e0); gfx_rect(s, 18, 419, 604, 3, 0x5fa8e0); gfx_rect(s, 18, 350, 3, 72, 0x5fa8e0); gfx_rect(s, 619, 350, 3, 72, 0x5fa8e0);
-    char t[100]; int n = since < 0 ? 99 : (int)(since * 34); snprintf(t, sizeof t, "%.*s", n > 99 ? 99 : n, a); text_draw(s, F.s20b, 34, 358, t, col); if (b && b[0]) { char f[120]; ui_fit(F.s16, b, 584, f, sizeof f); text_draw(s, F.s16, 34, 390, f, C_SUB); }
+static void dialog(SDL_Surface *s, const char *a, F32 since, const char *b, uint32_t col) {          /* the text box; since >= 0: typed out letter by letter. Wide fonts need more lines: the box grows upwards, nothing is cut */
+    char la[3][256], lb[3][256]; int ha = font_height(F.s20b), hb = font_height(F.s16) + 1, na = text_wrap(F.s20b, a, 572, la, 3), nb = b && b[0] ? text_wrap(F.s16, b, 572, lb, 3) : 0;
+    int h = 14 + na * ha + (nb ? 6 + nb * hb : 0) + 14, y = 428 - (h < 84 ? 84 : h), n = since < 0 ? 999 : (int)(since * 34); if (h < 84) h = 84;
+    gfx_box(s, 12, y, 616, h, 3, C_INK, C_WHITE, 3); gfx_rect(s, 18, y + 6, 604, 3, 0x5fa8e0); gfx_rect(s, 18, y + h - 9, 604, 3, 0x5fa8e0); gfx_rect(s, 18, y + 6, 3, h - 12, 0x5fa8e0); gfx_rect(s, 619, y + 6, 3, h - 12, 0x5fa8e0);
+    for (int i = 0; i < na && n > 0; i++) { char t[256]; int len = (int)strlen(la[i]); snprintf(t, sizeof t, "%.*s", n < len ? n : len, la[i]); text_draw(s, F.s20b, 34, y + 14 + i * ha, t, col); n -= len; }
+    for (int i = 0; i < nb; i++) text_draw(s, F.s16, 34, y + 20 + na * ha + i * hb, lb[i], C_SUB);
 }
 static void scene(SDL_Surface *s, F32 t, int quiet) {
     int d = g_mv.dex; char a[80], b[60], v[16]; scenery(s); platform(s, SX);

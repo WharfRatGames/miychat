@@ -320,7 +320,7 @@ static void bank_server_msg(const char *t, const char *line) {
 }
 static void bank_app(App *a, const char *line) {
     char t[32] = "", id[32] = "", l[200]; long long from = 0; jstr(line, "t", t, sizeof t); cfg_load(&g_plcfg);
-    if (!strcmp(t, "bank_sfx")) { char nm[16] = ""; jstr(line, "name", nm, sizeof nm); Cfg c; cfg_load(&c); if (!strcmp(nm, "in")) chime_at(&c, "bank", 0, 7); else if (!strcmp(nm, "out")) chime_at(&c, "bank", 8, 7); return; }
+    if (!strcmp(t, "bank_sfx")) { char nm[16] = ""; jstr(line, "name", nm, sizeof nm); Cfg c; cfg_load(&c); if (!strcmp(nm, "warm")) chime_warm(); else if (!strcmp(nm, "in")) chime_at(&c, "bank", 0, 7); else if (!strcmp(nm, "out")) chime_at(&c, "bank", 8, 7); return; }
     if (!g_conn || !g_authed) { bk_err(a, "offline"); return; }
     if (!strcmp(t, "bank_list")) { jint(line, "from", &from); snprintf(l, sizeof l, "{\"t\":\"bank_list\",\"from\":%lld}", from); tr_to_server(l); }
     else if (!strcmp(t, "bank_deposit")) bk_deposit(a, line);

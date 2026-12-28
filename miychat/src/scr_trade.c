@@ -487,14 +487,14 @@ static void ag_draw(SDL_Surface *s) {
     int use, evo = mon_evo_use(t->theirs, &use); if (evo) { snprintf(line, sizeof line, "-> %s%s", sp_name(evo), use ? " (item used up)" : ""); text_draw(s, F.s16b, 82 + pw, y2, line, 0x1f8a2c); }
     else if (mon_item(t->theirs)) { snprintf(line, sizeof line, "holding %s", g2n_item(mon_item(t->theirs))); text_draw(s, F.s16, 82 + pw, y2, line, C_SUB); }
     char who[60]; if (t->peer_ok) snprintf(who, sizeof who, "%s has confirmed.", t->peer); else snprintf(who, sizeof who, "Both of you have to confirm.");
-    snprintf(line, sizeof line, "%s %s", who, uses_save(t) ? "Your save is backed up first. The game will start from your last in-game save." : "Your games are not touched."); wrapped(s, F.s16, 16, LIST_Y + 116, SCR_W - 32, line, t->peer_ok ? 0x1f8a2c : C_SUB, 0);
-    int bk = to_bank(t), y = LIST_Y + 168; const char *put = tr_put(t); text_draw(s, F.s16, 16, y + 11, "Put it in:", C_SUB); gfx_box(s, 142, y, SCR_W - 154, 44, 3, C_INK, C_PANEL, 0);
+    snprintf(line, sizeof line, "%s %s", who, uses_save(t) ? "The game starts from your last in-game save (backed up first)." : "Your games are not touched."); wrapped(s, F.s16, 16, LIST_Y + 116, SCR_W - 32, line, t->peer_ok ? 0x1f8a2c : C_SUB, 0);
+    int bk = to_bank(t), y = LIST_Y + 178; const char *put = tr_put(t); text_draw(s, F.s16, 16, y + 11, "Put it in:", C_SUB); gfx_box(s, 142, y, SCR_W - 154, 44, 3, C_INK, C_PANEL, 0);
     if (bk) { pk_house(s, 150, y + 7, 2); snprintf(line, sizeof line, "My bank"); }
     else { char g[16]; const char *lb = variant_label(put); snprintf(g, sizeof g, "%.*s", (int)strcspn(lb, " "), lb); icon_cart(s, 152, y + 9, 2, variant_col(put)); snprintf(line, sizeof line, put[0] ? "%s, Pokemon %s" : "%s", party_of(t, put) ? "Party" : "PC box", g); }
     text_draw(s, F.s20b, 196, y + (44 - font_height(F.s20b)) / 2, line, C_INK); text_draw(s, F.s16b, SCR_W - 28 - text_width(F.s16b, "Y"), y + (44 - font_height(F.s16b)) / 2, "Y", C_SUB);
-    text_draw(s, F.s16, 142, y + 50, bk ? "Withdraw or trade it any time." : "Press Y for another place, or your bank.", C_INK);
+    wrapped(s, F.s16, 142, y + 50, SCR_W - 154, bk ? "Withdraw or trade it any time." : "Y: another game or your bank.", C_INK, 0);
     tr_button(s, LIST_Y + 278, "Trade", C_GREEN, g_asel == 0, 1); tr_button(s, LIST_Y + 330, "Cancel", C_RED, g_asel == 1, 1);
-    ui_hints(s, bk ? "A|Choose;Y|Where;B|Cancel" : "A|Choose;Y|Where;Left/Right|Party or box;B|Cancel");
+    ui_hints(s, bk ? "A|Choose;Y|Where;B|Cancel" : "A|Choose;Y|Where;Left/Right|Party or box|Place;B|Cancel");
 }
 const Screen scr_tr_agree = { "trade_agree", ag_enter, ag_draw, ag_key, NULL };
 
@@ -526,7 +526,7 @@ static void wh_draw(SDL_Surface *s) {
     for (int i = 0; i < sh; i++) {
         int k = top + i, y = LIST_Y + 3 + i * RH, on = k == g_wsel; const TGame *g = k ? &g_g[k - 1] : NULL; int bad = no_place(t, k, w, sizeof w)[0] != 0; row_bg(s, 15, y, SCR_W - 30, RH, on, i < sh - 1);
         if (!g) { int max, c = pk_bank_count(&max); pk_house(s, 22, y + 13, 3); snprintf(x, sizeof x, "%d of %d used", c < 0 ? 0 : c, max); }
-        else { char p[24]; pk_cart(s, 30, y + 14, 2, g->v, bad); if (g->party >= 6) snprintf(p, sizeof p, "Party full"); else snprintf(p, sizeof p, "Party %d of 6", g->party); snprintf(x, sizeof x, "%s - %d in boxes", p, g->boxes); }
+        else { char p[24]; pk_cart(s, 30, y + 14, 2, g->v, bad); if (g->party >= 6) snprintf(p, sizeof p, "Party full"); else snprintf(p, sizeof p, "Party %d of 6", g->party); snprintf(x, sizeof x, "%s - %d in boxes", p, g->boxes); if (text_width(F.s16, x) > 304) { if (g->party >= 6) snprintf(x, sizeof x, "Party full - box %d", g->boxes); else snprintf(x, sizeof x, "Party %d/6 - box %d", g->party, g->boxes); } }
         char nm[40]; snprintf(nm, sizeof nm, "My bank"); if (g) snprintf(nm, sizeof nm, "Pokemon %.*s", (int)strcspn(variant_label(g->v), " "), variant_label(g->v));
         text_draw(s, F.s20b, 80, y + 6, nm, on ? (bad ? 0xc4d2de : C_WHITE) : bad ? 0x7a8a98 : C_INK); text_draw(s, F.s16, 80, y + 34, bad ? w : x, bad ? C_RED : on ? 0xcfe6fb : C_SUB);
         gfx_selband(0, 0);                                                                                    /* the two buttons keep their own text colours */

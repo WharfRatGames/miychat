@@ -17,6 +17,8 @@ int  text_width(const Font *f, const char *utf8);
 void text_draw(SDL_Surface *s, const Font *f, int x, int y, const char *utf8, uint32_t rgb);   /* y = top of the line */
 void gfx_selband(int y0, int y1);                    /* text drawn with its top in [y0,y1) is recoloured for a dark blue selected row; (0,0) = off */
 void text_draw_shadow(SDL_Surface *s, const Font *f, int x, int y, const char *utf8, uint32_t rgb, uint32_t shadow);
+const char *app_screen_name(void);
+void text_check(const char *what, const char *text);
 int  text_wrap(const Font *f, const char *text, int max_w, char lines[][256], int max_lines);   /* returns line count */
 
 void gfx_rect(SDL_Surface *s, int x, int y, int w, int h, uint32_t rgb);

@@ -148,7 +148,7 @@ static void cfg_set(const char *key, const char *val) {
 static const char *jfind(const char *j, const char *key) {
     char pat[64]; snprintf(pat, sizeof pat, "\"%s\":", key);
     const char *p = strstr(j, pat); if (!p) return NULL;
-    p += strlen(pat); while (*p == ' ') p++;               /* tolerate "key": "value" */
+    p += strlen(pat); while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;               /* tolerate "key": "value"; OnionOS writes a tab there in its apps' config.json */
     return p;
 }
 
@@ -470,10 +470,10 @@ static void vibrate(const Cfg *cfg) {
 }
 
 /* sounds: ffplay (shipped with OnionOS) plays App/Miychat/message.wav (new message, a bubble pop) or online.wav (friend came online, a bell); started detached so nothing waits for it */
-static void chime_at(const Cfg *cfg, const char *file, int start, int secs) {
+static void chime_at(const Cfg *cfg, const char *file, int start, int secs) {          /* secs 0: nothing is heard, it only gets the player off the SD card and into memory (see chime_warm) */
     if (!cfg->sound) return;
     const char *tl = getenv("MIYCHAT_BANNER_LOG");
-    if (tl) { FILE *f = fopen(tl, "a"); if (f) { if (start) fprintf(f, "SOUND|%s@%d\n", file, start); else fprintf(f, "SOUND|%s\n", file); fclose(f); } return; }
+    if (tl) { FILE *f = fopen(tl, "a"); if (f) { if (!secs) fprintf(f, "WARM\n"); else if (start) fprintf(f, "SOUND|%s@%d\n", file, start); else fprintf(f, "SOUND|%s\n", file); fclose(f); } return; }
     char wav[300]; snprintf(wav, sizeof wav, "%s/../App/Miychat/%s.wav", g_dir, file);
     struct stat st; if (stat(wav, &st)) return;
     pid_t p = fork(); if (p < 0) return;
@@ -484,7 +484,8 @@ static void chime_at(const Cfg *cfg, const char *file, int start, int secs) {
         setenv("LD_LIBRARY_PATH", "/lib:/config/lib:/mnt/SDCARD/miyoo/lib:/mnt/SDCARD/.tmp_update/lib:/mnt/SDCARD/.tmp_update/lib/parasyte", 1);
         if (nice(-10) == -1 && errno) {}                              /* msgd itself runs at a low priority: the sound must not stutter */
         setenv("LD_PRELOAD", "/mnt/SDCARD/miyoo/lib/libpadsp.so", 1);   /* sound goes through the OnionOS audio server, as for games */
-        if (start) execl("/mnt/SDCARD/.tmp_update/bin/ffplay", "ffplay", "-nodisp", "-autoexit", "-ss", ss, "-t", tl_s, "-loglevel", "quiet", wav, (char *)NULL);
+        if (!secs) execl("/mnt/SDCARD/.tmp_update/bin/ffplay", "ffplay", "-nodisp", "-autoexit", "-t", "0.1", "-af", "volume=0", "-loglevel", "quiet", wav, (char *)NULL);
+        else if (start) execl("/mnt/SDCARD/.tmp_update/bin/ffplay", "ffplay", "-nodisp", "-autoexit", "-ss", ss, "-t", tl_s, "-loglevel", "quiet", wav, (char *)NULL);
         else execl("/mnt/SDCARD/.tmp_update/bin/ffplay", "ffplay", "-nodisp", "-autoexit", "-t", tl_s, "-loglevel", "quiet", wav, (char *)NULL);
         _exit(0);
     }
@@ -492,6 +493,8 @@ static void chime_at(const Cfg *cfg, const char *file, int start, int secs) {
 }
 static void chime_secs(const Cfg *cfg, const char *file, int secs) { chime_at(cfg, file, 0, secs); }
 static void chime(const Cfg *cfg, const char *file) { chime_secs(cfg, file, 3); }
+/* A scene's sound has to start with its animation. The first ffplay after a while loads for about a second from the SD card, a second one starts at once: so one runs silently just before a move. */
+static void chime_warm(void) { static time_t at; time_t n = time(NULL); if (at && n >= at && n - at < 8) return; at = n; Cfg c; cfg_load(&c); chime_at(&c, "message", 0, 0); }
 
 static void ra_send(const Cfg *cfg, const char *cmd) {          /* one RetroArch network command (UDP) */
     int s = socket(AF_INET, SOCK_DGRAM, 0); if (s < 0) return;
