@@ -40,10 +40,16 @@ CONTROLS
 
 SETTINGS (Y on the friends list)
   Receive messages   ON keeps the helper running in the background (pop-ups while you play)
-  Pop-ups, Reply from games, Vibration, Do not disturb, Font (11 to choose from), Recovery email (confirmed with a code by email), Check for updates, Log out
+  Pop-ups, Reply from games, Vibration, Do not disturb, Message sound, Charging sounds, Font (11 to choose from), Recovery email (confirmed with a code by email), Check for updates, Log out
 
 TITLE BAR
-  The friends screen shows WiFi bars and the battery level (%) to the left of "N online". They are hidden if the Miyoo reports nothing.
+  Every screen shows the battery; its % is there when there is room. The friends screen also shows WiFi bars.
+  They are hidden if the Miyoo reports nothing.
+
+CHARGING
+  Plug in the charger while Miychat is open: a green "Charging" pop-up shows for 4 seconds with a chirp (any button closes it),
+  and the small battery fills up bar by bar. At 100% it says "Battery full" with a little tune.
+  Settings > Charging sounds turns the sounds off.
 
 FRIEND ACTIVITY
   The friends list shows who is online and which game they are playing (name, system, how long). Press Right on a

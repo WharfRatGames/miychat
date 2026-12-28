@@ -39,7 +39,9 @@ Designed for a 640x480 screen, with a retro pixel interface and D-pad controls.
 - **Friend menu.** Press X on a friend (on the list or on their profile) for a menu with Chat, Quick reply, Send file, Play together, Trade Pokemon, RetroAchievements, View profile, and Remove friend. Selected items are shown with a dark blue bar.
 - **Friend profiles.** View custom statuses (40 characters), About text (160), current activity, recent games and apps, and RetroAchievements profiles. Recent activity includes last-played times and playtime totals, including the last two weeks. Playtime tracking began December 10, 2026; earlier activity is not counted. Edit your own status and About text through Friends > My profile.
 
-- **Friend activity and privacy.** See who is online, idle, or offline, what friends are playing, and their recent activity. Choose what others can see: everything, game only, online only, or invisible. Sort friends by online status, current game, unread messages, or name. The friends screen title bar shows WiFi signal bars and the battery level.
+- **Friend activity and privacy.** See who is online, idle, or offline, what friends are playing, and their recent activity. Choose what others can see: everything, game only, online only, or invisible. Sort friends by online status, current game, unread messages, or name. Every screen shows the battery level in its title bar, and the friends screen also shows WiFi signal bars.
+
+- **Charging like a 2000s phone.** While Miychat is open, plugging in the charger shows a green LCD-style pop-up for 4 seconds with a short chirp, and the small battery keeps filling up bar by bar. At 100% it says "Battery full" with a little tune. "Charging sounds" in Settings turns the sounds off.
 
 - **Friend notifications.** Optional alerts when friends come online or start playing a game. Unread message counts appear in an envelope icon beside the battery on the OnionOS menu.
 
@@ -55,7 +57,7 @@ Designed for a 640x480 screen, with a retro pixel interface and D-pad controls.
 
 - **Over-the-air updates.** Miychat checks for signed releases at startup, before login. Install an update or skip it and continue. Updates can also be checked manually through Settings. Only releases signed by the author are accepted.
 
-- **Additional settings.** Do Not Disturb, quiet hours, vibration, message sounds, and optional startup at boot.
+- **Additional settings.** Do Not Disturb, quiet hours, vibration, message sounds, charging sounds, and optional startup at boot.
 
 - **Syncthing setting.** If you sync saves and states with Syncthing, "Syncthing skips trade files" in Settings keeps the `*.before-trade*` files that a trade sets aside (the game's automatic save state) out of the sync, by adding one line to the `.stignore` of the synced saves and states folders on that device. Turning it off removes the line again.
 
