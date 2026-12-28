@@ -25,6 +25,7 @@ typedef struct Screen {
 void app_push(const Screen *s, void *arg);
 void app_pop(void);
 void app_replace(const Screen *s, void *arg);       /* swap the top screen */
+void app_pop_to(const Screen *s);                    /* close everything above s (only s is entered again) */
 void app_reset(const Screen *s, void *arg);        /* clear the stack, show s */
 const Screen *app_top(void);
 int app_depth(void);
@@ -62,6 +63,8 @@ void wrapped(SDL_Surface *s, const Font *f, int x, int y, int w, const char *t, 
 extern const Screen scr_offer, scr_invite, scr_note;
 void trade_open(const char *peer);                  /* Trade Pokemon with peer: pick a game, a Pokemon, send the offer */
 void trade_event(const J *ev);                       /* trade_* frames from msgd */
+void bank_event(const J *ev);                        /* bank_* frames: the Pokemon Bank */
+extern const Screen scr_bank;
 void trade_maybe(void);                              /* put the screen up for a trade that waits for an answer */
 void play_event(const J *ev);                        /* play_* frames from msgd: invitations, launch, errors */
 void invite_maybe(void);                             /* put the invitation screen up if one is waiting */

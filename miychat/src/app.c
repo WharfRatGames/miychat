@@ -23,6 +23,11 @@ int app_depth(void) { return g_depth; }
 
 void app_push(const Screen *s, void *arg) { if (g_depth >= MAXDEPTH) return; g_stack[g_depth].s = s; g_stack[g_depth].arg = arg; g_depth++; if (s->enter) s->enter(arg); g_dirty = 1; }
 void app_pop(void) { if (g_depth > 1) { g_depth--; const Screen *t = app_top(); if (t->enter) t->enter(g_stack[g_depth - 1].arg); offer_maybe(); invite_maybe(); trade_maybe(); } g_dirty = 1; }
+void app_pop_to(const Screen *s) {
+    int i = g_depth - 1; while (i > 0 && g_stack[i].s != s) i--;
+    if (g_stack[i].s != s || i + 1 >= g_depth) return;
+    g_depth = i + 2; app_pop();
+}
 void app_replace(const Screen *s, void *arg) { if (g_depth) g_depth--; app_push(s, arg); }
 void app_reset(const Screen *s, void *arg) { g_depth = 0; app_push(s, arg); }
 
@@ -39,6 +44,7 @@ void app_event(const J *ev) {
     if (!strcmp(t, "file_offer") || !strcmp(t, "status") || !strcmp(t, "auth_ok") || !strcmp(t, "friends")) offer_maybe();
     play_event(ev);
     trade_event(ev);
+    bank_event(ev);
     if (changed) g_dirty = 1;
 }
 

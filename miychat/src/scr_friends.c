@@ -276,7 +276,7 @@ static void p_event(const J *ev) {
     }
     app_dirty();
 }
-static int p_n(void) { return p_self() ? 4 : 6; }
+static int p_n(void) { return p_self() ? 5 : 6; }
 static void p_save_status(const char *t, int ok, void *ud) { (void)ud; if (!ok) return; char e[100], line[200]; j_escape(e, sizeof e, t); snprintf(line, sizeof line, "{\"t\":\"set_profile\",\"status\":\"%s\"}", e); ipc_send(line); snprintf(M.my_status, sizeof M.my_status, "%.40s", t); }
 static void p_save_bio(const char *t, int ok, void *ud) { (void)ud; if (!ok) return; char e[400], line[460]; j_escape(e, sizeof e, t); snprintf(line, sizeof line, "{\"t\":\"set_profile\",\"bio\":\"%s\"}", e); ipc_send(line); snprintf(M.my_bio, sizeof M.my_bio, "%.160s", t); }
 static void mf_open(int which);
@@ -285,6 +285,7 @@ static void p_run(int i) {
     if (p_self()) {
         if (i == 0 || i == 1) mf_open(i);                                                        /* shows the current text first; Edit opens the keyboard */
         else if (i == 3) app_push(&scr_avatar, NULL);
+        else if (i == 4) app_push(&scr_bank, NULL);
         else p_open_ra();
         return;
     }
@@ -431,7 +432,7 @@ static void p_draw(SDL_Surface *s) {
         }
         y += 30 + PR.n * ch + 4 + 8;
     }
-    static const char *const mine[4] = { "Status", "About", "RA", "Icon" };
+    static const char *const mine[5] = { "Status", "About", "RA", "Icon", "Bank" };
     if (!self && y == y0 && !nrec) { gfx_box(s, x, y, w, 78, 3, C_INK, C_PANEL, 3); text_draw(s, F.s20b, x + 14, y + 10, "Nothing shared yet.", C_INK); text_draw(s, F.s16, x + 14, y + 44, "The buttons below, or X, open the actions.", C_SUB); }
     const char *lab[6] = { "Chat", "Quick", "File", f && f->online ? "Play" : "~Play", "Trade", f && f->ra ? "RA" : "~RA" };
     SDL_SetClipRect(s, NULL);

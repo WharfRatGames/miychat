@@ -30,7 +30,11 @@ class FakeApp:
             if os.path.exists(path):
                 break
             await asyncio.sleep(0.1)
-        return cls(*await asyncio.open_unix_connection(path))
+        for n in range(40):                                        # the socket file is there a moment before msgd listens on it
+            try: return cls(*await asyncio.open_unix_connection(path)); break
+            except ConnectionRefusedError:
+                if n == 39: raise
+                await asyncio.sleep(0.05)
 
     async def send(self, obj):
         self.w.write((json.dumps(obj) + "\n").encode())

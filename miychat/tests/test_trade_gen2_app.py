@@ -50,6 +50,10 @@ key a
 expect screen trade_games
 wait 800
 shot gen2_games
+key down
+key a
+expect screen trade_notice
+key down
 key a
 expect screen trade_mons
 wait 1000
@@ -79,7 +83,10 @@ key a
 expect screen trade_status
 sync done
 expect screen trade_anim
-wait 12000
+shot gen2_anim_start
+wait 6300
+shot gen2_anim_party
+wait 5700
 shot gen2_anim_end
 """
         rc, out, err = await self.run_app(script, [("answered", bob_answers), ("done", bob_done)], timeout=120)

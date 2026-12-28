@@ -470,25 +470,27 @@ static void vibrate(const Cfg *cfg) {
 }
 
 /* sounds: ffplay (shipped with OnionOS) plays App/Miychat/message.wav (new message, a bubble pop) or online.wav (friend came online, a bell); started detached so nothing waits for it */
-static void chime_secs(const Cfg *cfg, const char *file, int secs) {
+static void chime_at(const Cfg *cfg, const char *file, int start, int secs) {
     if (!cfg->sound) return;
     const char *tl = getenv("MIYCHAT_BANNER_LOG");
-    if (tl) { FILE *f = fopen(tl, "a"); if (f) { fprintf(f, "SOUND|%s\n", file); fclose(f); } return; }
+    if (tl) { FILE *f = fopen(tl, "a"); if (f) { if (start) fprintf(f, "SOUND|%s@%d\n", file, start); else fprintf(f, "SOUND|%s\n", file); fclose(f); } return; }
     char wav[300]; snprintf(wav, sizeof wav, "%s/../App/Miychat/%s.wav", g_dir, file);
     struct stat st; if (stat(wav, &st)) return;
     pid_t p = fork(); if (p < 0) return;
     if (p == 0) {
         if (fork() != 0) _exit(0);                                  /* detach: the grandchild plays, init reaps it */
         int nul = open("/dev/null", O_RDWR); if (nul >= 0) { dup2(nul, 0); dup2(nul, 1); dup2(nul, 2); }
-        char tl_s[12]; snprintf(tl_s, sizeof tl_s, "%d", secs);
+        char tl_s[12], ss[12]; snprintf(tl_s, sizeof tl_s, "%d", secs); snprintf(ss, sizeof ss, "%d", start);
         setenv("LD_LIBRARY_PATH", "/lib:/config/lib:/mnt/SDCARD/miyoo/lib:/mnt/SDCARD/.tmp_update/lib:/mnt/SDCARD/.tmp_update/lib/parasyte", 1);
         if (nice(-10) == -1 && errno) {}                              /* msgd itself runs at a low priority: the sound must not stutter */
         setenv("LD_PRELOAD", "/mnt/SDCARD/miyoo/lib/libpadsp.so", 1);   /* sound goes through the OnionOS audio server, as for games */
-        execl("/mnt/SDCARD/.tmp_update/bin/ffplay", "ffplay", "-nodisp", "-autoexit", "-t", tl_s, "-loglevel", "quiet", wav, (char *)NULL);
+        if (start) execl("/mnt/SDCARD/.tmp_update/bin/ffplay", "ffplay", "-nodisp", "-autoexit", "-ss", ss, "-t", tl_s, "-loglevel", "quiet", wav, (char *)NULL);
+        else execl("/mnt/SDCARD/.tmp_update/bin/ffplay", "ffplay", "-nodisp", "-autoexit", "-t", tl_s, "-loglevel", "quiet", wav, (char *)NULL);
         _exit(0);
     }
     waitpid(p, NULL, 0);
 }
+static void chime_secs(const Cfg *cfg, const char *file, int secs) { chime_at(cfg, file, 0, secs); }
 static void chime(const Cfg *cfg, const char *file) { chime_secs(cfg, file, 3); }
 
 static void ra_send(const Cfg *cfg, const char *cmd) {          /* one RetroArch network command (UDP) */
@@ -913,6 +915,8 @@ static void set_state(const char *s) {
 #include "gen12.h"
 #include "play.h"
 #include "trade.h"
+#include "bank.h"
+#include "safe.h"
 
 static int ipc_open(void) {
     const char *e = getenv("MIYCHAT_SOCK"); if (e) snprintf(g_sock, sizeof g_sock, "%s", e);
@@ -1000,6 +1004,7 @@ static void handle_app_line(App *a, char *line) {
     if (!strncmp(t, "file_", 5)) { on_app(a, line); return; }
     if (!strncmp(t, "play_", 5)) { play_app(a, line); return; }
     if (!strncmp(t, "trade_", 6)) { trade_app(a, line); return; }
+    if (!strncmp(t, "bank_", 5)) { bank_app(a, line); return; }
     if (!strcmp(t, "quit")) { logf_("quit requested by the app"); g_stop = 1; return; }
     if (!strcmp(t, "status")) { char l[300]; status_line(l, sizeof l); app_send(a, l); request_roster(); return; }
     if (!strcmp(t, "reset_request") || !strcmp(t, "reset_confirm")) { anon_exchange(a, line); return; }
@@ -1168,8 +1173,8 @@ static void ipc_poll(int ms, int wsfd, int *ws_ready) {
     if (g_listen >= 0) { p[n].fd = g_listen; p[n].events = POLLIN; p[n].revents = 0; map[n++] = -1; }
     for (int i = 0; i < MAX_APPS; i++) if (g_apps[i].fd >= 0) { p[n].fd = g_apps[i].fd; p[n].events = POLLIN; p[n].revents = 0; map[n++] = i; }
     if (ws_ready) *ws_ready = 0;
-    if (n == 0) { usleep(ms * 1000); xfer_tick(); play_tick(); trade_tick(); icon_tick(); return; }
-    if (poll(p, n, ms) <= 0) { reply_tick(); xfer_tick(); play_tick(); trade_tick(); icon_tick(); return; }
+    if (n == 0) { usleep(ms * 1000); xfer_tick(); play_tick(); trade_tick(); bank_tick(); safe_tick(); icon_tick(); return; }
+    if (poll(p, n, ms) <= 0) { reply_tick(); xfer_tick(); play_tick(); trade_tick(); bank_tick(); safe_tick(); icon_tick(); return; }
     for (int k = 0; k < n; k++) {
         if (!p[k].revents) continue;
         if (map[k] == -3) reply_events();
@@ -1180,7 +1185,7 @@ static void ipc_poll(int ms, int wsfd, int *ws_ready) {
     reply_tick();
     xfer_tick();
     play_tick();
-    trade_tick();
+    trade_tick(); bank_tick(); safe_tick();
     icon_tick();
 }
 
@@ -1385,8 +1390,9 @@ static SessEnd session(const Cfg *cfg, long long *last_id) {
                 if (!strncmp(t, "file_", 5) || !strcmp(t, "error")) on_server(t, pl);
                 if (!strncmp(t, "play_", 5)) play_server_msg(t, pl);
                 if (!strncmp(t, "trade_", 6)) trade_server_msg(t, pl);
+                if (!strncmp(t, "bank_", 5)) bank_server_msg(t, pl);
                 if (!strcmp(t, "hello") || !strcmp(t, "friends")) { long long sn = 0; jint(pl, "now", &sn); if (sn > 1700000000) g_clock_off = sn - (long long)time(NULL); char tzs[64] = ""; jstr(pl, "tz", tzs, sizeof tzs); tz_remember(tzs); presence_roster(pl); } else if (!strcmp(t, "presence")) presence_update(pl, 1);
-                if (!strcmp(t, "auth_ok")) { g_authed = 1; trade_on_auth(); xfer_on_auth(); set_state("connected"); logf_("authenticated as %s", cfg->user); pres_at = 0; presence_tick(&c, 1); pres_at = mono_ms() + 10000; }
+                if (!strcmp(t, "auth_ok")) { g_authed = 1; trade_on_auth(); bank_on_auth(cfg->user); safe_on_auth(); xfer_on_auth(); set_state("connected"); logf_("authenticated as %s", cfg->user); pres_at = 0; presence_tick(&c, 1); pres_at = mono_ms() + 10000; }
                 else if (!strcmp(t, "error")) {
                     char code[32] = ""; jstr(pl, "code", code, sizeof code); logf_("server error: %s", code);
                     if (!strcmp(code, "bad_token") || !strcmp(code, "bad_credentials")) { end = S_BADAUTH; free(pl); break; }
@@ -1578,6 +1584,8 @@ int main(int argc, char **argv) {
     sweep_stale_helpers(); pl_core_cleanup(); xfer_sweep_incoming();                          /* a borrowed core never outlives its session, not even a crash */
     long long last_id = inbox_last_id(); int backoff = 2; long long started = mono_ms();
     logf_("msgd started (dir %s)", g_dir);
+    trade_start();                                                   /* the same for a trade */
+    bank_start();                                                    /* a bank move that was cut off: look at the save before a game can start */
     while (!g_stop) {
         Cfg cfg; cfg_load(&cfg); snprintf(g_user, sizeof g_user, "%s", cfg.user);
         if (!cfg.user[0] || !cfg.token[0]) { set_state("not_logged_in"); ipc_idle(2000); continue; }   /* wait for the app to log in */

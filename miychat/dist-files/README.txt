@@ -18,15 +18,18 @@ FIRST RUN
   - You can only message friends: press X on the friends list to send a friend request.
   - Your login is saved on the card, so you only type it once.
 
-BEFORE YOU TRADE POKEMON: SAVE INSIDE THE GAME
-  Why: a trade changes your IN-GAME save (the game's own SAVE menu), not your save states.
-  A Pokemon you caught since your last in-game save cannot be traded yet.
+BEFORE YOU TRADE POKEMON OR USE THE BANK: SAVE INSIDE THE GAME
+  Why: a trade, deposit or withdrawal changes your IN-GAME save (the game's own SAVE menu), not your save states.
+  A Pokemon you caught since your last in-game save cannot be traded or deposited yet.
   1. Open the game, choose SAVE in its menu, then quit the game.
-  2. Trade in Miychat.
-  3. Start the game and choose CONTINUE. It loads your last in-game save, with the new Pokemon.
+  2. Trade in Miychat, or open your own profile and choose Bank (up to 100 Pokemon).
+  3. Start the game and choose CONTINUE. It loads your last in-game save, with the change in it.
   Anything you did after your last in-game save is not in it, even if your games normally resume where you left off.
-  Do not load an older save state after a trade: it can undo it.
-  Trading is experimental. Your save is backed up first (Saves/Trade backups).
+  Do not load an older save state afterwards: it can undo it. Miychat then asks what to do.
+  If you restore an older backup while you are online, your later trades and bank moves are done again in it.
+  If a Pokemon is missing, Miychat asks and can put it into your bank.
+  Trading and the bank are experimental. Your save is backed up first (Saves/Trade backups).
+  A list of all your Pokemon and their stats, before and after, is in Saves/Trade backups/Checks.
 
 CONTROLS
   D-pad move   A select/open   B back   L / R switch friend in a chat   Start confirm   Menu exit

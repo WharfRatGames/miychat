@@ -40,6 +40,15 @@ key a
 expect screen trade_games
 wait 600
 shot trade_games
+key down
+key a
+expect screen trade_notice
+shot trade_notice
+key a
+expect screen trade_games
+key a
+expect screen trade_notice
+key down
 key a
 expect screen trade_mons
 wait 800
@@ -74,6 +83,7 @@ key a
 expect screen trade_status
 sync done
 expect screen trade_anim
+shot anim_start
 wait 500
 shot anim_charge
 wait 1900
@@ -84,9 +94,10 @@ wait 3000
 shot anim_reveal
 wait 2000
 shot anim_evolve
-wait 5500
+wait 2400
 shot anim_box
-wait 3000
+wait 6100
+shot anim_end
 expect screen trade_status
 shot trade_done
 key a
@@ -116,6 +127,10 @@ shot trade_in
 key a
 expect screen trade_games
 wait 600
+key down
+key a
+expect screen trade_notice
+key down
 key a
 expect screen trade_mons
 wait 800
@@ -161,6 +176,56 @@ expect screen friends
         self.assertEqual(rc, 0, err + out)
         self.assertEqual(self.srv.db.execute("SELECT state FROM trades").fetchone()[0], "offered")          # pressing OK did not cancel it
 
+    async def test_confirming_an_old_offer_and_restoring_after_it_both_warn(self):
+        """the offer went out in an earlier session: "save in the game first" comes back before the final confirm; and a backup from before the trade says what restoring it can do"""
+        rc, out, err = await self.run_app(self.OPEN_TRADE + "key down\nkey a\nexpect screen trade_review\nkey a\nexpect screen trade_status\nkey a\nexpect screen friends\n", timeout=60); self.assertEqual(rc, 0, err + out)
+        off = await self.bob.until("trade_offer", 30); await self.bob.send({"t": "trade_pick", "tid": off["tid"], "v": "blue", "w": "p", "b": 0, "i": 1})
+        await self.bob.until("trade_review", 15); await self.bob.send({"t": "trade_confirm", "tid": off["tid"]}); before = open_(self.save_c)
+        async def unchanged(): self.assertEqual(open_(self.save_c), before)
+        async def bob_done(): await self.bob.until("trade_complete", 40)
+        self.write(self.root + "/Saves/Trade backups/%s - 20261216-054000.srm" % RED, before)
+        rc, out, err = await self.run_app("""
+expect screen trade_agree
+key a
+expect screen trade_save
+shot trade_save
+key a
+expect screen trade_agree
+key a
+expect screen trade_save
+sync unchanged
+key down
+key a
+sync done
+wait 300
+shot old_anim
+wait 16500
+shot old_x
+expect screen trade_status
+key a
+expect screen friends
+key x
+expect screen fmenu
+key down
+key down
+key down
+key down
+key a
+expect screen trade_games
+wait 600
+key down
+key x
+expect screen trade_backups
+wait 800
+key up
+key a
+expect screen trade_restore
+shot trade_restore_warn
+key a
+expect screen trade_backups
+""", [("unchanged", unchanged), ("done", bob_done)], timeout=60)
+        self.assertEqual(rc, 0, err + out); self.assertNotEqual(open_(self.save_c), before)
+
     async def test_restore_a_backup_from_the_games_screen(self):
         old = make_save([(mon(PIKA, 30), "CRUMBO", "SPARKY")]); self.write(self.root + "/Saves/Trade backups/%s - 20261216-054000.srm" % RED, bytes(old))
         self.write(self.root + "/Saves/Trade backups/%s - 20261216-054100.srm" % RED, b"\xff" * 100)                 # a damaged one is listed but cannot be picked
@@ -175,6 +240,7 @@ key down
 key a
 expect screen trade_games
 wait 600
+key down
 key x
 expect screen trade_backups
 wait 800

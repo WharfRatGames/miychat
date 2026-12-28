@@ -162,6 +162,7 @@ class TestTrade(TradeBase):
             if m["t"] == "trade_status" and m["state"] in ("undone", "undo_failed"): und = m; break
         self.assertEqual(und["state"], "undone"); self.assertEqual(open_(self.save_a), before_a)               # alice's save is back as it was
         st = self.a.root + "/Saves/CurrentProfile/states/Gambatte/%s.state.auto" % RED
+        await self.a.app.send({"t": "trade_backups", "v": "red"}); r = await self.a.app.until("trade_backups", 10); self.assertGreaterEqual(len(r["items"]), 2); self.assertEqual({x["bank"] for x in r["items"]}, {""})          # an undone trade gives no restore warning
         self.assertEqual(open(st, "rb").read(), b"old state"); self.assertFalse(os.path.exists(st + ".before-trade"))          # and so is her automatic save state
 
     async def test_boxes_full_is_reported_and_nothing_changes(self):
@@ -243,12 +244,19 @@ class TestRestore(TradeBase):
         before = open_(self.save_a); await self.trade_done(); after = open_(self.save_a); self.assertNotEqual(before, after)
         await self.a.app.send({"t": "trade_backups", "v": "red"}); r = await self.a.app.until("trade_backups", 10)
         self.assertGreaterEqual(len(r["items"]), 2); first_old = [x for x in r["items"] if open_(self.a.root + "/Saves/Trade backups/" + x["f"]) == before][0]
+        self.assertRegex(first_old["bank"], r"^KADABRA was traded for [A-Z]+$"); self.assertEqual([x["bank"] for x in r["items"] if open_(self.a.root + "/Saves/Trade backups/" + x["f"]) == after], [""])          # the restore warning
         self.assertEqual((first_old["party"], first_old["boxes"], first_old["ok"]), (3, 0, True)); self.assertRegex(first_old["when"], r"^\d{4}-\d\d-\d\d \d\d:\d\d$")
         self.assertEqual(r["items"], sorted(r["items"], key=lambda x: x["f"], reverse=True))
         st = self.put_state(self.a, RED)                                                                    # an automatic state appeared since: a restore must not be reverted by it
         await self.a.app.send({"t": "trade_restore", "v": "red", "f": first_old["f"]}); got = await self.a.app.until("trade_restored", 10); self.assertEqual(got["f"], first_old["f"])
         self.assertEqual(got["auto_state"], 1); self.assertFalse(os.path.exists(st)); self.assertTrue(os.path.exists(st + ".before-trade"))
-        self.assertEqual(open_(self.save_a), before)                                                       # Kadabra is back
+        with open(st, "wb") as f: f.write(b"newer state")                                                   # a second one: the first is kept under its date, not overwritten
+        await self.a.app.send({"t": "trade_restore", "v": "red", "f": got["f"]}); await self.a.app.until("trade_restored", 10)
+        import glob
+        self.assertEqual(open(st + ".before-trade", "rb").read(), b"newer state"); kept = [k for k in glob.glob(glob.escape(st) + ".before-trade-*") if not k.endswith(".png")]
+        self.assertEqual([open(k, "rb").read() for k in kept], [b"old state"]); self.assertTrue(os.path.exists(kept[0] + ".png"))
+        acts = sorted(x["act"] for x in got["items"]); self.assertEqual((got["checked"], acts), (True, ["put", "take"]))          # the trade is done again in the restored save
+        party = lambda b: sorted(list(b[0x2F2D:0x2F2D + b[0x2F2C]]) + list(b[0x30C1:0x30C1 + b[0x30C0]])); self.assertEqual(party(open_(self.save_a)), party(after)); self.assertNotIn(KADABRA, party(after))
         self.assertIn(after, [open_(p) for p in self.srm_list(self.a)])                                    # and the save we replaced was backed up first
 
     async def test_restore_refuses_odd_names_a_running_game_and_a_half_done_trade(self):
@@ -300,8 +308,8 @@ class TestGuard(TradeBase):
         os.remove(self.fakeproc + "/4242/comm"); os.rmdir(self.fakeproc + "/4242")
         self.assertTrue(await self.wait_for(lambda: open_(self.save_a) == after))
 
-    async def test_a_restore_switches_the_guard_off(self):
-        before = open_(self.save_a); await self.trade_done()
+    async def test_a_restore_the_server_was_not_asked_about_switches_the_guard_off(self):
+        before = open_(self.save_a); await self.trade_done(); self.srv.h_trade_where = lambda conn, msg: None          # no answer: the backup goes back as it is
         await self.a.app.send({"t": "trade_backups", "v": "red"}); r = await self.a.app.until("trade_backups", 10)
         old = [x for x in r["items"] if open_(self.a.root + "/Saves/Trade backups/" + x["f"]) == before][0]
         await self.a.app.send({"t": "trade_restore", "v": "red", "f": old["f"]}); await self.a.app.until("trade_restored", 10)

@@ -392,7 +392,7 @@ const Screen scr_dest = { "dest", d_enter, d_draw, d_key, NULL };
 static char g_oxid[24]; static int g_oskip = 0, g_osel = 0;
 void offer_maybe(void) {
     const Screen *t = app_top();
-    if (!t || chat_quiet || g_oskip || !M.msgd_up || !strcmp(M.state, "not_logged_in")) return;
+    if (!t || chat_quiet || g_oskip || !M.msgd_up || !strcmp(M.state, "not_logged_in") || !strncmp(t->name, "bank_", 5)) return;
     if (t == &scr_offer || t == &scr_kbd || t == &scr_login || t == &scr_signup || t == &scr_reset || t == &scr_nohelper || t == &scr_update ||
         t == &scr_dest || t == &scr_clash || t == &scr_xfer || t == &scr_browse) return;
     Xfer *x = model_xfer_first_offer(); if (!x) return;
@@ -718,7 +718,7 @@ static void inv_check(const Inv *v) {
 }
 void invite_maybe(void) {
     const Screen *t = app_top();
-    if (!t || chat_quiet || !M.msgd_up || !strcmp(M.state, "not_logged_in")) return;
+    if (!t || chat_quiet || !M.msgd_up || !strcmp(M.state, "not_logged_in") || !strncmp(t->name, "bank_", 5)) return;
     if (t == &scr_invite || t == &scr_note || t == &scr_offer || t == &scr_kbd || t == &scr_login || t == &scr_signup || t == &scr_reset || t == &scr_nohelper || t == &scr_update ||
         t == &scr_dest || t == &scr_clash || t == &scr_xfer || t == &scr_browse) return;
     Inv *v = inv_first(); if (!v) return;
