@@ -168,6 +168,16 @@ static int tr_state_move(const char *savepath, char *from, size_t fn, char *to, 
     if (rename(from, to) != 0) return 0;
     char x[1200], y[1200]; snprintf(x, sizeof x, "%s.png", from); snprintf(y, sizeof y, "%s.png", to); rename(x, y); return 1;
 }
+static void tr_state_undo(const char *from, const char *to) {          /* the save was not written after all: the state goes back, unless the game made a new one */
+    char a[1210], b[1210]; struct stat st; if (stat(from, &st) != 0) rename(to, from);
+    snprintf(a, sizeof a, "%.1200s.png", from); snprintf(b, sizeof b, "%.1200s.png", to); if (stat(a, &st) != 0) rename(b, a);
+}
+/* The rule for everything that writes a save: first the automatic state goes aside, and if one is still there nothing is written (the game would start from it and undo the change). 0 = stop */
+static int tr_state_clear(const char *savepath, char *from, size_t fn, char *to, size_t tn, int *moved) {
+    struct stat st; from[0] = 0; *moved = tr_state_move(savepath, from, fn, to, tn);
+    if (*moved || !from[0] || stat(from, &st) != 0) return 1;
+    logf_("the automatic state of %s cannot be set aside: the save is not changed", savepath); return 0;
+}
 /* ---------- save guard: a game that goes back to a save from before a trade or a bank move ----------
  * RetroArch can start from an old save state and write its memory over the save on exit. For every game with a move in the last TG_DAYS days this
  * remembers the moves (what left, what came) and keeps a copy of its latest good save (guard_<id>.srm; what is played honestly after a move updates it).
@@ -277,8 +287,9 @@ static int tg_look(TGuard *g) {
     tr_backupdir(bd, sizeof bd);
     for (int k = g->nm - 1; k >= 0; k--) {
         char pp[900]; snprintf(pp, sizeof pp, "%s/%s", bd, g->m[k].pre); if (!tx_load(g->gen, pp, pre) || memcmp(cur, pre, G1_SIZE)) continue;
-        if (!sc_store(g->path, good, cur)) return 0;                                                                          /* reverted, nothing played on it: the good save goes back */
-        char sf[1100], st[1100]; int moved = tr_state_move(g->path, sf, sizeof sf, st, sizeof st); int bank = strcmp(g->m[k].kind, "trade") && strcmp(g->m[k].kind, "old");
+        char sf[1100], st[1100]; int moved; if (!tr_state_clear(g->path, sf, sizeof sf, st, sizeof st, &moved)) return 0;
+        if (!sc_store(g->path, good, cur)) { if (moved) tr_state_undo(sf, st); return 0; }                                       /* reverted, nothing played on it: the good save goes back */
+        int bank = strcmp(g->m[k].kind, "trade") && strcmp(g->m[k].kind, "old");
         logf_("save guard: %s was reverted by the game, the good save is back%s", g->path, moved ? " (automatic state set aside)" : "");
         char l[300]; snprintf(l, sizeof l, "{\"t\":\"trade_reverted\",\"kind\":\"%s\",\"auto_state\":%d}", bank ? "bank" : "trade", moved); apps_broadcast(l);
         notify_as(&g_plcfg, bank ? "BANK" : "TRADE", "Miychat", bank ? "The game put the old save back. It is right again." : "The game put the old save back. Your traded Pokemon is back.");
@@ -318,8 +329,9 @@ static void tg_put(const char *id) {                             /* "Put the sav
     if (retroarch_running(&g_plcfg)) { tg_result(id, "put", "game_running"); return; }
     if (!tx_load(g->gen, g->path, cur) || !tg_good(g, good)) { tg_result(id, "put", "no_save"); return; }
     tr_backupdir(bd, sizeof bd); if (!g1_backup(g->path, bd)) { tg_result(id, "put", "backup_failed"); return; }
-    if (!sc_store(g->path, good, cur)) { tg_result(id, "put", "write_failed"); return; }
-    tr_state_move(g->path, sf, sizeof sf, st, sizeof st); logf_("save guard: %s: the player put the good save back", g->path); g->ask = ASK_NO; tg_save(); tg_result(id, "put", "");
+    int moved; if (!tr_state_clear(g->path, sf, sizeof sf, st, sizeof st, &moved)) { tg_result(id, "put", "write_failed"); return; }
+    if (!sc_store(g->path, good, cur)) { if (moved) tr_state_undo(sf, st); tg_result(id, "put", "write_failed"); return; }
+    logf_("save guard: %s: the player put the good save back", g->path); g->ask = ASK_NO; tg_save(); tg_result(id, "put", "");
 }
 static void tg_keep(const char *id) {                            /* "Keep this save": the bank is corrected */
     static uint8_t cur[G1_SIZE + 1], good[G1_SIZE + 1]; char un[TG_MOVES]; tg_load(); TGuard *g = tg_byid(id);
@@ -497,11 +509,9 @@ static void tr_prepare(const char *line) {
 
 /* RetroArch loads the game's automatic save state when it starts (Onion turns that on) and writes its memory back to the .srm on exit: that would
  * put the old Pokemon back over the trade. So the .state.auto of that game is renamed next to itself; an undo renames it back. */
-static void tr_state_aside(void) { g_trp.state_moved = tr_state_move(g_trp.path, g_trp.st_from, sizeof g_trp.st_from, g_trp.st_to, sizeof g_trp.st_to); }
+static int tr_state_aside(void) { return tr_state_clear(g_trp.path, g_trp.st_from, sizeof g_trp.st_from, g_trp.st_to, sizeof g_trp.st_to, &g_trp.state_moved); }
 static void tr_state_back(void) {
-    if (!g_trp.state_moved) return; char a[1200], b[1200]; struct stat st;
-    if (stat(g_trp.st_from, &st) != 0) rename(g_trp.st_to, g_trp.st_from);                  /* only when the game has not made a new one meanwhile */
-    snprintf(a, sizeof a, "%s.png", g_trp.st_from); snprintf(b, sizeof b, "%s.png", g_trp.st_to); if (stat(a, &st) != 0) rename(b, a);
+    if (g_trp.state_moved) tr_state_undo(g_trp.st_from, g_trp.st_to);
     g_trp.state_moved = 0;
 }
 /* the save is written: a copy of the NEW save (to restore, and for the save guard), the logs and the Pokemon check. Returns how many Pokemon were checked */
@@ -523,8 +533,8 @@ static void tr_go(const char *tid) {
     else if (!tx_load(g_trp.gen, g_trp.path, now) || memcmp(now, g_trp.orig, G1_SIZE)) why = "save_changed";                      /* the save is not what we prepared */
     else if (!trj_save("write")) why = "write_failed";
     else {
-        tr_crash("journal"); tr_state_aside(); tr_crash("aside");                              /* before the save: a game started right after a power cut must not load the old state over it */
-        g_trp.committed = 1; if (!sc_store(g_trp.path, g_trp.work, g_trp.orig)) { g_trp.committed = 0; tr_state_back(); why = "write_failed"; }
+        tr_crash("journal"); int clear = tr_state_aside(); tr_crash("aside");                   /* before the save: a game started right after a power cut must not load the old state over it */
+        g_trp.committed = clear; if (!clear) why = "write_failed"; else if (!sc_store(g_trp.path, g_trp.work, g_trp.orig)) { g_trp.committed = 0; tr_state_back(); why = "write_failed"; }
         tr_crash("stored");
     }
     if (why) { trj_drop(tid); snprintf(l, sizeof l, "{\"t\":\"trade_fail\",\"tid\":\"%s\",\"reason\":\"%s\"}", tid, why); tr_report(tid, l); g_trp.active = 0;

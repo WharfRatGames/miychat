@@ -308,6 +308,23 @@ class TestGuard(TradeBase):
         os.remove(self.fakeproc + "/4242/comm"); os.rmdir(self.fakeproc + "/4242")
         self.assertTrue(await self.wait_for(lambda: open_(self.save_a) == after))
 
+    async def test_a_state_that_cannot_be_set_aside_stops_the_trade_and_the_restore(self):
+        """else the game would start from it and undo the change"""
+        before = open_(self.save_a); st = self.a.root + "/Saves/CurrentProfile/states/Gambatte/%s.state.auto" % RED; self.a.write(st[len(self.a.root) + 1:], b"old state"); d = os.path.dirname(st)
+        os.chmod(d, 0o555)
+        try:
+            with self.assertRaises((asyncio.TimeoutError, AssertionError)): await asyncio.wait_for(self.trade_done(), 6)
+            self.assertEqual((open_(self.save_a), open_(st)), (before, b"old state"))
+        finally: os.chmod(d, 0o755)
+
+    async def test_a_restore_stops_too(self):
+        before = open_(self.save_a); await self.trade_done(); after = open_(self.save_a); self.srv.h_trade_where = lambda conn, msg: None
+        await self.a.app.send({"t": "trade_backups", "v": "red"}); r = await self.a.app.until("trade_backups", 10); f = [x["f"] for x in r["items"] if open_(self.a.root + "/Saves/Trade backups/" + x["f"]) == before][0]
+        st = self.a.root + "/Saves/CurrentProfile/states/Gambatte/%s.state.auto" % RED; self.a.write(st[len(self.a.root) + 1:], b"old state"); os.chmod(os.path.dirname(st), 0o555)
+        try: await self.a.app.send({"t": "trade_restore", "v": "red", "f": f}); self.assertEqual((await self.a.app.until("trade_error", 12))["reason"], "write_failed"); self.assertEqual(open_(self.save_a), after)
+        finally: os.chmod(os.path.dirname(st), 0o755)
+        await self.a.app.send({"t": "trade_restore", "v": "red", "f": f}); await self.a.app.until("trade_restored", 12); self.assertEqual(open_(self.save_a), before); self.assertFalse(os.path.exists(st))
+
     async def test_a_restore_the_server_was_not_asked_about_switches_the_guard_off(self):
         before = open_(self.save_a); await self.trade_done(); self.srv.h_trade_where = lambda conn, msg: None          # no answer: the backup goes back as it is
         await self.a.app.send({"t": "trade_backups", "v": "red"}); r = await self.a.app.until("trade_backups", 10)

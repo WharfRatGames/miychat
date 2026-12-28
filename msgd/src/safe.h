@@ -92,10 +92,10 @@ static void sf_restore(App *a, int write) {
     if (g_sf_mode) n = sf_redo(gen, data, hc ? cur : NULL);
     if (write) {
         if (!g1_backup(path, bd)) { tr_err(a, "backup_failed"); return; }
-        if (!g1_store(path, data)) { tr_err(a, "write_failed"); return; }
+        char sf[1100], st[1100]; if (!tr_state_clear(path, sf, sizeof sf, st, sizeof st, &moved)) { tr_err(a, "write_failed"); return; }          /* first: the game must not load an old state over the restored save */
+        if (!g1_store(path, data)) { if (moved) tr_state_undo(sf, st); tr_err(a, "write_failed"); return; }
         tg_load(); TGuard *g = tg_find(path); char gf[420]; tg_file(path, gf, sizeof gf);
         if (n && g && g1_store(gf, data)) { g->ask = ASK_NO; tg_save(); } else tg_drop(path);              /* a deliberate roll-back: the guard must not undo it. With the moves done again it is the good save now */
-        char sf[1100], st[1100]; moved = tr_state_move(path, sf, sizeof sf, st, sizeof st);                /* the game must not load an old state over the restored save */
         logf_("backup %s is back, %d moves done again%s", f, n, g_sf_mode ? "" : " (not online, nothing checked)");
         for (int i = 0; g_sf_mode && i < g_sfn; i++) if (!strcmp(g_sf[i].act, "bank")) { char q[160]; snprintf(q, sizeof q, "{\"t\":\"trade_lost\",\"ref\":\"%s\",\"game\":\"%s\",\"get\":true}", g_sf[i].ref, v); tr_to_server(q); }
         g_sf_due = 1;
