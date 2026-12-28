@@ -143,7 +143,7 @@ class TestOta(OtaCase):
 
     def test_update_screen_flow(self):
         self.release()
-        r = self.run_app("demo\nkey down\nkey down\nkey down\nkey down\nkey down\nkey right\nkey a\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey a\nexpect screen update\nota wait available\nshot u1\n"
+        r = self.run_app("demo\nkey down\nkey down\nkey down\nkey down\nkey down\nkey right\nkey a\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey a\nexpect screen update\nota wait available\nshot u1\n"
                          "key a\nota wait ready\nshot u2\nkey b\nexpect screen settings\nshot settings_ready\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.read("App/Miychat/version.txt"), NEW)
@@ -164,7 +164,7 @@ class TestOta(OtaCase):
         self.assertNotEqual(d("notes1"), d("notes2")); self.assertNotEqual(d("notes2"), d("notes3"))
 
     def test_update_screen_error_and_up_to_date(self):
-        go = "demo\nkey down\nkey down\nkey down\nkey down\nkey down\nkey right\nkey a\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey a\nexpect screen update\n"
+        go = "demo\nkey down\nkey down\nkey down\nkey down\nkey down\nkey right\nkey a\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey down\nkey a\nexpect screen update\n"
         self.release(sign=False)
         r = self.run_app(go + "ota wait error\nshot e1\n")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -176,7 +176,7 @@ class TestOta(OtaCase):
 class TestEmailVerifyScreens(unittest.TestCase):
     """Settings -> Recovery email: the code screen opens when the server says a code was sent, shows wrong-code errors, and closes when the email is verified."""
     def test_flow(self):
-        downs = "key down\n" * 11
+        downs = "key down\n" * 12
         script = ("demo\n" + "key down\n" * 5 + "key right\nkey a\nexpect screen settings\n" + downs +
                   'event {"t":"email_code_sent","email":"a@example.com","minutes":15}\nexpect screen verify\nshot v1\n'
                   'key a\nkey a\nshot vk\nevent {"t":"error","code":"bad_code","msg":"That code didn\'t work (4 tries left)"}\nshot v2\n'
@@ -219,7 +219,7 @@ class TestBattery(unittest.TestCase):
         from PIL import Image
         with tempfile.TemporaryDirectory() as t:
             os.mkdir(t + "/b"); put = lambda n, v: (open(t + "/b/." + n, "w").write(v), os.replace(t + "/b/." + n, t + "/b/" + n)); put("percBat", "64"); put("status", "Discharging")
-            env = dict(os.environ, SDL_VIDEODRIVER="dummy", MC_ASSETS=os.path.dirname(APP), MIYCHAT_ROOT=t, MIYCHAT_BATTERY_DIR=t + "/b", MIYCHAT_WIRELESS=t + "/wl", MIYCHAT_SOCK=t + "/no.sock"); open(t + "/wl", "w").write(" wlan0: 0000   88.  -50.  -256.  0 0 0 0 0 0\n")
+            env = dict(os.environ, SDL_VIDEODRIVER="dummy", MC_ASSETS=os.path.dirname(APP), MIYCHAT_ROOT=t, MIYCHAT_BATTERY_DIR=t + "/b", MIYCHAT_WIRELESS=t + "/wl", MIYCHAT_SOCK=t + "/no.sock", MIYCHAT_SOUND_LOG=t + "/snd", MIYCHAT_DIR=t); open(t + "/wl", "w").write(" wlan0: 0000   88.  -50.  -256.  0 0 0 0 0 0\n")
             open(t + "/s.txt", "w").write("demo\nwait 1200\nshot off\nsync plug\nwait 1500\nshot pop\nwait 360\nshot pop2\nkey down\nshot closed\nsync again\nwait 1500\nsync plug2\nwait 1300\nshot open2\nwait 4100\n" + "".join("shot run%d\nwait 480\n" % i for i in range(3)) + "sync full\nwait 5300\nshot full\nwait 4100\nshot gone\nwait 1500\nshot still\n")
             pr = subprocess.Popen([APP, "--script", t + "/s.txt", "--out", t], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             def after(shot, name, *vals):
@@ -230,11 +230,29 @@ class TestBattery(unittest.TestCase):
                 open(t + "/" + name, "w").close()
             after("off", "plug", ("status", "Charging")); after("closed", "again", ("status", "Discharging")); time.sleep(1.4); after("closed", "plug2", ("status", "Charging")); after("run2", "full", ("percBat", "100"), ("status", "Full"))
             out, err = pr.communicate(timeout=60); self.assertEqual(pr.returncode, 0, out + err)
+            self.assertEqual(open(t + "/snd").read(), "SOUND|bank@15\nSOUND|bank@15\nSOUND|bank@16\n")          # the charger's chirp twice, the "full" tune once
             lcd = {n: Image.open(t + "/%s.bmp" % n).convert("RGB").getpixel((172 + 3, 332 - 20)) == (0xa9, 0xbf, 0x52) for n in ("off", "pop", "pop2", "closed", "open2", "run0", "full", "gone", "still")}
             self.assertEqual(lcd, dict(off=False, pop=True, pop2=True, closed=False, open2=True, run0=False, full=True, gone=False, still=False))
             md = lambda n: Image.open(t + "/%s.bmp" % n).crop((0, 0, 640, 36)).tobytes()
             self.assertGreater(len({md("run%d" % i) for i in range(3)}), 1); self.assertEqual(md("gone"), md("still"))
             if os.environ.get("KEEP_SHOTS"): [shutil.copy(t + "/%s.bmp" % n, os.environ["KEEP_SHOTS"] + "/chg_%s.bmp" % n) for n in lcd]
+
+    def test_charging_sounds_have_their_own_switch(self):
+        """Settings > Charging sounds: off = the pop-up stays silent; Message sound off does not matter to it"""
+        import time
+        for cfg, toggle, want in (("sound=0\n", False, "SOUND|bank@15\n"), ("sound=1\n", True, None)):
+            with tempfile.TemporaryDirectory() as t:
+                os.mkdir(t + "/b"); open(t + "/b/percBat", "w").write("64"); open(t + "/b/status", "w").write("Discharging"); open(t + "/config", "w").write(cfg)
+                env = dict(os.environ, SDL_VIDEODRIVER="dummy", MC_ASSETS=os.path.dirname(APP), MIYCHAT_ROOT=t, MIYCHAT_BATTERY_DIR=t + "/b", MIYCHAT_WIRELESS=t + "/wl", MIYCHAT_SOCK=t + "/no.sock", MIYCHAT_SOUND_LOG=t + "/snd", MIYCHAT_DIR=t)
+                open(t + "/s.txt", "w").write("demo\n" + "key down\n" * 5 + "key right\nkey a\nexpect screen settings\n" + "key down\n" * 7 + ("key a\n" if toggle else "") + "wait 1200\nshot chs_%d\nsync plug\nwait 1500\nshot pop\n" % toggle)
+                pr = subprocess.Popen([APP, "--script", t + "/s.txt", "--out", t], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                for _ in range(200):
+                    if os.path.exists(t + "/chs_%d.bmp" % toggle): break
+                    time.sleep(.05)
+                open(t + "/b/status", "w").write("Charging"); open(t + "/plug", "w").close(); out, err = pr.communicate(timeout=30); self.assertEqual(pr.returncode, 0, out + err)
+                from PIL import Image; self.assertEqual(Image.open(t + "/pop.bmp").convert("RGB").getpixel((175, 312)), (0xa9, 0xbf, 0x52))
+                self.assertEqual(open(t + "/snd").read() if os.path.exists(t + "/snd") else None, want); self.assertEqual("charge_sound=0" in open(t + "/config").read(), toggle)
+                if os.environ.get("KEEP_SHOTS"): import shutil; shutil.copy(t + "/chs_%d.bmp" % toggle, os.environ["KEEP_SHOTS"])
 
     def test_the_battery_moves_on_every_screen(self):
         from PIL import Image

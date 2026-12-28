@@ -585,7 +585,7 @@ static void trade_server_msg(const char *t, const char *line) {
         Cfg c; cfg_load(&c); notify_as(&c, !strcmp(t, "trade_offer") ? "TRADE OFFER" : "TRADE REPLY", who, what);
     }
     else if (!strcmp(t, "trade_review")) tr_remember(line);                              /* the answering side's confirm screen: kept for an app that attaches later */
-    else if (!strcmp(t, "trade_prepare")) { chime_warm(); tr_remember(line); tr_prepare(line); }
+    else if (!strcmp(t, "trade_prepare")) { tr_remember(line); tr_prepare(line); }
     else if (!strcmp(t, "trade_go")) tr_go(tid);
     else if (!strcmp(t, "trade_revert")) {                                                 /* the owner of the server reverts a move: the app asks the player */
         int fresh = 1; for (int i = 0; i < TR_MAXOPEN; i++) if (!strcmp(g_tro[i].tid, tid)) fresh = 0;
@@ -613,7 +613,7 @@ static void tr_kill_sound(void) {                                               
     while ((e = readdir(d))) {
         int pid = atoi(e->d_name); if (pid <= 1) continue;
         char f[40], nm[40] = ""; snprintf(f, sizeof f, "/proc/%d/comm", pid); FILE *fp = fopen(f, "r"); if (!fp) continue;
-        if (fgets(nm, sizeof nm, fp) && !strncmp(nm, "ffplay", 6)) kill(pid, SIGTERM);
+        if (fgets(nm, sizeof nm, fp) && (!strncmp(nm, "ffplay", 6) || !strncmp(nm, "miysound", 8))) kill(pid, SIGTERM);
         fclose(fp);
     }
     closedir(d);
@@ -658,7 +658,6 @@ static void trade_app(App *a, const char *line) {
         else snprintf(l, sizeof l, "{\"t\":\"trade_counter\",\"tid\":\"%s\",\"game\":\"%s\",\"lang\":\"%s\",\"mon\":\"%s\"}", ei, v, lang, hex);
         tr_to_server(l); return;
     }
-    if (!strcmp(t, "trade_confirm")) chime_warm();
     if (!strcmp(t, "trade_confirm") || !strcmp(t, "trade_cancel")) { char put[16] = "", ep[40]; jstr(line, "put", put, sizeof put); jesc_buf(ep, sizeof ep, put); jesc_buf(ei, sizeof ei, tid);
         if (put[0]) snprintf(l, sizeof l, "{\"t\":\"%s\",\"tid\":\"%s\",\"put\":\"%s\"}", t, ei, ep); else snprintf(l, sizeof l, "{\"t\":\"%s\",\"tid\":\"%s\"}", t, ei); tr_to_server(l); return; }
     if (!strcmp(t, "trade_retry")) {                                                      /* the player fixed what blocked the trade (closed the game...): ask for the prepare again */

@@ -596,7 +596,7 @@ const Screen scr_tr_status = { "trade_status", st_enter, st_draw, st_key, NULL }
 
 /* ---------- 7. the trade scene (link beam): plays while the trade is written ----------
  * Layout and timing: mockups/trade_anim.html style B. Only a show: the save is already written (or the trade failed, which ends the scene). */
-static void sfx(const char *name) { char l[80]; snprintf(l, sizeof l, "{\"t\":\"trade_sfx\",\"name\":\"%s\"}", name); ipc_send(l); }     /* the helper plays it (Message sound setting) */
+static void sfx(const char *name) { ui_sound(name, 0, 14, "sound"); }
 static void an_platform(SDL_Surface *s, int cx, int cy) {
     for (int dy = -12; dy <= 12; dy += 4) { int hw = an_isqrt((int)(66 * 66 * (1.f - (dy / 14.f) * (dy / 14.f)))) / 4 * 4; gfx_rect(s, cx - hw - 3, cy + dy - 1, hw * 2 + 6, 6, C_INK); }
     for (int dy = -12; dy <= 12; dy += 4) { int hw = an_isqrt((int)(62 * 62 * (1.f - (dy / 14.f) * (dy / 14.f)))) / 4 * 4; gfx_rect(s, cx - hw, cy + dy, hw * 2, 4, dy < 0 ? 0xe9f6ff : 0x9fc3dc); }

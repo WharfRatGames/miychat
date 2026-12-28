@@ -12,6 +12,7 @@
 #include <fcntl.h>
 #include <linux/input.h>
 #include <sys/ioctl.h>
+#include <sys/wait.h>
 #include <netdb.h>
 #include <poll.h>
 #include <signal.h>
@@ -41,6 +42,7 @@
 #include "mbedtls/x509_crt.h"
 #include "psa/crypto.h"
 #include "certs.h"
+#include "snd.h"
 
 #define MAX_FRAME 65536
 #define MBEDTLS_ERR_NET_SEND_FAILED  -0x004E
@@ -469,32 +471,19 @@ static void vibrate(const Cfg *cfg) {
     gpio_write(p, on); usleep(90000); gpio_write(p, off); usleep(90000); gpio_write(p, on); usleep(90000); gpio_write(p, off);
 }
 
-/* sounds: ffplay (shipped with OnionOS) plays App/Miychat/message.wav (new message, a bubble pop) or online.wav (friend came online, a bell); started detached so nothing waits for it */
-static void chime_at(const Cfg *cfg, const char *file, int start, int secs) {          /* secs 0: nothing is heard, it only gets the player off the SD card and into memory (see chime_warm) */
+/* sounds: snd.h plays App/Miychat/message.wav (new message, a bubble pop) or online.wav (friend came online, a bell); started detached so nothing waits for it */
+static void chime_at(const Cfg *cfg, const char *file, int start, int secs) {
     if (!cfg->sound) return;
     const char *tl = getenv("MIYCHAT_BANNER_LOG");
-    if (tl) { FILE *f = fopen(tl, "a"); if (f) { if (!secs) fprintf(f, "WARM\n"); else if (start) fprintf(f, "SOUND|%s@%d\n", file, start); else fprintf(f, "SOUND|%s\n", file); fclose(f); } return; }
+    if (tl) { FILE *f = fopen(tl, "a"); if (f) { if (start) fprintf(f, "SOUND|%s@%d\n", file, start); else fprintf(f, "SOUND|%s\n", file); fclose(f); } return; }
     char wav[300]; snprintf(wav, sizeof wav, "%s/../App/Miychat/%s.wav", g_dir, file);
     struct stat st; if (stat(wav, &st)) return;
     pid_t p = fork(); if (p < 0) return;
-    if (p == 0) {
-        if (fork() != 0) _exit(0);                                  /* detach: the grandchild plays, init reaps it */
-        int nul = open("/dev/null", O_RDWR); if (nul >= 0) { dup2(nul, 0); dup2(nul, 1); dup2(nul, 2); }
-        char tl_s[12], ss[12]; snprintf(tl_s, sizeof tl_s, "%d", secs); snprintf(ss, sizeof ss, "%d", start);
-        setenv("LD_LIBRARY_PATH", "/lib:/config/lib:/mnt/SDCARD/miyoo/lib:/mnt/SDCARD/.tmp_update/lib:/mnt/SDCARD/.tmp_update/lib/parasyte", 1);
-        if (nice(-10) == -1 && errno) {}                              /* msgd itself runs at a low priority: the sound must not stutter */
-        setenv("LD_PRELOAD", "/mnt/SDCARD/miyoo/lib/libpadsp.so", 1);   /* sound goes through the OnionOS audio server, as for games */
-        if (!secs) execl("/mnt/SDCARD/.tmp_update/bin/ffplay", "ffplay", "-nodisp", "-autoexit", "-t", "0.1", "-af", "volume=0", "-loglevel", "quiet", wav, (char *)NULL);
-        else if (start) execl("/mnt/SDCARD/.tmp_update/bin/ffplay", "ffplay", "-nodisp", "-autoexit", "-ss", ss, "-t", tl_s, "-loglevel", "quiet", wav, (char *)NULL);
-        else execl("/mnt/SDCARD/.tmp_update/bin/ffplay", "ffplay", "-nodisp", "-autoexit", "-t", tl_s, "-loglevel", "quiet", wav, (char *)NULL);
-        _exit(0);
-    }
+    if (p == 0) { if (fork() != 0) _exit(0); snd_child(wav, start, secs); }          /* detach: the grandchild plays, init reaps it */
     waitpid(p, NULL, 0);
 }
 static void chime_secs(const Cfg *cfg, const char *file, int secs) { chime_at(cfg, file, 0, secs); }
 static void chime(const Cfg *cfg, const char *file) { chime_secs(cfg, file, 3); }
-/* A scene's sound has to start with its animation. The first ffplay after a while loads for about a second from the SD card, a second one starts at once: so one runs silently just before a move. */
-static void chime_warm(void) { static time_t at; time_t n = time(NULL); if (at && n >= at && n - at < 8) return; at = n; Cfg c; cfg_load(&c); chime_at(&c, "message", 0, 0); }
 
 static void ra_send(const Cfg *cfg, const char *cmd) {          /* one RetroArch network command (UDP) */
     int s = socket(AF_INET, SOCK_DGRAM, 0); if (s < 0) return;
@@ -1482,6 +1471,7 @@ int main(int argc, char **argv) {
     if (psa_crypto_init() != PSA_SUCCESS) { fprintf(stderr, "psa init failed\n"); return 1; }
     if (argc >= 4 && (!strcmp(argv[1], "login") || !strcmp(argv[1], "signup"))) return cmd_auth(argv[1], argv[2], argv[3]);
     if (argc >= 2 && !strcmp(argv[1], "vibetest")) { Cfg c; cfg_load(&c); vibrate(&c); return 0; }
+    if (argc >= 5 && !strcmp(argv[1], "playtest")) { signal(SIGPIPE, SIG_DFL); return snd_play(argv[2], atoi(argv[3]), atoi(argv[4])) ? 3 : 0; }          /* playtest FILE.wav START SECONDS */
     if (argc >= 3 && !strcmp(argv[1], "racmd")) {                     /* wait until RetroArch is up (max 40 s), then send it one command, e.g. LOAD_STATE */
         Cfg c; cfg_load(&c); if (hardcore_on(&c) || auto_resume_on(&c)) return 0;          /* loading states is blocked in hardcore mode */
         for (int i = 0; i < 100 && !ra_alive(&c); i++) usleep(200000);

@@ -74,7 +74,7 @@ static void house(SDL_Surface *s, int x, int y, int p) {
 /* ---------- 1. the bank ---------- */
 static int g_picking; static char g_pk_peer[24]; static void (*g_pk_cb)(const char *, const char *, const char *, const char *);          /* the same screen, used to choose one for a trade */
 static int in_trade(const BItem *b) { return !strcmp(b->to, "trade") && strcmp(b->state, "held"); }
-static const struct { const char *n; uint32_t a, b; } WALL[5] = { { "Forest", 0xe4f6dc, 0xd3eec8 }, { "Sea", 0xdceffc, 0xc8e4f8 }, { "Volcano", 0xfde6d8, 0xfad6c2 }, { "Cave", 0xebe4f4, 0xddd2ec }, { "Desert", 0xfff6d2, 0xfdedb4 } };
+static const struct { const char *n; uint32_t a, b; } WALL[5] = { { "Box 1", 0xe4f6dc, 0xd3eec8 }, { "Box 2", 0xdceffc, 0xc8e4f8 }, { "Box 3", 0xfde6d8, 0xfad6c2 }, { "Box 4", 0xebe4f4, 0xddd2ec }, { "Box 5", 0xfff6d2, 0xfdedb4 } };
 static void bk_enter(void *arg) { (void)arg; g_picking = 0; if (g_load < 1) g_load = 0; ask_list(0); }
 static void start(int in) { g_mv.in = in; g_gs = 0; pk_games_req(); app_push(&scr_games, NULL); }
 static void bk_key(int b) {
@@ -218,7 +218,7 @@ static void mo_draw(SDL_Surface *s) {
 static const Screen scr_mons = { "bank_mons", mo_enter, mo_draw, mo_key, NULL };
 
 /* ---------- 5. confirm ---------- */
-static void cf_enter(void *a) { (void)a; g_cs = 0; ipc_send("{\"t\":\"bank_sfx\",\"name\":\"warm\"}"); }          /* the scene's sound must start with the scene */
+static void cf_enter(void *a) { (void)a; g_cs = 0; }
 static void go(void) {
     char l[160]; const BItem *m = item(); g_mv.st = MV_ASK; g_mv.ack = 0; g_mv.t = 0; g_mv.op[0] = 0; g_mv.full = 0;
     if (g_mv.in) {
@@ -444,8 +444,8 @@ void bank_event(const J *ev) {
         if (top != &scr_move) return;
         if (!strcmp(st, "asked")) snprintf(g_mv.op, sizeof g_mv.op, "%s", op);
         else if (strcmp(op, g_mv.op)) return;
-        else if (!strcmp(st, "written")) { char l[60]; g_mv.st = MV_RUN; g_mv.t = 0; g_mv.last = SDL_GetTicks(); g_mv.dest = !strcmp(j_str(ev, "dest", "box"), "party"); g_mv.full = (int)j_int(ev, "full", 0); if (g_mv.in) g_last = 1;
-            snprintf(l, sizeof l, "{\"t\":\"bank_sfx\",\"name\":\"%s\"}", g_mv.in ? "in" : "out"); ipc_send(l); }
+        else if (!strcmp(st, "written")) { g_mv.st = MV_RUN; g_mv.t = 0; g_mv.last = SDL_GetTicks(); g_mv.dest = !strcmp(j_str(ev, "dest", "box"), "party"); g_mv.full = (int)j_int(ev, "full", 0); if (g_mv.in) g_last = 1;
+            ui_sound("bank", g_mv.in ? 0 : 8, 7, "sound"); }          /* one WAV: deposit from 0 s, withdrawal from 8 s */
         else { g_mv.st = MV_FAIL; const char *r = j_str(ev, "reason", ""); msg(!strcmp(r, "full") ? "Bank full" : !strcmp(r, "unsure") ? "Move cut off" : "Nothing was moved", reason(r), 1); }
         app_dirty(); return;
     }

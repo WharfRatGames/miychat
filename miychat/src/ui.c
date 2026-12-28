@@ -138,7 +138,7 @@ static int ch_step(int pct, int n, Uint32 t, int ms) { if (pct >= 100) return n;
 /* called all the time: opens the pop-up when the charger is plugged in and when the battery gets full, closes it, and asks for a redraw only when a picture changes */
 void ui_charge_tick(void) {
     static int was = -1, full, step; int chg, pct = battery_read(&chg); Uint32 now = SDL_GetTicks();
-    if (was >= 0 && chg && pct >= 0 && (!was || (pct >= 100 && !full))) { g_pop = 1; g_pop_at = now; app_dirty(); }
+    if (was >= 0 && chg && pct >= 0 && (!was || (pct >= 100 && !full))) { g_pop = 1; g_pop_at = now; app_dirty(); if (!ui_sound_busy()) ui_sound("bank", pct >= 100 ? 16 : 15, 1, "charge_sound"); }          /* the charger's chirp / the "full" tune; a scene's sound is not cut */
     if (was != chg) app_dirty();
     if (g_pop && (!chg || now - g_pop_at >= CH_SHOW)) { g_pop = 0; app_dirty(); }
     was = chg; full = chg && (full || pct >= 100);          /* once per plugging in, also when it hovers around 100% */

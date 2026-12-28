@@ -136,7 +136,7 @@ class TestApp(AppBase):
         script = LOGIN.replace("expect screen friends\nshot friends_empty",
             "expect screen friends\nwait 800\nkey x\nexpect screen fmenu\nkey down\nkey down\nkey down\nkey down\nkey down\nshot ra_friend_menu\nkey a\nexpect screen ra\nwait 1000\nshot ra_friend_page\nkey b\nexpect screen friends\n"
             "key down\nkey right\nkey right\nkey a\nexpect screen profile\nkey right\nkey right\nshot ra_self_profile\nkey a\nexpect screen ra\nwait 1000\nshot ra_page\nkey b\nkey b\nexpect screen friends\n"
-            "key y\nkey y\nkey y\nkey y\nkey right\nexpect screen settings\n" + "key down\n" * 12 + "shot ra_settings_row")
+            "key y\nkey y\nkey y\nkey y\nkey right\nexpect screen settings\n" + "key down\n" * 13 + "shot ra_settings_row")
         rc, out, err = await self.run_app(script)
         self.assertEqual(rc, 0, err + out)
 
@@ -377,7 +377,7 @@ expect screen friends
         os.makedirs(base + "/saves"); os.makedirs(base + "/states")
         with open(base + "/saves/.stignore", "w") as f: f.write("// mine\n*.cfg\n")
         self.env["MC_ROOT"] = self.root
-        go = "demo\n" + "key down\n" * 5 + "key right\nkey a\nexpect screen settings\n" + "key down\n" * 8 + "shot st_row\nkey a\nshot st_on\n"
+        go = "demo\n" + "key down\n" * 5 + "key right\nkey a\nexpect screen settings\n" + "key down\n" * 9 + "shot st_row\nkey a\nshot st_on\n"
         rc, out, err = await self.run_app(go); self.assertEqual(rc, 0, err + out)
         for d in ("saves", "states"): self.assertIn("*.before-trade*", open(base + "/" + d + "/.stignore").read())
         txt = open(base + "/saves/.stignore").read(); self.assertIn("*.cfg", txt); self.assertIn("// mine", txt)
@@ -397,6 +397,7 @@ key down
 key right
 key a
 expect screen settings
+key down
 key down
 key down
 key down

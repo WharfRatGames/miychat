@@ -5,11 +5,13 @@ import json
 import os
 import socket
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
 import time
 import unittest
+import wave
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -403,14 +405,45 @@ class TestTradeSceneSound(Base):
         a, _ = await self.logged_in_app()
         await a.send({"t": "trade_sfx", "name": "../../etc/passwd"})
         await a.send({"t": "trade_sfx", "name": "message"})                     # not a trade sound
-        await a.send({"t": "bank_sfx", "name": "warm"}); await a.send({"t": "bank_sfx", "name": "warm"})          # loads the player, silently, once
         await a.send({"t": "trade_sfx", "name": "trade_box_evo"})
         for _ in range(40):
             if os.path.exists(self.blog) and "SOUND|trade_box_evo" in open(self.blog).read(): break
             await asyncio.sleep(0.1)
         log = open(self.blog).read()
         self.assertIn("SOUND|trade_box_evo", log)
-        self.assertNotIn("passwd", log); self.assertNotIn("SOUND|message", log); self.assertEqual(log.count("WARM"), 1)
+        self.assertNotIn("passwd", log); self.assertNotIn("SOUND|message", log)
+
+
+class TestSoundPipe(unittest.TestCase):
+    """The helper writes scene sounds into the sound server's pipe itself: every byte has to arrive (OnionOS's ffplay quit after 0.8 s)."""
+    def play(self, wav, start, secs, reader=True):
+        with tempfile.TemporaryDirectory() as t:
+            os.mkfifo(t + "/p"); got = []
+            def read():
+                with open(t + "/p", "rb") as f:
+                    while True:
+                        b = f.read(4096)
+                        if not b: return
+                        got.append(b)
+            th = threading.Thread(target=read, daemon=True)
+            if reader: th.start()
+            r = subprocess.run([MSGD, "playtest", wav, str(start), str(secs)], env=dict(os.environ, MIYCHAT_AUDIO_PIPE=t + "/p", MIYCHAT_DIR=t), timeout=20)
+            if reader and r.returncode == 0: th.join(5)
+            return r.returncode, b"".join(got)
+
+    def test_every_byte_arrives(self):
+        W = os.path.join(ROOT, "..", "miychat", "dist-files", "App", "Miychat")
+        pcm = lambda n: (lambda w: w.readframes(w.getnframes()))(wave.open(W + "/%s.wav" % n)); bank = pcm("bank"); sec = 192000
+        self.assertEqual(self.play(W + "/bank.wav", 0, 7), (0, bank[:7 * sec])); self.assertEqual(self.play(W + "/bank.wav", 8, 7), (0, bank[8 * sec:15 * sec])); self.assertEqual(self.play(W + "/bank.wav", 16, 7), (0, bank[16 * sec:]))
+        for n in ("message", "online", "trade_party", "trade_box", "trade_party_evo", "trade_box_evo", "trade_fail"):
+            self.assertEqual(self.play(W + "/%s.wav" % n, 0, 14), (0, pcm(n)), n)
+
+    def test_falls_back_when_nobody_reads_or_the_format_differs(self):
+        W = os.path.join(ROOT, "..", "miychat", "dist-files", "App", "Miychat")
+        self.assertEqual(self.play(W + "/message.wav", 0, 3, reader=False)[0], 3)
+        with tempfile.TemporaryDirectory() as t:
+            w = bytearray(open(W + "/message.wav", "rb").read()); i = w.index(b"fmt ") + 12; w[i:i + 4] = struct.pack("<I", 44100); open(t + "/x.wav", "wb").write(w)
+            self.assertEqual(self.play(t + "/x.wav", 0, 3, reader=False)[0], 3)
 
 
 class TestOnlineAlerts(Base):

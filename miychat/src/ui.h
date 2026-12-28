@@ -54,4 +54,6 @@ int ui_avatar_count(void);
 const char *ui_avatar_name(int i);                    /* 1-20: "Handheld", "Cartridge", ... */
 void ui_dot(SDL_Surface *s, int x, int y, int state);          /* round status light, 20x20: 0 offline red, 1 online green, 2 idle yellow */
 
+void ui_sound(const char *name, int start, int secs, const char *key);          /* snd.c: plays NAME.wav from second start on if the setting key is on, returns at once */
+int ui_sound_busy(void);                                         /* 1 = one of them is still playing */
 #endif

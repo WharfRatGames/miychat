@@ -1,6 +1,6 @@
 /* bank.h - Pokemon Bank: move a Pokemon out of a save into the bank on the server, or from there into a save. See server/bank.py for the frames.
  *
- * App -> msgd:  bank_list {from} | bank_deposit {v,w,b,i} | bank_withdraw {id,v,dest} | bank_settle {id,keep} | bank_sfx {name}
+ * App -> msgd:  bank_list {from} | bank_deposit {v,w,b,i} | bank_withdraw {id,v,dest} | bank_settle {id,keep} | bank_sfx {name} (only apps before 2026-12-28: the app plays its scene sounds itself)
  * msgd -> app:  bank_status {op,kind,state,reason,dest,full,auto_state} (state asked | written | failed), bank_error {reason}; the server's bank_* frames as they are.
  *
  * A Pokemon is never lost and never in two places, whatever stops halfway. One small file per user (bank_move.<user>, the journal) is on the card
@@ -320,7 +320,7 @@ static void bank_server_msg(const char *t, const char *line) {
 }
 static void bank_app(App *a, const char *line) {
     char t[32] = "", id[32] = "", l[200]; long long from = 0; jstr(line, "t", t, sizeof t); cfg_load(&g_plcfg);
-    if (!strcmp(t, "bank_sfx")) { char nm[16] = ""; jstr(line, "name", nm, sizeof nm); Cfg c; cfg_load(&c); if (!strcmp(nm, "warm")) chime_warm(); else if (!strcmp(nm, "in")) chime_at(&c, "bank", 0, 7); else if (!strcmp(nm, "out")) chime_at(&c, "bank", 8, 7); return; }
+    if (!strcmp(t, "bank_sfx")) { char nm[16] = ""; jstr(line, "name", nm, sizeof nm); Cfg c; cfg_load(&c); if (!strcmp(nm, "in")) chime_at(&c, "bank", 0, 7); else if (!strcmp(nm, "out")) chime_at(&c, "bank", 8, 7); return; }
     if (!g_conn || !g_authed) { bk_err(a, "offline"); return; }
     if (!strcmp(t, "bank_list")) { jint(line, "from", &from); snprintf(l, sizeof l, "{\"t\":\"bank_list\",\"from\":%lld}", from); tr_to_server(l); }
     else if (!strcmp(t, "bank_deposit")) bk_deposit(a, line);

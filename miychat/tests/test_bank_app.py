@@ -49,6 +49,31 @@ class BankApp(TF.TestFilesApp):
         if rc and os.path.exists(self.dir + "/msgd.log"): print(open(self.dir + "/msgd.log").read()[-1500:], file=sys.stderr)
         self.assertEqual(rc, 0, err + out)
 
+    def listen(self):
+        """A stand-in for the Miyoo's sound server: collects what the app writes into its pipe, sound by sound."""
+        import threading; d = self.root + "/snd"; os.mkdir(d); os.mkfifo(d + "/pipe"); got = []; build = os.path.join(ROOT, "build"); W = os.path.join(ROOT, "dist-files", "App", "Miychat")
+        for src in (build, W):
+            for f in os.listdir(src):
+                if f.startswith("fonts") or f.endswith(".wav"): os.path.lexists(d + "/" + f) or os.symlink(src + "/" + f, d + "/" + f)
+        for k, v in (("MIYCHAT_AUDIO_PIPE", d + "/pipe"), ("MIYCHAT_SOUND_LOG", d + "/log"), ("MC_ASSETS", d)): self.env[k] = v
+        def run():
+            while True:
+                with open(d + "/pipe", "rb") as f: got.append(f.read())
+        threading.Thread(target=run, daemon=True).start(); return got, d + "/log"
+
+    MOVES = OPEN + "key a\n" + PICK + "key a\nexpect screen bank_notice\nkey a\n" + PICK + "key a\n" + SAVED + "expect screen bank_mons\nwait 600\nkey down\nkey a\nexpect screen bank_confirm\nkey a\nexpect screen bank_move\nwait 7500\nkey a\nexpect screen bank_done\nkey a\nexpect screen bank\nwait 500\nkey a\n" + \
+        PICK + "key a\nexpect screen bank_notice\nkey down\nkey a\nexpect screen bank_confirm\nkey a\nexpect screen bank_move\nwait 7500\nkey a\nexpect screen bank_done\n"
+
+    async def test_the_app_plays_both_scene_sounds_itself_to_the_end(self):
+        import wave; got, log = self.listen(); w = wave.open(os.path.join(ROOT, "dist-files", "App", "Miychat", "bank.wav")); pcm = w.readframes(w.getnframes()); await self.go(self.MOVES, timeout=80)
+        self.assertEqual(open(log).read(), "SOUND|bank@0\nSOUND|bank@8\n"); self.assertEqual([len(g) for g in got[:2]], [7 * 192000] * 2); self.assertEqual(got[:2], [pcm[:7 * 192000], pcm[8 * 192000:15 * 192000]])
+
+    async def test_no_scene_sound_when_message_sound_is_off(self):
+        got, log = self.listen(); open(self.dir + "/config", "a").write("sound=0\n"); await self.go(self.MOVES, timeout=80); self.assertFalse(os.path.exists(log)); self.assertEqual(got, [])
+
+    def test_app_and_helper_share_the_same_player(self):
+        self.assertEqual(open(ROOT + "/src/snd.h").read(), open(ROOT + "/../msgd/src/snd.h").read())
+
     async def test_deposit_and_withdraw_with_both_scenes(self):
         shots = lambda p, ts: "".join("wait %d\nshot %s_%d\n" % (b - a, p, b) for a, b in zip([0] + ts, ts))
         await self.go(OPEN + "shot bank_empty\nkey a\n" + PICK + "shot bank_games_in\nkey a\nexpect screen bank_notice\nshot bank_notice_in\nkey a\n" + PICK + "key a\n" + SAVED +

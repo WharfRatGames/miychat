@@ -84,7 +84,7 @@ const Screen scr_addfriend = { "addfriend", a_enter, a_draw, a_key, NULL };
 
 /* ---------- settings ---------- */
 typedef struct { const char *label, *key; int def; } Tog;
-static const Tog TOGS[] = { { "Receive messages", "receive", 1 }, { "Pop-ups over games", "popups", 1 }, { "Reply from games", "reply", 1 }, { "Vibration", "vibe", 1 }, { "Do not disturb", "dnd", 0 }, { "Unread icon on menu", "icon", 1 }, { "Message sound", "sound", 1 }, { "Friend online alerts", "online_alerts", 0 }, { "Syncthing skips trade files", "st_ignore", 0 } };
+static const Tog TOGS[] = { { "Receive messages", "receive", 1 }, { "Pop-ups over games", "popups", 1 }, { "Reply from games", "reply", 1 }, { "Vibration", "vibe", 1 }, { "Do not disturb", "dnd", 0 }, { "Unread icon on menu", "icon", 1 }, { "Message sound", "sound", 1 }, { "Charging sounds", "charge_sound", 1 }, { "Friend online alerts", "online_alerts", 0 }, { "Syncthing skips trade files", "st_ignore", 0 } };
 #define NT ((int)(sizeof TOGS / sizeof *TOGS))
 static int g_ssel = 0;      /* 0..NT-1 toggles, NT activity, NT+1 font, NT+2 email, NT+3 updates, NT+4 log out */
 static int g_email_wait = 0; static long long g_email_seen = 0; static Uint32 g_note_until = 0; static char g_note[60];       /* settings: show the answer to an email request in the title bar */
