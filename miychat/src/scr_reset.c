@@ -61,14 +61,17 @@ static void field(SDL_Surface *s, int y, const char *label, const char *val, int
 static void button(SDL_Surface *s, int y, const char *t, int sel) {
     int w = text_width(F.s20b, t) + 60; gfx_box(s, 12, y, w, 36, 3, C_INK, C_WHITE, 3); if (sel) gfx_rect(s, 18, y + 6, w - 12, 24, C_SELBAR); text_draw(s, F.s20b, 42, y + 5, t, sel ? C_WHITE : C_INK);
 }
+static int para(SDL_Surface *s, int y, const char *t) {              /* returns the y below it: one line, or two in the wide fonts */
+    char ln[4][256]; int n = text_wrap(F.s16, t, SCR_W - 28, ln, 4); wrapped(s, F.s16, 14, y, SCR_W - 28, t, C_INK, 0); return y + (n - 1) * (font_height(F.s16) + 2);
+}
 static void draw(SDL_Surface *s) {
     ui_background(s); ui_title(s, "Forgot password", phase ? "step 2 of 2" : "step 1 of 2");
     int y = TITLE_H + 10;
     if (phase == 0) {
-        text_draw(s, F.s16, 14, y, "We'll email a 6-digit code to the address on your account.", C_INK); y += 30;
+        y = para(s, y, "We'll email a 6-digit code to the address on your account.") + 30;
         field(s, y, "Username", ru, 0, rf == 0); y += 58; button(s, y, M.busy ? "Sending" : "Email me a code", rf == 1); y += 50;
     } else {
-        text_draw(s, F.s16, 14, y, "If your account has an email, a code is on its way (15 min).", C_INK); y += 26;
+        y = para(s, y, "If your account has an email, a code is on its way (15 min).") + 26;
         field(s, y, "Code", rc, 0, rf == 0); y += 56; field(s, y, "New password", rp1, 1, rf == 1); y += 56;
         field(s, y, "Repeat new password", rp2, 1, rf == 2); y += 56; button(s, y, M.busy ? "Please wait" : "Change password", rf == 3); y += 44;
     }

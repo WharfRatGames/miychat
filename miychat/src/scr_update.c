@@ -28,7 +28,7 @@ static void u_draw(SDL_Surface *s) {
     case OTA_IDLE: case OTA_CHECKING:
         centre(s, F.s24b, y + 40, "Checking for updates...", C_INK); centre(s, F.s16, y + 100, "Talking to the update server", C_SUB); break;
     case OTA_UPTODATE:
-        centre(s, F.s24b, y + 40, "You're up to date", C_INK); snprintf(t, sizeof t, "Miychat v%s is the newest version", O.cur); centre(s, F.s16, y + 100, t, C_SUB); hints = "A|Check again;B|Back"; break;
+        centre(s, F.s24b, y + 40, "You're up to date", C_INK); snprintf(t, sizeof t, "Miychat v%s is the newest version", O.cur); wrapped(s, F.s16, x + 15, y + 100, w - 30, t, C_SUB, 1); hints = "A|Check again;B|Back"; break;
     case OTA_AVAILABLE: {                              /* compact header + the whole release note, wrapped, scrolling with Up/Down (mockup: update-notes) */
         gfx_box(s, 12, TITLE_H + 10, SCR_W - 24, 92, 3, C_INK, C_WHITE, 3);
         centre(s, F.s24b, TITLE_H + 18, "Update available", C_INK);
@@ -62,7 +62,7 @@ static void u_draw(SDL_Surface *s) {
         if (SDL_GetTicks() - since > 1800) app_restart(); else app_dirty();                  /* restart by itself: the new app and helper load */
         break; }
     case OTA_ERROR:
-        centre(s, F.s24b, y + 30, "Update failed", C_RED); { char fit[160]; ui_fit(F.s20, O.err, w - 30, fit, sizeof fit); centre(s, F.s20, y + 90, fit, C_INK); }
+        centre(s, F.s24b, y + 30, "Update failed", C_RED); wrapped(s, F.s20, x + 15, y + 78, w - 30, O.err, C_INK, 1);
         if (strstr(O.err, "reach") || strstr(O.err, "Download")) centre(s, F.s16, y + 134, "Check the WiFi and try again", C_SUB); hints = "A|Try again;B|Back"; break;
     }
     ui_hints(s, hints);

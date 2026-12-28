@@ -63,7 +63,7 @@ static void draw(SDL_Surface *s) {
         if (sel) gfx_rect(s, 28 + text_width(F.s20, shown), y + 28, 12, 4, C_INK);
         y += 54;
     }
-    {   int w = text_width(F.s20b, M.busy ? "Please wait…" : "Go") + 60; const char *t = M.busy ? "Please wait" : "Go";
+    {   int w = text_width(F.s20b, M.busy ? "Please wait" : "Go") + 60; const char *t = M.busy ? "Please wait" : "Go";
         w = text_width(F.s20b, t) + 60;
         gfx_box(s, 12, y, w, 38, 3, C_INK, C_WHITE, 3); if (g_focus == 3) gfx_rect(s, 18, y + 6, w - 12, 26, C_SELBAR);
         text_draw(s, F.s20b, 12 + 30, y + (38 - font_height(F.s20b)) / 2, t, g_focus == 3 ? C_WHITE : C_INK); }
@@ -101,7 +101,7 @@ static void nh_diag(char out[3][160]) {
 static void nh_draw(SDL_Surface *s) {
     char d[3][160]; nh_diag(d); char fit[160];
     ui_background(s); ui_title(s, "Miychat", "Starting");
-    text_draw(s, F.s24b, 40, 70, "Waiting for the", C_INK); text_draw(s, F.s24b, 40, 102, "message helper…", C_INK);
+    text_draw(s, F.s24b, 40, 70, "Waiting for the", C_INK); text_draw(s, F.s24b, 40, 102, "message helper...", C_INK);
     int y = 150;
     for (int i = 0; i < 3; i++) if (d[i][0]) {
         char ln[4][256]; int n = text_wrap(F.s16, d[i], SCR_W - 80, ln, 4);

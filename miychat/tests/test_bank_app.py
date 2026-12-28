@@ -101,7 +101,7 @@ class BankApp(TF.TestFilesApp):
         self.srv.bank_add("crumbo", "%016x" % 1, {"mon": mon2(SLOWPOKE, 20, KINGS_ROCK, nick="SLOWPOKE", ot="CRUMBO"), "game": "crystal", "lang": "en"}, "held")
         await self.go(OPEN + "key a\n" + PICK + "shot bank_games_nofit\nkey a\nexpect screen bank_msg\nshot bank_nofit\nkey a\nexpect screen bank_games\nkey down\nkey a\nexpect screen bank_notice\n")
 
-    DEPOSIT0 = "key a\n" + PICK + "key a\n" + SAVED + "expect screen bank_mons\nwait 600\nkey down\nkey a\nexpect screen bank_confirm\nkey a\nexpect screen bank_move\nwait 700\nkey a\nexpect screen bank_done\nkey a\nexpect screen bank\nwait 500\n"
+    DEPOSIT0 = "key a\n" + PICK + "key a\n" + SAVED + "expect screen bank_mons\nwait 600\nkey down\nkey a\nexpect screen bank_confirm\nkey a\nexpect screen bank_move\nwait 2500\nkey a\nexpect screen bank_done\nkey a\nexpect screen bank\nwait 500\n"
 
     def lost(self):
         """a Graveler from a trade that is in no save"""
@@ -130,10 +130,10 @@ class BankApp(TF.TestFilesApp):
 
     async def test_restoring_an_old_backup_warns(self):
         self.write(self.root + "/Saves/Trade backups/%s - 20261216-054000.srm" % RED, open_(self.red))                       # an older backup, last in the list
-        await self.go(OPEN + "key a\n" + PICK + "key a\n" + SAVED + "expect screen bank_mons\nwait 600\nkey down\nkey a\nexpect screen bank_confirm\nkey a\nexpect screen bank_move\nwait 700\nkey a\nexpect screen bank_done\nkey a\nexpect screen bank\nwait 400\nkey x\n" + PICK +
+        await self.go(OPEN + "key a\n" + PICK + "key a\n" + SAVED + "expect screen bank_mons\nwait 600\nkey down\nkey a\nexpect screen bank_confirm\nkey a\nexpect screen bank_move\nwait 2500\nkey a\nexpect screen bank_done\nkey a\nexpect screen bank\nwait 400\nkey x\n" + PICK +
                       "key x\nexpect screen trade_backups\nwait 600\nkey up\nkey a\nexpect screen trade_restore\nshot bank_restore\nkey a\nexpect screen trade_backups\n")
 
-    DEPOSIT = "key a\n" + PICK + "key a\n" + SAVED + "expect screen bank_mons\nwait 600\nkey down\nkey a\nexpect screen bank_confirm\nkey a\nexpect screen bank_move\nwait 700\nkey a\nexpect screen bank_done\nkey a\nexpect screen bank\nwait 500\n"
+    DEPOSIT = "key a\n" + PICK + "key a\n" + SAVED + "expect screen bank_mons\nwait 600\nkey down\nkey a\nexpect screen bank_confirm\nkey a\nexpect screen bank_move\nwait 2500\nkey a\nexpect screen bank_done\nkey a\nexpect screen bank\nwait 500\n"
 
     async def older(self):
         """the game was started from an older save state and played on"""

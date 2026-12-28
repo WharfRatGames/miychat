@@ -79,7 +79,7 @@ void ui_background(SDL_Surface *s) {
     if (bg) SDL_BlitSurface(bg, NULL, s, NULL);
 }
 
-void ui_title(SDL_Surface *s, const char *left, const char *right) {
+static void title_base(SDL_Surface *s, const char *left, const char *right) {
     gfx_rect(s, 0, 0, SCR_W, TITLE_H, C_TITLE); gfx_rect(s, 0, TITLE_H - 4, SCR_W, 4, C_INK);
     int ty = (TITLE_H - 4 - font_height(F.s20b)) / 2;
     text_draw_shadow(s, F.s20b, 12, ty, left, C_WHITE, C_INK);
@@ -142,7 +142,7 @@ void ui_charge_tick(void) {
     if (was != chg) app_dirty();
     if (g_pop && (!chg || now - g_pop_at >= CH_SHOW)) { g_pop = 0; app_dirty(); }
     was = chg; full = chg && (full || pct >= 100);          /* once per plugging in, also when it hovers around 100% */
-    int st = g_pop ? 1000 + (int)((now - g_pop_at) / CH_POP) : 0; if (chg && pct >= 0 && pct < 100 && app_top() == &scr_friends) st += 2000 + (int)(now / CH_BAR) % 60 * 100;
+    int st = g_pop ? 1000 + (int)((now - g_pop_at) / CH_POP) : 0; if (chg && pct >= 0 && pct < 100) st += 2000 + (int)(now / CH_BAR) % 60 * 100;
     if (st != step) { step = st; app_dirty(); }
 }
 int ui_charge_close(void) { int up = g_pop; g_pop = 0; return up; }          /* a button closes the pop-up: 1 = it was up */
@@ -184,13 +184,38 @@ static int wifi_read(void) {
     }
     fclose(f); return bars;
 }
+/* the battery, 42x22 at bx (a bolt 16 further left while charging) */
+static void bat_cell(SDL_Surface *s, int bx, int pct, int chg) {
+    const int cy = (TITLE_H - 4) / 2; gfx_rect(s, bx, cy - 11, 38, 22, C_WHITE); gfx_rect(s, bx + 3, cy - 8, 32, 16, C_INK); gfx_rect(s, bx + 38, cy - 5, 4, 10, C_WHITE);
+    int lit = chg ? ch_step(pct, 4, SDL_GetTicks(), CH_BAR) : ch_bars(pct, 4); if (!pct && !chg) lit = 0;
+    for (int i = 0; i < lit; i++) gfx_rect(s, bx + 5 + i * 7, cy - 6, 6, 12, pct <= 20 && !chg ? 0xff5a4d : 0x58e03a);
+    static const char *const BOLT[] = { "...##", "..##.", ".##..", "#####", "..##.", ".##..", "##..." };
+    if (chg) ch_art(s, BOLT, 7, bx - 16, cy - 7, 2, 0xffdf4d);
+}
+/* Every screen's title bar: the battery stands left of the right-hand text, with its % if there is room. Too little room: the right text is squeezed.
+ * dot: a status light is drawn left of the right text (28 px); then the title gives way instead. */
+static void title_any(SDL_Surface *s, const char *left, const char *right, int dot) {
+    int chg, pct = battery_read(&chg); if (!right) right = "";
+    int lw = text_width(F.s20b, left), rw = text_width(F.s16, right), cell = pct < 0 ? 0 : 42 + (chg ? 16 : 0), room = SCR_W - 24 - lw - rw - (dot ? 34 : 0) - (rw ? 12 : 0) - 10;
+    if (!cell || (room < cell && !dot && rw && rw - (cell - room) < 40)) { title_base(s, left, right); return; }
+    if (room < cell) {
+        int over = cell - room, cy = TITLE_H - 4;
+        if (dot || !rw) { title_base(s, "", right); lw -= over; ui_text_fit(s, F.s20b, 14, (cy - font_height(F.s20b)) / 2 + 2, lw, left, C_INK); ui_text_fit(s, F.s20b, 12, (cy - font_height(F.s20b)) / 2, lw, left, C_WHITE); }
+        else { title_base(s, left, ""); rw -= over; ui_text_fit(s, F.s16, SCR_W - 12 - rw, (cy - font_height(F.s16)) / 2, rw, right, 0xbfe6ff); }
+    } else title_base(s, left, right);
+    char t[16]; snprintf(t, sizeof t, "%d%%", pct); int tw = text_width(F.s16, t) + 8, x = SCR_W - 12 - rw - (rw ? 12 : 0) - (dot ? 34 : 0);
+    if (room >= cell + tw + 8) { x -= tw - 8; text_draw(s, F.s16, x, (TITLE_H - 4) / 2 - font_height(F.s16) / 2, t, pct <= 20 && !chg ? 0xffd0cc : C_WHITE); x -= 8; }
+    bat_cell(s, x - 42, pct, chg);
+}
+void ui_title(SDL_Surface *s, const char *left, const char *right) { title_any(s, left, right, 0); }
+void ui_title_dot(SDL_Surface *s, const char *left, const char *right) { title_any(s, left, right, 1); }
 /* title bar with WiFi bars + battery icon and % at the LEFT of the right-hand text */
 void ui_title_bat(SDL_Surface *s, const char *left, const char *right) {
     int chg, pct = battery_read(&chg), bars = wifi_read(); char fit[100]; snprintf(fit, sizeof fit, "%s", right ? right : "");
     { char t[16]; snprintf(t, sizeof t, "%d%%", pct);                /* wide fonts: "3 online  1 idle  2 requests" loses its last part before anything runs into the title */
       int icons = (pct >= 0 ? text_width(F.s16, t) + 54 + (chg ? 16 : 0) : 0) + (bars >= 0 ? 40 : 0) + 34, room = SCR_W - 12 - text_width(F.s24b, left) - 12 - icons; char *cut;
       while (icons > 34 && text_width(F.s16, fit) > room && (cut = strstr(fit, "  "))) { for (char *n; (n = strstr(cut + 2, "  ")); ) cut = n; *cut = 0; } }
-    right = fit; ui_title(s, left, right);
+    right = fit; title_base(s, left, right);
     if (pct < 0 && bars < 0) return;
     int rw = right && right[0] ? text_width(F.s16, right) + 22 : 0, th = font_height(F.s16), cy = (TITLE_H - 4) / 2;
     int x = SCR_W - 12 - rw;                                       /* everything below grows to the left of this edge */
@@ -198,11 +223,7 @@ void ui_title_bat(SDL_Surface *s, const char *left, const char *right) {
         char t[16]; snprintf(t, sizeof t, "%d%%", pct);
         x -= text_width(F.s16, t); text_draw(s, F.s16, x, cy - th / 2, t, pct <= 20 && !chg ? 0xffd0cc : C_WHITE);
         int bx = x - 14 - 40;                                       /* cell 40 wide incl. border, nub 4 */
-        gfx_rect(s, bx, cy - 11, 38, 22, C_WHITE); gfx_rect(s, bx + 3, cy - 8, 32, 16, C_INK); gfx_rect(s, bx + 38, cy - 5, 4, 10, C_WHITE);
-        int lit = chg ? ch_step(pct, 4, SDL_GetTicks(), CH_BAR) : ch_bars(pct, 4); if (!pct && !chg) lit = 0;
-        for (int i = 0; i < lit; i++) gfx_rect(s, bx + 5 + i * 7, cy - 6, 6, 12, pct <= 20 && !chg ? 0xff5a4d : 0x58e03a);
-        static const char *const BOLT[] = { "...##", "..##.", ".##..", "#####", "..##.", ".##..", "##..." };
-        if (chg) { ch_art(s, BOLT, 7, bx - 16, cy - 7, 2, 0xffdf4d); bx -= 16; }
+        bat_cell(s, bx, pct, chg); if (chg) bx -= 16;
         x = bx;
     }
     if (bars >= 0) {

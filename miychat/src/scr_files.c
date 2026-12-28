@@ -648,12 +648,15 @@ static void pm_draw(SDL_Surface *s) {
     static const char *const sub[2] = { "Direct if your router allows it, otherwise relay", "Fastest. Only works if you both use the same Wi-Fi" };
     char game[128]; stem_of(g_pm_rom, game, sizeof game);
     ui_background(s); ui_title(s, "Play together", game); text_draw(s, F.s16, 16, LIST_Y + 2, "How should your friend connect?", C_SUB);
-    const int X = 12, W = SCR_W - 24, RH = 66, Y = LIST_Y + 28; ui_list_frame(s, X, Y, W, 2 * RH + 6);
+    const int X = 12, W = SCR_W - 24, Y = LIST_Y + 28, LH = font_height(F.s16) + 2; char tl[4][256]; int nl = 1;
+    for (int i = 0; i < 2; i++) { int k = text_wrap(F.s16, sub[i], W - 40, tl, 4); if (k > nl) nl = k; }
+    const int RH = 66 + (nl - 1) * LH;                                                 /* the wide fonts need two lines */
+    ui_list_frame(s, X, Y, W, 2 * RH + 6);
     for (int i = 0; i < 2; i++) {
         int ry = Y + 3 + i * RH; row_bg(s, X + 3, ry, W - 6, RH, i == g_pm_sel, i < 1);
-        text_draw(s, F.s20b, X + 20, ry + 8, lab[i], C_INK); text_draw(s, F.s16, X + 20, ry + 36, sub[i], i == g_pm_sel ? C_INK : C_SUB);
+        text_draw(s, F.s20b, X + 20, ry + 8, lab[i], C_INK); wrapped(s, F.s16, X + 20, ry + 36, W - 40, sub[i], i == g_pm_sel ? C_INK : C_SUB, 0);
     }
-    text_draw(s, F.s16, 16, Y + 2 * RH + 16, "Internet is the safe choice if your friend is elsewhere.", C_SUB);
+    wrapped(s, F.s16, 16, Y + 2 * RH + 16, SCR_W - 32, "Internet is the safe choice if your friend is elsewhere.", C_SUB, 0);
     ui_hints(s, "A|Start;B|Back");
 }
 const Screen scr_playmode = { "playmode", pm_enter, pm_draw, pm_key, NULL };
@@ -681,10 +684,10 @@ static void cp_draw(SDL_Surface *s) {
     const int X = 12, W = SCR_W - 24, RH = 62, Y = LIST_Y + 26, VIS = 4; ui_list_frame(s, X, Y, W, VIS * RH + 6);
     for (int i = 0; i < VIS && g_pctop + i < g_npc; i++) {
         const PCore *c = &g_pc[g_pctop + i]; int ry = Y + 3 + i * RH, sel = g_pctop + i == g_pcsel; row_bg(s, X + 3, ry, W - 6, RH, sel, i < VIS - 1);
-        text_draw(s, F.s20b, X + 20, ry + 6, c->name, C_INK); text_draw(s, F.s16, X + 20, ry + 34, c->full, sel ? C_INK : C_SUB);
+        text_draw(s, F.s20b, X + 20, ry + 6, c->name, C_INK); ui_text_fit(s, F.s16, X + 20, ry + 34, W - 40, c->full, sel ? C_INK : C_SUB);
         if (c->dflt) text_draw(s, F.s16b, X + W - 20 - text_width(F.s16b, "default"), ry + 8, "default", 0x1f8a2c);
     }
-    text_draw(s, F.s16, 16, Y + VIS * RH + 12, g_npc > VIS ? "Only cores that can do Netplay are listed. Up/Down for more." : "Only cores that can do Netplay are listed.", C_SUB);
+    wrapped(s, F.s16, 16, Y + VIS * RH + 12, SCR_W - 32, g_npc > VIS ? "Only cores that can do Netplay are listed. Up/Down for more." : "Only cores that can do Netplay are listed.", C_SUB, 0);
     ui_hints(s, "A|Pick;B|Back");
 }
 const Screen scr_corepick = { "corepick", cp_enter, cp_draw, cp_key, NULL };
@@ -819,7 +822,7 @@ static void iv_draw(SDL_Surface *s) {
         char tmpl[6][256]; int nl = text_wrap(F.s16, rnote, SCR_W - 40, tmpl, 6); int bh = nl * (font_height(F.s16) + 2) + 6; if (bh < slot) bh = slot; extra = bh - slot + 4;
         gfx_box(s, 12, ny - 1, SCR_W - 24, bh, 3, C_INK, 0xfff3c4, 3); wrapped(s, F.s16, 20, ny + 2, SCR_W - 40, rnote, C_INK, 0); }
     else if (!can && strcmp(why, "Checking...")) wrapped(s, F.s16, 16, hy + font_height(F.s16b) + 2, SCR_W - 32, why, C_INK, 0);
-    else if (can) text_draw(s, F.s16, 16, hy + font_height(F.s16b) + 2, "The game opens in RetroArch. Quit it to come back.", C_SUB);
+    else if (can) wrapped(s, F.s16, 16, hy + font_height(F.s16b) + 2, SCR_W - 32, "The game opens in RetroArch. Quit it to come back.", C_SUB, 0);
     int by = hy + font_height(F.s16b) + 2 + 2 * (font_height(F.s16) + 2) + 6 + extra;
     const char *const lab[3] = { iv_rom_offer(v) ? "Get the game and join" : offer ? "Get the core and join" : waiting ? "Join (waiting for host)" : note ? "Join anyway" : "Join", "Decline", "Later" }; static const uint32_t bg[3] = { C_GREEN, C_RED, 0x9fd3f5 };
     for (int i = 0; i < 3; i++) { gfx_box(s, 12, by + i * 50, SCR_W - 24, 42, 3, C_INK, i == 0 && !can && !offer ? 0xc9d6df : bg[i], 3);

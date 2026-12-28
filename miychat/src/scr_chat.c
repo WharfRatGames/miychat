@@ -113,8 +113,10 @@ static void draw(SDL_Surface *s) {
     char right[64] = "";
     if (f && f->group) snprintf(right, sizeof right, "%d people%s", f->ngm, f->muted ? " - muted" : "");
     else if (f) { if (f->online) { if (f->idle) { char d[16]; fmt_dur(net_now() - f->idle_since, d); snprintf(right, sizeof right, "idle %s", d); } else snprintf(right, sizeof right, "%s", f->playing[0] ? f->playing : "online"); } else fmt_ago(f->last_seen, right); }
-    char pr[80]; snprintf(pr, sizeof pr, "%s", right); ui_title(s, "", pr);
-    if (!(f && f->group)) ui_dot(s, SCR_W - 12 - text_width(F.s16, pr) - 28, 8, friend_state(f)); text_draw_shadow(s, F.s20b, 12, (TITLE_H - 4 - font_height(F.s20b)) / 2, f && f->display[0] ? f->display : g_user, C_WHITE, C_INK);
+    char pr[80]; snprintf(pr, sizeof pr, "%s", right); const char *who = f && f->display[0] ? f->display : g_user;
+    { char all[64]; snprintf(all, sizeof all, "%s", right); int max = SCR_W - 24 - text_width(F.s20b, who) - 34 - 12 - 78; if (max >= 90) ui_fit(F.s16, all, max, pr, sizeof pr); }          /* a long game name gives way to the name and the battery */
+    if (f && f->group) ui_title(s, who, pr); else ui_title_dot(s, who, pr);
+    if (!(f && f->group)) ui_dot(s, SCR_W - 12 - text_width(F.s16, pr) - 28, 8, friend_state(f));
 
     int total = 0; static Lay L[MAX_MSGS];
     char seen[SEEN_LINES][256]; int sw = 0; long long rid = newest_read(c, f); int sn = rid ? seen_lines(f, rid, seen, &sw) : 0, sh = sn ? 14 + sn * font_height(F.s16) : 0;
@@ -159,7 +161,7 @@ static void draw(SDL_Surface *s) {
         bottom = y - 12;
     }
     SDL_SetClipRect(s, NULL);
-    if (!c->n) text_draw(s, F.s20, 40, AREA_TOP + 80, c->loaded ? "No messages yet. Press X to say hi!" : "Loading…", C_INK);
+    if (!c->n) text_draw(s, F.s20, 40, AREA_TOP + 80, c->loaded ? "No messages yet. Press X to say hi!" : "Loading...", C_INK);
     if (g_scroll > 0) text_draw(s, F.s16b, SCR_W - 90, area_bot() - 18, "v newer", C_INK);
     const Xfer *cx = card();
     if (cx) {

@@ -54,8 +54,8 @@ static void av_draw(SDL_Surface *s) {
     int px = gx + COLS * CELL + 40, sel_icon = g_row < rows ? g_row * COLS + g_col : M.my_icon;      /* a big preview of what is under the cursor */
     gfx_box(s, px - 12, gy - 6, SCR_W - px - 4, 214, 3, C_INK, C_PANEL, 3);
     ui_avatar(s, px + 12, gy + 12, 102, sel_icon, M.my_bg, M.user);
-    text_draw(s, F.s16, px - 2, gy + 132, sel_icon ? "Icon" : "Your initial", C_SUB);
-    char nm[40]; ui_fit(F.s20b, sel_icon ? ui_avatar_name(sel_icon) : M.user, SCR_W - px - 18, nm, sizeof nm); text_draw(s, F.s20b, px - 2, gy + 152, nm, C_INK);
+    ui_text_fit(s, F.s16, px - 2, gy + 132, SCR_W - px - 18, sel_icon ? "Icon" : "Your initial", C_SUB);
+    ui_text_fit(s, F.s20b, px - 2, gy + 152, SCR_W - px - 18, sel_icon ? ui_avatar_name(sel_icon) : M.user, C_INK);
     ui_hints(s, "A|Use this;Up/Down|Move;B|Back");
 }
 const Screen scr_avatar = { "avatar", av_enter, av_draw, av_key, NULL };

@@ -236,6 +236,15 @@ class TestBattery(unittest.TestCase):
             self.assertGreater(len({md("run%d" % i) for i in range(3)}), 1); self.assertEqual(md("gone"), md("still"))
             if os.environ.get("KEEP_SHOTS"): [shutil.copy(t + "/%s.bmp" % n, os.environ["KEEP_SHOTS"] + "/chg_%s.bmp" % n) for n in lcd]
 
+    def test_the_battery_moves_on_every_screen(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as t:
+            os.mkdir(t + "/b"); open(t + "/b/percBat", "w").write("40"); open(t + "/b/status", "w").write("Charging")
+            env = dict(os.environ, SDL_VIDEODRIVER="dummy", MC_ASSETS=os.path.dirname(APP), MIYCHAT_ROOT=t, MIYCHAT_BATTERY_DIR=t + "/b", MIYCHAT_WIRELESS=t + "/nowl", MIYCHAT_SOCK=t + "/no.sock"); shots = lambda n: "".join("shot %s%d\nwait 490\n" % (n, i) for i in range(3))
+            open(t + "/s.txt", "w").write("demo\nkey a\nexpect screen chat\n" + shots("chat") + "key b\n" + "key down\n" * 5 + "key right\nkey a\nexpect screen settings\n" + shots("set"))
+            r = subprocess.run([APP, "--script", t + "/s.txt", "--out", t], env=env, capture_output=True, text=True, timeout=60); self.assertEqual(r.returncode, 0, r.stderr)
+            for n in ("chat", "set"): self.assertGreater(len({Image.open(t + "/%s%d.bmp" % (n, i)).crop((0, 0, 640, 36)).tobytes() for i in range(3)}), 1, n)
+
     def test_wifi_bars_follow_signal_and_hide_without_interface(self):
         none = self.shot(None); shots = [self.shot(None, w) for w in ("-50", "-60", "-70", "-80", "-95")]
         self.assertEqual(len(set(shots + [none])), 6)          # 4,3,2,1 bars, no signal, and no wireless at all all look different

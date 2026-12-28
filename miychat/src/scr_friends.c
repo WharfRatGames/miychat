@@ -156,7 +156,7 @@ static void draw(SDL_Surface *s) {
         if (g_sort) snprintf(right, sizeof right, "sort: %s", SORTS[g_sort]); else { int on = model_online_count(), id = model_idle_count(); if (id) snprintf(right, sizeof right, "%d online  %d idle", on, id); else snprintf(right, sizeof right, "%d online", on); }
         if (M.ni && !g_sort) { size_t n = strlen(right); snprintf(right + n, sizeof right - n, "  %d request%s", M.ni, M.ni == 1 ? "" : "s"); }
     }
-    else snprintf(right, sizeof right, "%s", !strcmp(M.state, "connecting") ? "connecting…" : !strcmp(M.state, "banned") ? "account disabled" : "offline - reconnecting");
+    else snprintf(right, sizeof right, "%s", !strcmp(M.state, "connecting") ? "connecting..." : !strcmp(M.state, "banned") ? "account disabled" : "offline - reconnecting");
     ui_title_bat(s, "Friends", right);
     if (!M.nf) {
         gfx_box(s, 12, LIST_Y, SCR_W - 24, 120, 3, C_INK, C_PANEL, 3);
@@ -350,10 +350,11 @@ static void mf_draw(SDL_Surface *s) {
     snprintf(cnt, sizeof cnt, "%d / %d", (int)strlen(cur), max); ui_title(s, g_mf ? "My about" : "My status", cnt);
     const int x = 12, w = SCR_W - 24; int y = TITLE_H + 14;
     const Font *f = g_mf ? F.s20 : F.s24b; int lh = font_height(f) + 4;
-    char ln[6][100]; int nl = cur[0] ? p_wrap(f, cur, w - 28, ln, g_mf ? 6 : 2) : 1;
+    char ln[6][100]; const char *none = g_mf ? "Nothing set yet - friends see no About text" : "Nothing set yet - friends see no note";
+    int nl = cur[0] ? p_wrap(f, cur, w - 28, ln, g_mf ? 6 : 2) : p_wrap(F.s20, none, w - 28, ln, 2);
     int h = 34 + nl * lh + 10;
     gfx_box(s, x, y, w, h, 3, C_INK, C_PANEL, 3); text_draw(s, F.s16, x + 14, y + 6, "CURRENT", C_SUB);
-    if (!cur[0]) text_draw(s, F.s20, x + 14, y + 34, g_mf ? "Nothing set yet - friends see no About text" : "Nothing set yet - friends see no note", C_SUB);
+    if (!cur[0]) wrapped(s, F.s20, x + 14, y + 34, w - 28, none, C_SUB, 0);
     else for (int i = 0; i < nl; i++) text_draw(s, f, x + 14, y + 34 + i * lh, ln[i], C_INK);
     static const char *const lab[1] = { "Edit" };
     ui_actionbar(s, lab, NULL, 1, 0);
@@ -367,7 +368,7 @@ static void p_draw(SDL_Surface *s) {
     char right[32]; int state;
     if (self) { state = !strcmp(M.state, "connected") ? 1 : 0; snprintf(right, sizeof right, "%s", state ? "online" : "offline"); }
     else { state = friend_state(f); if (f->online && f->idle) { char d[16] = ""; if (f->idle_since) fmt_dur(net_now() - f->idle_since, d); snprintf(right, sizeof right, "idle %s", d); } else if (f->online) snprintf(right, sizeof right, "online"); else fmt_ago(f->last_seen, right); }
-    ui_title(s, self ? M.user : f->display[0] ? f->display : f->user, right);
+    ui_title_dot(s, self ? M.user : f->display[0] ? f->display : f->user, right);
     ui_dot(s, SCR_W - 12 - text_width(F.s16, right) - 28, 8, state);                              /* status light next to the text, top right */
     const char *status = self ? M.my_status : f->status, *bio = self ? M.my_bio : f->bio;
     const Played *rec = self ? M.my_recent : f->recent; int nrec = self ? M.my_nrecent : f->nrecent;
